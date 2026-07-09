@@ -11,7 +11,7 @@ By mapping standard X11 drawing concepts to LibGW (via `x11_compat.h`), `LibGW-G
 
 * **Core Windowing & Drawing (LibGW)**:
   * `gw.h` / `gw_internal.h`: Core LibGW API declarations.
-  * `gw_win32.c`: Win32 windowing, event queues, and DIB backbuffers.
+  * `gw_win32.c` / `gw_x11.c`: Win32 (Windows) and X11 (Unix-like) windowing and event queues.
   * `gw_draw.c`: High-performance software rasterization (lines, circles, text, SVGs).
 * **Plotting & GUI (Wagner)**:
   * `mygraph.c` / `mygraph.h` / `menu.c` / `menu.h`: Scientific plotting and menus.
@@ -22,33 +22,48 @@ By mapping standard X11 drawing concepts to LibGW (via `x11_compat.h`), `LibGW-G
   * `nanosvg.h` / `nanosvgrast.h`: SVG parsing and rendering.
   * `dirent.h`: Toni Ronkko's POSIX compatibility headers for directory scanning under MSVC.
 
-## Building the Library (Windows)
+## Building the Library (CMake)
 
-To build the static library `libgwgraph.lib` on Windows:
+This library supports building with **CMake** on both Windows (MSVC, MinGW, Clang) and UNIX-like systems (Linux, macOS, BSD).
 
-1. Open a Visual Studio Developer Command Prompt (x64).
-2. Navigate to the `libgw-graph` directory.
-3. Run `nmake`:
+### Building on Windows/Unix:
 
-```cmd
-nmake
-```
+1. Create a build directory:
+   ```bash
+   mkdir build
+   cd build
+   ```
+2. Run CMake configuration:
+   ```bash
+   cmake ..
+   ```
+3. Build the library:
+   ```bash
+   cmake --build .
+   ```
 
-This will compile all sources and pack them into `libgwgraph.lib`.
+On Windows, this generates `gwgraph.lib` (or `libgwgraph.a` for MinGW). On Unix-like systems, this searches for the native X11 development headers and builds `libgwgraph.a`.
+
+### Alternative Building on Windows (MSVC NMake)
+
+You can also compile directly using MSVC NMake:
+1. Open a Visual Studio Developer Command Prompt.
+2. Run:
+   ```cmd
+   nmake
+   ```
+   This generates the static library `libgwgraph.lib`.
 
 ## Linking with a Client Application
 
 To use this library in your own C application:
 
 1. `#include "mygraph.h"` in your C source files.
-2. Link your application with `libgwgraph.lib` and the standard Windows system libraries:
-   * `user32.lib`
-   * `gdi32.lib`
-   * `comdlg32.lib`
-   * `shell32.lib`
+2. Link your application with the compiled static library and the required platform libraries:
+   * **Windows**: `user32.lib`, `gdi32.lib`, `comdlg32.lib`, `shell32.lib`.
+   * **Unix**: `-lX11`, `-lm`.
 
-Example compilation command for a program `test.c`:
-
+Example compilation command on Windows (MSVC):
 ```cmd
-cl test.c libgwgraph.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /I. /EHsc
+cl test.c gwgraph.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /I. /EHsc
 ```
