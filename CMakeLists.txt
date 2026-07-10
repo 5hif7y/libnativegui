@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.12)
-project(libgwgraph C)
+project(libnativegui C)
 
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
@@ -59,10 +59,10 @@ else()
 endif()
 
 # Define the static library target
-add_library(gwgraph STATIC ${WAGNER_SOURCES} ${PLATFORM_SOURCES})
+add_library(nativegui STATIC ${WAGNER_SOURCES} ${PLATFORM_SOURCES})
 
 # Include directories
-target_include_directories(gwgraph PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_include_directories(nativegui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 
 # Link libraries
-target_link_libraries(gwgraph PUBLIC ${PLATFORM_LIBS})
+target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})

@@ -32,13 +32,13 @@ OBJS = \
     vector.obj \
     view3d.obj
 
-all: libgwgraph.lib
+all: libnativegui.lib
 
-libgwgraph.lib: $(OBJS)
-    $(LIB_TOOL) /nologo /out:libgwgraph.lib $(OBJS)
+libnativegui.lib: $(OBJS)
+    $(LIB_TOOL) /nologo /out:libnativegui.lib $(OBJS)
 
 .c.obj:
     $(CC) $(CFLAGS) /c $<
 
 clean:
-    del /Q /F *.obj libgwgraph.lib
+    del /Q /F *.obj libnativegui.lib
