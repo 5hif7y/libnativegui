@@ -212,6 +212,8 @@ GW_Window* GW_CreateWindow(const char* title, int width, int height) {
         wc.style = CS_HREDRAW | CS_VREDRAW;
         wc.lpfnWndProc = WndProc;
         wc.hInstance = hinstance;
+        wc.hIcon = LoadIconW(hinstance, MAKEINTRESOURCEW(1));
+        wc.hIconSm = (HICON)LoadImageW(hinstance, MAKEINTRESOURCEW(1), IMAGE_ICON, 16, 16, LR_DEFAULTCOLOR);
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
         wc.lpszClassName = L"LibGW_Class";
         
