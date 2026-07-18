@@ -7,6 +7,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 # Common library source files
 set(WAGNER_SOURCES
     analyse.c
+    antialiasing.c
     color.c
     contour.c
     cobject3d.c
