@@ -93,6 +93,15 @@ target_include_directories(nativegui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # Link libraries
 target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
 
+# libnativeueis (ueis/): optional input-event library, its own target
+# (nativeueis). libnativegui does not depend on it. ON by default: it has no
+# dependencies beyond the C library and the OS, and building it keeps it
+# compiling; turn it off when embedding libnativegui alone.
+option(NATIVEGUI_BUILD_UEIS "Build the optional libnativeueis sub-library (ueis/)" ON)
+if(NATIVEGUI_BUILD_UEIS)
+    add_subdirectory(ueis)
+endif()
+
 # Examples: automated tests (examples/gw_*_test.c; each prints "N checks,
 # M failures" and exits non-zero on a failure; on X11 they need a display)
 # and interactive demos (the other examples/*.c), plus every examples/<group>/
