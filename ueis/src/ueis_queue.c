@@ -53,3 +53,22 @@ int ue_wait_event(NG_Event* event) {
     g_queue.head = (g_queue.head + 1) % MAX_EVENTS;
     return 1;
 }
+
+int ue_wait_event_timeout(NG_Event* event, int timeout_ms) {
+    if (timeout_ms < 0) return ue_wait_event(event);
+    uint64_t deadline = ue_get_ticks() + (uint64_t)timeout_ms;
+    ue_pump_events();
+    while (g_queue.head == g_queue.tail) {
+        uint64_t now = ue_get_ticks();
+        if (now >= deadline) return 0;
+        ue_wait_for_events_timeout((int)(deadline - now));
+        ue_pump_events();
+    }
+    *event = g_queue.events[g_queue.head];
+    g_queue.head = (g_queue.head + 1) % MAX_EVENTS;
+    return 1;
+}
+
+void ue_wait_for_events(void) {
+    ue_wait_for_events_timeout(-1);
+}
