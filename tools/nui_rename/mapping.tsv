@@ -36,8 +36,9 @@
 # Not in this table on purpose: Wagner's libgraph (mygraph, menu,
 # x11_compat...; it keeps the GW_ names through gw.h), the optional modules
 # renamed in their own branches (IRenderer GW_* / Renderer_* -> nui_rhi,
-# ue_ / UE_ -> nui_input, nt_ / NT_ -> nui_tui / nui_cli), environment
-# variables (GW_FONT, GW_TEST_FONT, GW_SHELL), the X11 atom "GW_CLIPBOARD" and
+# ue_ / UE_ -> nui_input, nt_ / NT_ -> nui_tui / nui_cli), the environment
+# variables (GW_FONT -> NUI_FONT etc., changed by hand in each branch; the
+# GW_* names are still read, see NAMING.md), the X11 atom "GW_CLIPBOARD" and
 # the examples' file names (examples/gw_*_test.c), which stay as they are
 # (except gw_event_backend_test.c, renamed as in feature/event-backend).
 #

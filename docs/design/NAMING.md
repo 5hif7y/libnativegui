@@ -74,8 +74,10 @@ Hay otras sesiones que usan `GW_`/`GWUI_`, entre ellas el binding de Odin de Por
 - **Por módulo:** timers, portapapeles, cursores, DPI, procesos, `GW_Free`, `GW_UTF8ToWide` y `GW_WideToUTF8` van a wsi. El modo de rueda (`nui_evt_set_wheel_mode`, `NUI_EVT_WHEEL_*`) y las acciones de bandeja (`NUI_EVT_TRAY_*`, datos del evento) van a evt. Los cursores son `NUI_WSI_CURSOR_*`.
 - **Internos:** los de `nui_internal.h` y los `static` de cada fuente llevan `nui__<módulo>_`, por ejemplo `nui__gfx_blend_pixel`, `NUI__WSI_WM_TRAY` o `nui__evt_native_poll_event` (este último, igual que en `feature/event-backend`).
 - **Macros de build:** `GW_X11_EXTERNAL_DIALOGS`, `GW_USE_FREETYPE` y `GW_USE_HARFBUZZ` pasan a `NUI_WSI_X11_EXTERNAL_DIALOGS`, `NUI_GFX_USE_FREETYPE` y `NUI_GFX_USE_HARFBUZZ`. Las opciones de CMake no cambian.
+- **Variables de entorno:** `GW_FONT`, `GW_TEST_FONT`, `GW_TEST_LIGA_FONT`, `GW_TEST_BITMAP_FONT`, `GW_TEST_VERBOSE` y `GW_SHELL` pasan a `NUI_FONT`, `NUI_TEST_FONT`, `NUI_TEST_LIGA_FONT`, `NUI_TEST_BITMAP_FONT`, `NUI_TEST_VERBOSE` y `NUI_SHELL`.
+  - Cada lectura prueba primero el nombre `NUI_*`. Si no está o está vacío, usa el `GW_*` viejo, así que los scripts que exportan `GW_FONT` o `GW_TEST_FONT` siguen andando.
+  - `rename.py` no las toca: el cambio está hecho a mano en cada rama que las lee. El núcleo y los tests de base están en `feature/nui-env`; el resto, en la rama de cada test o ejemplo.
 - **No se renombran:**
-  - las variables de entorno `GW_FONT`, `GW_TEST_FONT` y `GW_SHELL`;
   - el átomo X11 `"GW_CLIPBOARD"`;
   - los nombres de archivo de los tests (`examples/gw_*_test.c`), salvo `gw_event_backend_test.c`, que pasa a `nui_evt_backend_test.c` como en su rama;
   - Wagner (mygraph, menu, x11_compat…), que sigue usando los nombres `GW_` a través de `gw.h`.

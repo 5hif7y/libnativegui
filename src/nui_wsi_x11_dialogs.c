@@ -12,8 +12,9 @@
 //   nui_wsi_show_open_file_dialog / nui_wsi_show_save_file_dialog: a malloc'd UTF-8 path
 //     (free with nui_wsi_free or free), or NULL if cancelled. filter uses the
 //     Win32 form "Images|*.png;*.jpg|All files|*.*"; NULL = all files.
-// Font: $GW_FONT (a .ttf path) or DejaVu / Noto / Liberation in the usual
-// places; with none, the dialogs print to stderr and return "cancelled".
+// Font: $NUI_FONT (a .ttf path; the old name $GW_FONT also works) or
+// DejaVu / Noto / Liberation in the usual places; with none, the dialogs
+// print to stderr and return "cancelled".
 #if !defined(_WIN32)
 
 #ifndef _GNU_SOURCE
@@ -58,7 +59,8 @@ static const char* FONT_CANDIDATES[] = {
 };
 
 static NuiFont* dialog_font(float size) {
-    const char* env = getenv("GW_FONT");
+    const char* env = getenv("NUI_FONT");
+    if (!env || !*env) env = getenv("GW_FONT"); // the name before nui_
     if (env && *env && access(env, R_OK) == 0) {
         NuiFont* f = nui_gfx_load_font(env, size);
         if (f) return f;
@@ -208,7 +210,7 @@ int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count) {
     (void)owner;
     if (!items || count <= 0) return -1;
     NuiFont* font = dialog_font(15.0f);
-    if (!font) { fprintf(stderr, "nui_wsi_show_popup_menu: no font (set GW_FONT)\n"); return -1; }
+    if (!font) { fprintf(stderr, "nui_wsi_show_popup_menu: no font (set NUI_FONT)\n"); return -1; }
     int width = 120, height = 2 * MENU_PAD;
     for (int i = 0; i < count; i++) {
         if (!items[i] || !items[i][0]) { height += MENU_SEP_H; continue; }
@@ -308,7 +310,7 @@ int nui_wsi_show_message_box(NuiWindow* parent, const char* title, const wchar_t
     int result = cancel;
     NuiFont* font = dialog_font(15.0f);
     if (!font || !m.labels) {
-        fprintf(stderr, "[%s] %s\n(no font for the X11 message box: set GW_FONT)\n", title ? title : "", m.text);
+        fprintf(stderr, "[%s] %s\n(no font for the X11 message box: set NUI_FONT)\n", title ? title : "", m.text);
         result = -1;
         goto done;
     }
@@ -603,7 +605,7 @@ static char* file_dialog(NuiWindow* parent, const char* title, const char* filte
     char* result = NULL;
     NuiFont* font = dialog_font(15.0f);
     if (!font) {
-        fprintf(stderr, "nui_wsi_show_%s_file_dialog: no font for the X11 dialog (set GW_FONT)\n", save ? "save" : "open");
+        fprintf(stderr, "nui_wsi_show_%s_file_dialog: no font for the X11 dialog (set NUI_FONT)\n", save ? "save" : "open");
         goto done;
     }
     f->win = nui_wsi_create_window(title ? title : (save ? "Save" : "Open"), 640, 460);

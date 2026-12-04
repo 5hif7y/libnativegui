@@ -11,7 +11,7 @@
 // GW_* / GWUI_* symbols (src/nui_gw_compat.c).
 //
 // Never shows the window. Win32 and X11 (needs a display); font:
-// $GW_TEST_FONT or the platform default (the UI checks are skipped without it).
+// $NUI_TEST_FONT or the platform default (the UI checks are skipped without it).
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -23,9 +23,10 @@
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-/* Test font: $GW_TEST_FONT, else a platform default. */
+/* Test font: $NUI_TEST_FONT (or the old $GW_TEST_FONT), else a platform default. */
 static const char* test_font(void) {
-    const char* f = getenv("GW_TEST_FONT");
+    const char* f = getenv("NUI_TEST_FONT");
+    if (!f || !*f) f = getenv("GW_TEST_FONT"); // the name before nui_
     if (f && *f) return f;
 #ifdef _WIN32
     return "C:\\Windows\\Fonts\\segoeui.ttf";
@@ -153,7 +154,7 @@ static void source_level(void) {
     // Widgets.
     GW_Font* font = GW_LoadFont(test_font(), 14.0f);
     if (!font) {
-        printf("font %s not found: gw_ui checks skipped (set GW_TEST_FONT)\n", test_font());
+        printf("font %s not found: gw_ui checks skipped (set NUI_TEST_FONT)\n", test_font());
     } else {
         int asc = 0, desc = 0, lh = 0;
         GW_GetFontMetrics(font, &asc, &desc, &lh);
