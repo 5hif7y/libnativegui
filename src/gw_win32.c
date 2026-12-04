@@ -264,6 +264,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             ev.type = GW_EVENT_USER;
             ev.user.code = (int)wParam;
             ev.user.data = (void*)lParam;
+            // The wakeup has arrived: the next GW_WakeupWindow posts again.
+            if (win && ev.user.code == GW_USER_WAKEUP) InterlockedExchange(&win->wakeup_pending, 0);
             push_event(ev);
             return 0;
         }

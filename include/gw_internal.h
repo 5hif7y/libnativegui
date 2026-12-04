@@ -31,6 +31,7 @@ struct GW_Window {
     int clip_x, clip_y, clip_w, clip_h;
     int wheel_mode;                // GW_WHEEL_AS_KEYS / GW_WHEEL_EVENTS
     int min_w, min_h;              // GW_SetMinWindowSize (client size)
+    volatile long wakeup_pending;  // a GW_WakeupWindow is on its way (atomic access only)
 };
 
 #ifndef _WIN32
