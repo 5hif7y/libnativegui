@@ -1,32 +1,48 @@
-# libnativeueis
+# nui_input (formerly libnativeueis)
 **Native user-input event system (GUI and terminal)**
 
-`libnativeueis` is a lightweight, non-blocking event queue for programs that
-read the keyboard and the mouse, from a window or from a terminal, without
-heavy dependencies like `ncurses`. Events are 32-byte `NG_Event`s, polled or
-waited for like in SDL.
+`nui_input` is the `input` module of libnativeui: a lightweight, non-blocking
+event queue for programs that read the keyboard and the mouse, from a window
+or from a terminal, without heavy dependencies like `ncurses`. Events are
+32-byte `NuiInputEvent`s, polled or waited for like in SDL.
 
-It is an optional part of libnativegui (CMake option `NATIVEGUI_BUILD_UEIS`,
-target `nativeueis`); libnativegui does not depend on it.
+It is an optional part of libnativegui (CMake option `NATIVEGUI_BUILD_INPUT`,
+target `nui_input`); libnativegui does not depend on it.
+
+This module was imported as **libnativeueis** (`ueis/`, `ueis.h`, `ue_*`,
+`UE_*`, `NG_Event`, target `nativeueis`) and renamed to the `nui_` scheme:
+
+| Before | Now |
+|---|---|
+| `ueis/`, `ueis.h`, `ueis_gw.h` | `input/`, `nui_input.h`, `nui_input_evt.h` |
+| `ue_*` (`ue_init`, `ue_wait_event`...) | `nui_input_*` (`nui_input_init`, `nui_input_wait_event`...) |
+| `ue_parse_ansi_input` | `nui_input_parse_ansi` |
+| `NG_Event`, `NG_EventType`, `NG_EVENT_*` | `NuiInputEvent`, `NuiInputEventType`, `NUI_INPUT_EVENT_*` |
+| `UE_Subsystem`, `UE_SUBSYS_*`, `UE_KEY_*`, `UE_MOD_*` | `NuiInputSubsystem`, `NUI_INPUT_SUBSYS_*`, `NUI_INPUT_KEY_*`, `NUI_INPUT_MOD_*` |
+| `UE_GWBridge`, `ue_gw_translate`, `ue_gw_backend` | `NuiInputEvtBridge`, `nui_input_evt_translate`, `nui_input_evt_backend` |
+| targets `nativeueis`, `nativeueis_gw` | `nui_input`, `nui_input_evt_backend` |
+| option `NATIVEGUI_BUILD_UEIS` | `NATIVEGUI_BUILD_INPUT` (`NATIVEGUI_BUILD_UEIS=OFF` still turns it off, with a deprecation warning) |
 
 ## Features
-- Non-blocking polling (`ue_poll_event`), blocking waits with or without a
-  timeout (`ue_wait_event`, `ue_wait_event_timeout`).
+- Non-blocking polling (`nui_input_poll_event`), blocking waits with or
+  without a timeout (`nui_input_wait_event`, `nui_input_wait_event_timeout`).
 - Keyboard (key codes = Win32 virtual keys = libnativegui's `GW_KEY_*`,
-  modifiers `UE_MOD_*` = `GW_MOD_*`), UTF-8 text, mouse buttons, motion and
-  wheel, resize, quit (window close, Ctrl+C).
+  modifiers `NUI_INPUT_MOD_*` = `GW_MOD_*`), UTF-8 text, mouse buttons,
+  motion and wheel, resize, quit (window close, Ctrl+C).
 - Backends:
-  - **Win32 GUI** (`UE_SUBSYS_GUI`): the thread's window messages.
-  - **Win32 console** (`UE_SUBSYS_TUI`): `ReadConsoleInput` records.
-  - **POSIX terminal** (`UE_SUBSYS_TUI`): raw mode, xterm mouse reporting,
-    VT/xterm input parsed by `ue_parse_ansi_input` (also usable on its own
-    for a pty or socket), `SIGWINCH` for resizes, `SIGINT` as quit.
+  - **Win32 GUI** (`NUI_INPUT_SUBSYS_GUI`): the thread's window messages.
+  - **Win32 console** (`NUI_INPUT_SUBSYS_TUI`): `ReadConsoleInput` records.
+  - **POSIX terminal** (`NUI_INPUT_SUBSYS_TUI`): raw mode, xterm mouse
+    reporting, VT/xterm input parsed by `nui_input_parse_ansi` (also usable
+    on its own for a pty or socket), `SIGWINCH` for resizes, `SIGINT` as
+    quit.
   - POSIX GUI mode has no OS source (libnativegui's X11 loop reads the
-    window system): only events pushed with `ue_push_event`.
-- Bridge to libnativegui (`include/ueis_gw.h`, target `nativeueis_gw`):
-  `ue_gw_backend` fills a `NuiEventBackend`, so `GW_WaitEvent` returns
-  terminal input next to window events (`NUI_EVT_BACKEND_MERGE`) or ueis events
-  only (`NUI_EVT_BACKEND_REPLACE`).
+    window system): only events pushed with `nui_input_push_event`.
+- Bridge to the event loop (`include/nui_input_evt.h`, target
+  `nui_input_evt_backend`): `nui_input_evt_backend` fills a
+  `NuiEventBackend`, so `GW_WaitEvent` returns terminal input next to window
+  events (`NUI_EVT_BACKEND_MERGE`) or input events only
+  (`NUI_EVT_BACKEND_REPLACE`).
 
 ## Build Instructions
 From libnativegui (default ON):
@@ -38,47 +54,49 @@ cmake -S . -B build && cmake --build build
 or on its own:
 
 ```sh
-cmake -S ueis -B build-ueis && cmake --build build-ueis
+cmake -S input -B build-input && cmake --build build-input
 ```
 
 ## Usage
-Include `ueis.h` in your project and link against `nativeueis`.
+Include `nui_input.h` in your project and link against `nui_input`.
 
 ```c
-#include <ueis.h>
+#include <nui_input.h>
 
 int main() {
-    ue_init(UE_SUBSYS_TUI);
+    nui_input_init(NUI_INPUT_SUBSYS_TUI);
     
-    NG_Event event;
-    while (ue_wait_event(&event)) {
-        if (event.type == NG_EVENT_QUIT) break;
+    NuiInputEvent event;
+    while (nui_input_wait_event(&event)) {
+        if (event.type == NUI_INPUT_EVENT_QUIT) break;
         // Handle input events...
     }
     
-    ue_quit();
+    nui_input_quit();
     return 0;
 }
 ```
 
-With libnativegui windows:
+With libnativegui windows (link `nui_input_evt_backend`):
 
 ```c
-#include "ueis_gw.h"
+#include "nui_input_evt.h"
 
-ue_init(UE_SUBSYS_TUI);
-UE_GWBridge bridge;
+nui_input_init(NUI_INPUT_SUBSYS_TUI);
+NuiInputEvtBridge bridge;
 NuiEventBackend backend;
-ue_gw_backend(&backend, &bridge, NULL, NUI_EVT_BACKEND_MERGE);
+nui_input_evt_backend(&backend, &bridge, NULL, NUI_EVT_BACKEND_MERGE);
 nui_evt_set_backend(&backend);
 GW_Event ev;
 while (GW_WaitEvent(&ev)) { /* window and terminal events */ }
 ```
 
-Tests: `tests/ueis_test.c`, CTest `ueis_test` (queue, parser, POSIX backend through a
-pipe, Win32 console backend when a console is attached, bridge).
+Tests: `tests/nui_input_test.c`, CTest `nui_input_test` (queue, parser,
+POSIX backend through a pipe, Win32 console backend when a console is
+attached, bridge).
 
 ## Origin
-Imported from the LNUI-11 copy (`neomutt-y-offlineimap/libnativeueis`,
-2026-08-21), which supersedes the LNUI-10 one. The docs in `docs/` describe
-the original Windows console design (in Spanish).
+Imported as libnativeueis from the LNUI-11 copy
+(`neomutt-y-offlineimap/libnativeueis`, 2026-08-21), which supersedes the
+LNUI-10 one. The docs in `docs/` describe the original Windows console
+design (in Spanish), with the identifiers updated to the current names.

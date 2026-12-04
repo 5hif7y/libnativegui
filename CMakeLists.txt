@@ -94,12 +94,19 @@ target_include_directories(nativegui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # Link libraries
 target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
 
-# libnativeueis (ueis/): optional input-event library, its own target
-# (nativeueis). libnativegui does not depend on it. ON by default: it has no
-# dependencies beyond the C library and the OS, and building it keeps it
-# compiling; turn it off when embedding libnativegui alone.
-option(NATIVEGUI_BUILD_UEIS "Build the optional libnativeueis sub-library (ueis/)" ON)
-if(NATIVEGUI_BUILD_UEIS)
+# Input module (input/, formerly libnativeueis in ueis/): optional
+# input-event library, its own target (nui_input; the bridge to the event
+# loop is nui_input_evt_backend). libnativegui does not depend on it. ON by
+# default: it has no dependencies beyond the C library and the OS, and
+# building it keeps it compiling; turn it off when embedding libnativegui
+# alone. NATIVEGUI_BUILD_UEIS, the option's name before the nui_ rename, is
+# still honoured when set to OFF (its only use), with a deprecation warning.
+option(NATIVEGUI_BUILD_INPUT "Build the optional input module (input/, target nui_input; formerly libnativeueis)" ON)
+if(DEFINED NATIVEGUI_BUILD_UEIS AND NOT NATIVEGUI_BUILD_UEIS)
+    message(DEPRECATION "NATIVEGUI_BUILD_UEIS is deprecated: use NATIVEGUI_BUILD_INPUT=OFF")
+    set(NATIVEGUI_BUILD_INPUT OFF)
+endif()
+if(NATIVEGUI_BUILD_INPUT)
     add_subdirectory(input)
 endif()
 

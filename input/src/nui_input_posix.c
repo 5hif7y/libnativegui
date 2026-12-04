@@ -23,25 +23,25 @@
 
 /* POSIX backend. TUI mode: the terminal on stdin/stdout in raw mode (no
  * echo, no line buffering) with xterm mouse reporting; the bytes typed are
- * turned into events by ue_parse_ansi_input (ueis_ansi.c). SIGWINCH gives
- * NG_EVENT_WINDOW_RESIZED, SIGINT (Ctrl+C) and the end of stdin give
- * NG_EVENT_QUIT, as the console Ctrl+C handler does on Win32.
+ * turned into events by nui_input_parse_ansi (nui_input_ansi.c). SIGWINCH gives
+ * NUI_INPUT_EVENT_WINDOW_RESIZED, SIGINT (Ctrl+C) and the end of stdin give
+ * NUI_INPUT_EVENT_QUIT, as the console Ctrl+C handler does on Win32.
  * GUI mode has no OS source here (libnativegui's X11 loop reads the window
- * system): only events pushed with ue_push_event come out. */
+ * system): only events pushed with nui_input_push_event come out. */
 
-#define UE_ESC_DELAY_MS 25  // how long a lone ESC waits for the rest of a sequence
+#define ESC_DELAY_MS 25  // how long a lone ESC waits for the rest of a sequence
 
-uint64_t ue_get_ticks(void) {
+uint64_t nui_input_get_ticks(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
 }
 
 static uint64_t get_time_ms(void) {
-    return ue_get_ticks();
+    return nui_input_get_ticks();
 }
 
-static UE_Subsystem g_subsys = UE_SUBSYS_GUI;
+static NuiInputSubsystem g_subsys = NUI_INPUT_SUBSYS_GUI;
 static struct termios orig_termios;
 static int g_have_termios = 0;
 static int g_mouse_on = 0;
@@ -56,11 +56,11 @@ static void on_winch(int sig) { (void)sig; g_got_winch = 1; }
 static void on_int(int sig) { (void)sig; g_got_int = 1; }
 
 static void push_simple(uint32_t type) {
-    NG_Event e;
+    NuiInputEvent e;
     memset(&e, 0, sizeof(e));
     e.type = type;
     e.timestamp = get_time_ms();
-    ue_push_event(&e);
+    nui_input_push_event(&e);
 }
 
 static void push_resize(void) {
@@ -68,18 +68,18 @@ static void push_resize(void) {
     if (ioctl(STDOUT_FILENO, TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0) {
         if (ioctl(STDIN_FILENO, TIOCGWINSZ, &ws) != 0 || ws.ws_col == 0) return;
     }
-    NG_Event e;
+    NuiInputEvent e;
     memset(&e, 0, sizeof(e));
-    e.type = NG_EVENT_WINDOW_RESIZED;
+    e.type = NUI_INPUT_EVENT_WINDOW_RESIZED;
     e.timestamp = get_time_ms();
     e.data.window.w = (int16_t)ws.ws_col;
     e.data.window.h = (int16_t)ws.ws_row;
-    ue_push_event(&e);
+    nui_input_push_event(&e);
 }
 
-void ue_backend_init(UE_Subsystem subsys) {
+void nui__input_backend_init(NuiInputSubsystem subsys) {
     g_subsys = subsys;
-    if (subsys == UE_SUBSYS_TUI) {
+    if (subsys == NUI_INPUT_SUBSYS_TUI) {
         g_stdin_eof = 0;
         g_in_len = 0;
         g_got_winch = g_got_int = 0;
@@ -110,8 +110,8 @@ void ue_backend_init(UE_Subsystem subsys) {
     }
 }
 
-void ue_backend_quit(void) {
-    if (g_subsys == UE_SUBSYS_TUI) {
+void nui__input_backend_quit(void) {
+    if (g_subsys == NUI_INPUT_SUBSYS_TUI) {
         if (g_mouse_on) {
             // Disable mouse tracking
             printf("\033[?1000l\033[?1003l\033[?1015l\033[?1006l");
@@ -130,8 +130,8 @@ void ue_backend_quit(void) {
     }
 }
 
-intptr_t ue_get_wait_handle(void) {
-    if (g_subsys == UE_SUBSYS_TUI && !g_stdin_eof) return (intptr_t)STDIN_FILENO;
+intptr_t nui_input_get_wait_handle(void) {
+    if (g_subsys == NUI_INPUT_SUBSYS_TUI && !g_stdin_eof) return (intptr_t)STDIN_FILENO;
     return -1;
 }
 
@@ -144,7 +144,7 @@ static int stdin_readable(int timeout_ms) {
 }
 
 // Reads what stdin has into g_in. Returns the bytes read; 0 if nothing (or
-// interrupted). The end of stdin (or an error) gives one NG_EVENT_QUIT.
+// interrupted). The end of stdin (or an error) gives one NUI_INPUT_EVENT_QUIT.
 static int read_stdin(void) {
     int room = (int)sizeof(g_in) - g_in_len;
     if (room <= 0) return 0;
@@ -155,12 +155,12 @@ static int read_stdin(void) {
     }
     if (n < 0 && (errno == EINTR || errno == EAGAIN)) return 0;
     g_stdin_eof = 1;
-    push_simple(NG_EVENT_QUIT);
+    push_simple(NUI_INPUT_EVENT_QUIT);
     return 0;
 }
 
 static void parse_input(int flush) {
-    int used = ue_parse_ansi_input(g_in, g_in_len, flush || g_in_len == (int)sizeof(g_in));
+    int used = nui_input_parse_ansi(g_in, g_in_len, flush || g_in_len == (int)sizeof(g_in));
     if (used > 0) {
         memmove(g_in, g_in + used, (size_t)(g_in_len - used));
         g_in_len -= used;
@@ -168,11 +168,11 @@ static void parse_input(int flush) {
     if (flush) g_in_len = 0;
 }
 
-void ue_pump_events(void) {
-    if (g_subsys != UE_SUBSYS_TUI) return;
+void nui_input_pump_events(void) {
+    if (g_subsys != NUI_INPUT_SUBSYS_TUI) return;
     if (g_got_int) {
         g_got_int = 0;
-        push_simple(NG_EVENT_QUIT);
+        push_simple(NUI_INPUT_EVENT_QUIT);
     }
     if (g_got_winch) {
         g_got_winch = 0;
@@ -184,16 +184,16 @@ void ue_pump_events(void) {
         if (g_in_len > 0) {
             // A cut sequence, usually a lone ESC: give the rest a moment to
             // arrive, then take what is there as typed.
-            if (!g_stdin_eof && stdin_readable(UE_ESC_DELAY_MS) && read_stdin() > 0) parse_input(0);
+            if (!g_stdin_eof && stdin_readable(ESC_DELAY_MS) && read_stdin() > 0) parse_input(0);
             if (g_in_len > 0) parse_input(1);
         }
     }
 }
 
-void ue_wait_for_events_timeout(int timeout_ms) {
-    if (g_subsys == UE_SUBSYS_TUI && !g_stdin_eof) {
+void nui_input_wait_for_events_timeout(int timeout_ms) {
+    if (g_subsys == NUI_INPUT_SUBSYS_TUI && !g_stdin_eof) {
         if (g_got_int || g_got_winch) return;
-        // Signals interrupt the poll; ue_pump_events turns them into events.
+        // Signals interrupt the poll; nui_input_pump_events turns them into events.
         stdin_readable(timeout_ms);
     } else {
         // Nothing to wait on (GUI mode, or stdin closed): pace the loop.

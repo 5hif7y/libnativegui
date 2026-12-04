@@ -1,4 +1,5 @@
-// Bridge libnativeueis -> libnativegui (nui_evt_set_backend). See ueis_gw.h.
+// Bridge nui_input -> libnativegui's event loop (nui_evt_set_backend). See
+// nui_input_evt.h.
 #include "nui_input_evt.h"
 #include <string.h>
 
@@ -16,26 +17,26 @@ static uint32_t utf8_first(const char* text) {
     return cp;
 }
 
-int ue_gw_translate(const NG_Event* in, GW_Event out[2], GW_Window* window) {
+int nui_input_evt_translate(const NuiInputEvent* in, GW_Event out[2], GW_Window* window) {
     GW_Event* e = &out[0];
     memset(e, 0, sizeof(*e));
     e->window = window;
     switch (in->type) {
-        case NG_EVENT_QUIT:
+        case NUI_INPUT_EVENT_QUIT:
             e->type = GW_EVENT_QUIT;
             return 1;
-        case NG_EVENT_WINDOW_RESIZED:
+        case NUI_INPUT_EVENT_WINDOW_RESIZED:
             e->type = GW_EVENT_WINDOW_RESIZE;
             e->resize.width = in->data.window.w;
             e->resize.height = in->data.window.h;
             return 1;
-        case NG_EVENT_KEY_DOWN:
-        case NG_EVENT_KEY_UP:
-            e->type = in->type == NG_EVENT_KEY_DOWN ? GW_EVENT_KEY_DOWN : GW_EVENT_KEY_UP;
+        case NUI_INPUT_EVENT_KEY_DOWN:
+        case NUI_INPUT_EVENT_KEY_UP:
+            e->type = in->type == NUI_INPUT_EVENT_KEY_DOWN ? GW_EVENT_KEY_DOWN : GW_EVENT_KEY_UP;
             e->key.keycode = in->data.key.keycode;
-            e->key.mod = (int)in->data.key.mod; // UE_MOD_* == GW_MOD_*
+            e->key.mod = (int)in->data.key.mod; // NUI_INPUT_MOD_* == GW_MOD_*
             return 1;
-        case NG_EVENT_TEXT_INPUT: {
+        case NUI_INPUT_EVENT_TEXT_INPUT: {
             uint32_t cp = utf8_first(in->data.text);
             if (!cp) return 0;
             e->type = GW_EVENT_TEXT_INPUT;
@@ -49,21 +50,21 @@ int ue_gw_translate(const NG_Event* in, GW_Event out[2], GW_Window* window) {
             e->text.character = (wchar_t)cp;
             return 1;
         }
-        case NG_EVENT_MOUSE_MOVE:
+        case NUI_INPUT_EVENT_MOUSE_MOVE:
             e->type = GW_EVENT_MOUSE_MOTION;
             e->mouse_motion.x = in->data.mouse_move.x;
             e->mouse_motion.y = in->data.mouse_move.y;
             return 1;
-        case NG_EVENT_MOUSE_DOWN:
-        case NG_EVENT_MOUSE_UP:
-            e->type = in->type == NG_EVENT_MOUSE_DOWN ? GW_EVENT_MOUSE_BUTTON_DOWN : GW_EVENT_MOUSE_BUTTON_UP;
+        case NUI_INPUT_EVENT_MOUSE_DOWN:
+        case NUI_INPUT_EVENT_MOUSE_UP:
+            e->type = in->type == NUI_INPUT_EVENT_MOUSE_DOWN ? GW_EVENT_MOUSE_BUTTON_DOWN : GW_EVENT_MOUSE_BUTTON_UP;
             e->mouse_button.x = in->data.mouse_btn.x;
             e->mouse_button.y = in->data.mouse_btn.y;
             e->mouse_button.button = in->data.mouse_btn.button;
             e->mouse_button.clicks = in->data.mouse_btn.clicks ? in->data.mouse_btn.clicks : 1;
             e->mouse_button.mod = in->data.mouse_btn.mod;
             return 1;
-        case NG_EVENT_MOUSE_WHEEL: {
+        case NUI_INPUT_EVENT_MOUSE_WHEEL: {
             float d = in->data.wheel.dy != 0.0f ? in->data.wheel.dy : in->data.wheel.dx;
             if (d == 0.0f) return 0;
             e->type = GW_EVENT_MOUSE_WHEEL;
@@ -78,16 +79,16 @@ int ue_gw_translate(const NG_Event* in, GW_Event out[2], GW_Window* window) {
 }
 
 static int bridge_poll(void* user_data, GW_Event* event) {
-    UE_GWBridge* b = (UE_GWBridge*)user_data;
+    NuiInputEvtBridge* b = (NuiInputEvtBridge*)user_data;
     if (b->has_pending) {
         *event = b->pending;
         b->has_pending = 0;
         return 1;
     }
-    NG_Event ne;
+    NuiInputEvent ne;
     GW_Event out[2];
-    while (ue_poll_event(&ne)) {
-        int n = ue_gw_translate(&ne, out, b->window);
+    while (nui_input_poll_event(&ne)) {
+        int n = nui_input_evt_translate(&ne, out, b->window);
         if (n == 0) continue;
         *event = out[0];
         if (n == 2) {
@@ -100,20 +101,20 @@ static int bridge_poll(void* user_data, GW_Event* event) {
 }
 
 static int bridge_wait(void* user_data, GW_Event* event, int timeout_ms) {
-    UE_GWBridge* b = (UE_GWBridge*)user_data;
+    NuiInputEvtBridge* b = (NuiInputEvtBridge*)user_data;
     if (bridge_poll(b, event)) return 1;
-    uint64_t deadline = timeout_ms >= 0 ? ue_get_ticks() + (uint64_t)timeout_ms : 0;
+    uint64_t deadline = timeout_ms >= 0 ? nui_input_get_ticks() + (uint64_t)timeout_ms : 0;
     for (;;) {
         int left = -1;
         if (timeout_ms >= 0) {
-            uint64_t now = ue_get_ticks();
+            uint64_t now = nui_input_get_ticks();
             if (now >= deadline) return 0;
             left = (int)(deadline - now);
         }
-        NG_Event ne;
+        NuiInputEvent ne;
         GW_Event out[2];
-        if (!ue_wait_event_timeout(&ne, left)) return 0;
-        int n = ue_gw_translate(&ne, out, b->window);
+        if (!nui_input_wait_event_timeout(&ne, left)) return 0;
+        int n = nui_input_evt_translate(&ne, out, b->window);
         if (n == 0) continue;
         *event = out[0];
         if (n == 2) {
@@ -124,7 +125,7 @@ static int bridge_wait(void* user_data, GW_Event* event, int timeout_ms) {
     }
 }
 
-void ue_gw_backend(NuiEventBackend* backend, UE_GWBridge* bridge, GW_Window* window, int flags) {
+void nui_input_evt_backend(NuiEventBackend* backend, NuiInputEvtBridge* bridge, GW_Window* window, int flags) {
     memset(bridge, 0, sizeof(*bridge));
     bridge->window = window;
     memset(backend, 0, sizeof(*backend));
@@ -132,7 +133,7 @@ void ue_gw_backend(NuiEventBackend* backend, UE_GWBridge* bridge, GW_Window* win
     backend->wait_event = bridge_wait;
     backend->user_data = bridge;
     backend->flags = flags & NUI_EVT_BACKEND_REPLACE;
-    intptr_t h = ue_get_wait_handle();
+    intptr_t h = nui_input_get_wait_handle();
     if (!(flags & NUI_EVT_BACKEND_REPLACE) && h != -1) {
         backend->flags |= NUI_EVT_BACKEND_WAKE_HANDLE;
         backend->wake_handle = h;
