@@ -54,18 +54,22 @@ You can also compile directly using MSVC NMake:
    ```
    This generates the static library `libnativegui.lib`.
 
-### Optional module: IRenderer (`nativegui_renderer`)
+### Optional module: nui_rhi (render hardware interface)
 
-`include/IRenderer.h` is a rendering API on top of LibGW, built as a separate
-library (`nativegui_renderer`, CMake option `NATIVEGUI_RENDERER`, ON by
-default); the core `nativegui` library does not depend on it.
+`include/nui_rhi.h` and `include/nui_rhi2d.h` (formerly `IRenderer.h`) are a
+rendering API on top of LibGW, built as a separate library (CMake target
+`nui_rhi`, option `NATIVEGUI_RENDERER`, ON by default); the core `nativegui`
+library does not depend on it.
 
-* **Explicit API**: buffers, textures and pipelines are created up front;
-  drawing is recorded into command buffers (`Cmd_*`) and executed by
-  `Renderer_Submit`, then `Renderer_Present`.
-* **2D layer**: `Renderer_BeginFrame`, `Renderer_FillRect`,
-  `Renderer_FillPolygon`, `Renderer_DrawText`... `Renderer_EndFrame`,
-  implemented on top of the explicit API (one code path for every backend).
+* **Explicit API** (`nui_rhi.h`, `nui_rhi_*`): a device (`NuiRhiDevice`,
+  from `nui_rhi_create_device` or `nui_rhi_create_offscreen_device`);
+  buffers, textures and pipelines are created up front; drawing is recorded
+  into command buffers (`nui_rhi_cmd_*`) and executed by `nui_rhi_submit`,
+  then `nui_rhi_present`.
+* **2D layer** (`nui_rhi2d.h`, `nui_rhi2d_*`): `nui_rhi2d_begin_frame`,
+  `nui_rhi2d_fill_rect`, `nui_rhi2d_fill_polygon`, `nui_rhi2d_draw_text`...
+  `nui_rhi2d_end_frame`, implemented on top of the explicit API (one code
+  path for every backend).
 * **Backends**: software (always; window or offscreen target) and OpenGL 1.x
   fixed function (`-DNATIVEGUI_RENDERER_GL1=ON`, Win32 only for now). There
   is no Vulkan backend.

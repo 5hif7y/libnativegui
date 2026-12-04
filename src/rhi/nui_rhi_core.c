@@ -1,18 +1,18 @@
-// IRenderer core: backend selection, backend-independent resources
+// nui_rhi core: backend selection, backend-independent resources
 // (buffers, pipelines, command buffers) and the dispatch to the backend.
 
-#include "renderer_internal.h"
+#include "nui_rhi_internal.h"
 #include "gw_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
 // ---------------------------------------------------------------------------
-// Renderer lifetime
+// Device lifetime
 // ---------------------------------------------------------------------------
 
-static IRenderer* alloc_renderer(GW_RendererBackend backend, GW_Window* win) {
-    IRenderer* r = (IRenderer*)calloc(1, sizeof(IRenderer));
+static NuiRhiDevice* alloc_device(NuiRhiBackend backend, GW_Window* win) {
+    NuiRhiDevice* r = (NuiRhiDevice*)calloc(1, sizeof(NuiRhiDevice));
     if (r) {
         r->backend = backend;
         r->window = win;
@@ -20,18 +20,18 @@ static IRenderer* alloc_renderer(GW_RendererBackend backend, GW_Window* win) {
     return r;
 }
 
-IRenderer* GW_CreateRenderer(GW_Window* win, GW_RendererBackend backend) {
+NuiRhiDevice* nui_rhi_create_device(GW_Window* win, NuiRhiBackend backend) {
     if (!win) return NULL;
-    IRenderer* r = alloc_renderer(backend, win);
+    NuiRhiDevice* r = alloc_device(backend, win);
     if (!r) return NULL;
     int ok = 0;
     switch (backend) {
-        case GW_RENDERER_SOFTWARE:
-            ok = ir_software_init_window(r, win);
+        case NUI_RHI_BACKEND_SOFTWARE:
+            ok = nui__rhi_software_init_window(r, win);
             break;
-        case GW_RENDERER_OPENGL1:
+        case NUI_RHI_BACKEND_OPENGL1:
 #ifdef NATIVEGUI_RENDERER_GL1
-            ok = ir_gl1_init_window(r, win);
+            ok = nui__rhi_gl1_init_window(r, win);
 #endif
             break;
         default:
@@ -44,55 +44,55 @@ IRenderer* GW_CreateRenderer(GW_Window* win, GW_RendererBackend backend) {
     return r;
 }
 
-IRenderer* GW_CreateOffscreenRenderer(GW_RendererBackend backend, int width, int height) {
-    if (backend != GW_RENDERER_SOFTWARE || width <= 0 || height <= 0) return NULL;
-    IRenderer* r = alloc_renderer(backend, NULL);
+NuiRhiDevice* nui_rhi_create_offscreen_device(NuiRhiBackend backend, int width, int height) {
+    if (backend != NUI_RHI_BACKEND_SOFTWARE || width <= 0 || height <= 0) return NULL;
+    NuiRhiDevice* r = alloc_device(backend, NULL);
     if (!r) return NULL;
-    if (!ir_software_init_offscreen(r, width, height)) {
+    if (!nui__rhi_software_init_offscreen(r, width, height)) {
         free(r);
         return NULL;
     }
     return r;
 }
 
-void GW_DestroyRenderer(IRenderer* r) {
+void nui_rhi_destroy_device(NuiRhiDevice* r) {
     if (!r) return;
-    ir_2d_destroy(r);
+    nui__rhi2d_destroy(r);
     if (r->ops && r->ops->destroy) r->ops->destroy(r);
     free(r);
 }
 
-GW_RendererBackend Renderer_GetBackend(IRenderer* r) {
-    return r ? r->backend : GW_RENDERER_SOFTWARE;
+NuiRhiBackend nui_rhi_get_backend(NuiRhiDevice* r) {
+    return r ? r->backend : NUI_RHI_BACKEND_SOFTWARE;
 }
 
-const char* Renderer_GetBackendName(IRenderer* r) {
+const char* nui_rhi_get_backend_name(NuiRhiDevice* r) {
     return (r && r->ops) ? r->ops->name : "none";
 }
 
-void Renderer_GetSize(IRenderer* r, int* width, int* height) {
+void nui_rhi_get_size(NuiRhiDevice* r, int* width, int* height) {
     int w = 0, h = 0;
     if (r && r->ops) r->ops->get_size(r, &w, &h);
     if (width) *width = w;
     if (height) *height = h;
 }
 
-int Renderer_Resize(IRenderer* r, int width, int height) {
+int nui_rhi_resize(NuiRhiDevice* r, int width, int height) {
     if (!r || width <= 0 || height <= 0) return 0;
     if (r->window || !r->ops->resize) return 1; // window targets follow the window
     return r->ops->resize(r, width, height);
 }
 
-void Renderer_SetVSync(IRenderer* r, int on) {
+void nui_rhi_set_vsync(NuiRhiDevice* r, int on) {
     if (r && r->ops->set_vsync) r->ops->set_vsync(r, on);
 }
 
-int Renderer_ReadPixels(IRenderer* r, uint32_t* dst) {
+int nui_rhi_read_pixels(NuiRhiDevice* r, uint32_t* dst) {
     if (!r || !dst) return 0;
     return r->ops->read_pixels(r, dst);
 }
 
-void Renderer_Present(IRenderer* r) {
+void nui_rhi_present(NuiRhiDevice* r) {
     if (r) r->ops->present(r);
 }
 
@@ -100,9 +100,9 @@ void Renderer_Present(IRenderer* r) {
 // Buffers
 // ---------------------------------------------------------------------------
 
-IRenderBuffer* Renderer_CreateBuffer(IRenderer* r, const void* data, size_t size, GW_BufferType type) {
+NuiRhiBuffer* nui_rhi_create_buffer(NuiRhiDevice* r, const void* data, size_t size, NuiRhiBufferType type) {
     if (!r) return NULL;
-    IRenderBuffer* b = (IRenderBuffer*)calloc(1, sizeof(IRenderBuffer));
+    NuiRhiBuffer* b = (NuiRhiBuffer*)calloc(1, sizeof(NuiRhiBuffer));
     if (!b) return NULL;
     b->type = type;
     if (size) {
@@ -115,7 +115,7 @@ IRenderBuffer* Renderer_CreateBuffer(IRenderer* r, const void* data, size_t size
     return b;
 }
 
-int Renderer_UpdateBuffer(IRenderer* r, IRenderBuffer* buf, const void* data, size_t size) {
+int nui_rhi_update_buffer(NuiRhiDevice* r, NuiRhiBuffer* buf, const void* data, size_t size) {
     if (!r || !buf) return 0;
     if (size > buf->capacity) {
         size_t cap = buf->capacity ? buf->capacity : 256;
@@ -133,15 +133,15 @@ int Renderer_UpdateBuffer(IRenderer* r, IRenderBuffer* buf, const void* data, si
     return 1;
 }
 
-void Renderer_DestroyBuffer(IRenderer* r, IRenderBuffer* buf) {
+void nui_rhi_destroy_buffer(NuiRhiDevice* r, NuiRhiBuffer* buf) {
     (void)r;
     if (!buf) return;
     free(buf->data);
     free(buf);
 }
 
-int ir_draw_in_range(const IRenderBuffer* vb, const IRenderBuffer* ib, int floats_per_vertex,
-                     int indexed, uint32_t count, uint32_t first) {
+int nui__rhi_draw_in_range(const NuiRhiBuffer* vb, const NuiRhiBuffer* ib, int floats_per_vertex,
+                           int indexed, uint32_t count, uint32_t first) {
     if (!vb || count == 0) return 0;
     size_t vcount = vb->size / ((size_t)floats_per_vertex * sizeof(float));
     if (!indexed) return (uint64_t)first + count <= vcount;
@@ -159,9 +159,9 @@ int ir_draw_in_range(const IRenderBuffer* vb, const IRenderBuffer* ib, int float
 // Textures
 // ---------------------------------------------------------------------------
 
-static IRenderTexture* texture_alloc(int width, int height, unsigned flags) {
+static NuiRhiTexture* texture_alloc(int width, int height, unsigned flags) {
     if (width <= 0 || height <= 0) return NULL;
-    IRenderTexture* t = (IRenderTexture*)calloc(1, sizeof(IRenderTexture));
+    NuiRhiTexture* t = (NuiRhiTexture*)calloc(1, sizeof(NuiRhiTexture));
     if (!t) return NULL;
     t->pixels = (uint32_t*)malloc((size_t)width * height * sizeof(uint32_t));
     if (!t->pixels) { free(t); return NULL; }
@@ -172,7 +172,7 @@ static IRenderTexture* texture_alloc(int width, int height, unsigned flags) {
     return t;
 }
 
-static IRenderTexture* texture_register(IRenderer* r, IRenderTexture* t) {
+static NuiRhiTexture* texture_register(NuiRhiDevice* r, NuiRhiTexture* t) {
     if (r->ops->texture_created && !r->ops->texture_created(r, t)) {
         free(t->pixels);
         free(t);
@@ -181,9 +181,9 @@ static IRenderTexture* texture_register(IRenderer* r, IRenderTexture* t) {
     return t;
 }
 
-IRenderTexture* Renderer_CreateTexture(IRenderer* r, const void* pixels, int width, int height, int channels, unsigned flags) {
+NuiRhiTexture* nui_rhi_create_texture(NuiRhiDevice* r, const void* pixels, int width, int height, int channels, unsigned flags) {
     if (!r || !pixels || (channels != 1 && channels != 3 && channels != 4)) return NULL;
-    IRenderTexture* t = texture_alloc(width, height, flags);
+    NuiRhiTexture* t = texture_alloc(width, height, flags);
     if (!t) return NULL;
     const uint8_t* src = (const uint8_t*)pixels;
     size_t n = (size_t)width * height;
@@ -203,27 +203,27 @@ IRenderTexture* Renderer_CreateTexture(IRenderer* r, const void* pixels, int wid
     return texture_register(r, t);
 }
 
-IRenderTexture* Renderer_CreateTextureFromImage(IRenderer* r, const GW_Image* img, unsigned flags) {
+NuiRhiTexture* nui_rhi_create_texture_from_image(NuiRhiDevice* r, const GW_Image* img, unsigned flags) {
     if (!r || !img) return NULL;
     const uint32_t* src = img->pixels;
     if (img->frames && img->current_frame >= 0 && img->current_frame < img->frame_count) {
         src = img->frames[img->current_frame];
     }
     if (!src) return NULL;
-    IRenderTexture* t = texture_alloc(img->w, img->h, flags);
+    NuiRhiTexture* t = texture_alloc(img->w, img->h, flags);
     if (!t) return NULL;
     memcpy(t->pixels, src, (size_t)img->w * img->h * sizeof(uint32_t));
     return texture_register(r, t);
 }
 
-IRenderTexture* Renderer_CreateTextTexture(IRenderer* r, GW_Font* font, const char* utf8, int* width, int* height) {
+NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, GW_Font* font, const char* utf8, int* width, int* height) {
     if (width) *width = 0;
     if (height) *height = 0;
     if (!r || !font || !utf8 || !*utf8) return NULL;
     // Rasterize with LibGW into a memory "window" (only the backbuffer and
     // size are used by the text code): white on black, so the red channel
     // is the glyph coverage.
-    const int pad = IR_TEXT_PAD;
+    const int pad = NUI__RHI_TEXT_PAD;
     int tw = 0, th = 0, line_h = 0;
     GW_MeasureTextUTF8(font, utf8, &tw, &th);
     GW_GetFontMetrics(font, NULL, NULL, &line_h);
@@ -238,7 +238,7 @@ IRenderTexture* Renderer_CreateTextTexture(IRenderer* r, GW_Font* font, const ch
     mem.backbuffer = (uint32_t*)calloc((size_t)tw * th, sizeof(uint32_t));
     if (!mem.backbuffer) return NULL;
     GW_DrawTextUTF8(&mem, font, pad, 0, utf8, 0xFFFFFFFFu);
-    IRenderTexture* t = texture_alloc(tw, th, GW_TEXTURE_NEAREST | GW_TEXTURE_CLAMP);
+    NuiRhiTexture* t = texture_alloc(tw, th, NUI_RHI_TEXTURE_NEAREST | NUI_RHI_TEXTURE_CLAMP);
     if (t) {
         for (size_t i = 0; i < (size_t)tw * th; i++) {
             uint32_t cov = (mem.backbuffer[i] >> 16) & 0xFF;
@@ -254,12 +254,12 @@ IRenderTexture* Renderer_CreateTextTexture(IRenderer* r, GW_Font* font, const ch
     return t;
 }
 
-void Renderer_GetTextureSize(IRenderTexture* tex, int* width, int* height) {
+void nui_rhi_get_texture_size(NuiRhiTexture* tex, int* width, int* height) {
     if (width) *width = tex ? tex->width : 0;
     if (height) *height = tex ? tex->height : 0;
 }
 
-void Renderer_DestroyTexture(IRenderer* r, IRenderTexture* tex) {
+void nui_rhi_destroy_texture(NuiRhiDevice* r, NuiRhiTexture* tex) {
     if (!tex) return;
     if (r && r->ops->texture_destroyed) r->ops->texture_destroyed(r, tex);
     free(tex->pixels);
@@ -270,10 +270,10 @@ void Renderer_DestroyTexture(IRenderer* r, IRenderTexture* tex) {
 // Pipelines
 // ---------------------------------------------------------------------------
 
-IRenderPipeline* Renderer_CreatePipeline(IRenderer* r, const IRenderPipelineDesc* desc) {
+NuiRhiPipeline* nui_rhi_create_pipeline(NuiRhiDevice* r, const NuiRhiPipelineDesc* desc) {
     if (!r || !desc) return NULL;
-    if ((unsigned)desc->layout > (unsigned)GW_VERTEX_LAYOUT_POS_UV_COLOR) return NULL;
-    IRenderPipeline* p = (IRenderPipeline*)calloc(1, sizeof(IRenderPipeline));
+    if ((unsigned)desc->layout > (unsigned)NUI_RHI_VERTEX_LAYOUT_POS_UV_COLOR) return NULL;
+    NuiRhiPipeline* p = (NuiRhiPipeline*)calloc(1, sizeof(NuiRhiPipeline));
     if (!p) return NULL;
     p->desc = *desc;
     // The shader sources are not used by the fixed-function backends; do
@@ -283,7 +283,7 @@ IRenderPipeline* Renderer_CreatePipeline(IRenderer* r, const IRenderPipelineDesc
     return p;
 }
 
-void Renderer_DestroyPipeline(IRenderer* r, IRenderPipeline* pipeline) {
+void nui_rhi_destroy_pipeline(NuiRhiDevice* r, NuiRhiPipeline* pipeline) {
     (void)r;
     free(pipeline);
 }
@@ -293,102 +293,102 @@ void Renderer_DestroyPipeline(IRenderer* r, IRenderPipeline* pipeline) {
 // the command list at Submit.
 // ---------------------------------------------------------------------------
 
-IRenderCommandBuffer* Renderer_CreateCommandBuffer(IRenderer* r) {
+NuiRhiCmdBuffer* nui_rhi_create_cmd_buffer(NuiRhiDevice* r) {
     if (!r) return NULL;
-    IRenderCommandBuffer* c = (IRenderCommandBuffer*)calloc(1, sizeof(IRenderCommandBuffer));
+    NuiRhiCmdBuffer* c = (NuiRhiCmdBuffer*)calloc(1, sizeof(NuiRhiCmdBuffer));
     if (c) c->owner = r;
     return c;
 }
 
-void Renderer_DestroyCommandBuffer(IRenderer* r, IRenderCommandBuffer* cmd) {
+void nui_rhi_destroy_cmd_buffer(NuiRhiDevice* r, NuiRhiCmdBuffer* cmd) {
     (void)r;
     if (!cmd) return;
     free(cmd->cmds);
     free(cmd);
 }
 
-void Renderer_Submit(IRenderer* r, IRenderCommandBuffer* cmd) {
+void nui_rhi_submit(NuiRhiDevice* r, NuiRhiCmdBuffer* cmd) {
     if (!r || !cmd || cmd->owner != r || cmd->count == 0) return;
     r->ops->submit(r, cmd);
 }
 
-static IRCommand* push_cmd(IRenderCommandBuffer* c, IRCommandType type) {
+static NuiRhiCmd* push_cmd(NuiRhiCmdBuffer* c, NuiRhiCmdType type) {
     if (!c) return NULL;
     if (c->count == c->capacity) {
         int cap = c->capacity ? c->capacity * 2 : 64;
-        IRCommand* p = (IRCommand*)realloc(c->cmds, (size_t)cap * sizeof(IRCommand));
+        NuiRhiCmd* p = (NuiRhiCmd*)realloc(c->cmds, (size_t)cap * sizeof(NuiRhiCmd));
         if (!p) return NULL; // out of memory: the command is dropped
         c->cmds = p;
         c->capacity = cap;
     }
-    IRCommand* cmd = &c->cmds[c->count++];
+    NuiRhiCmd* cmd = &c->cmds[c->count++];
     memset(cmd, 0, sizeof(*cmd));
     cmd->type = type;
     return cmd;
 }
 
-void Cmd_BeginRecording(IRenderCommandBuffer* cmd) {
+void nui_rhi_cmd_begin_recording(NuiRhiCmdBuffer* cmd) {
     if (cmd) cmd->count = 0;
 }
 
-void Cmd_EndRecording(IRenderCommandBuffer* cmd) {
+void nui_rhi_cmd_end_recording(NuiRhiCmdBuffer* cmd) {
     (void)cmd;
 }
 
-void Cmd_BeginRenderPass(IRenderCommandBuffer* cmd, unsigned clear_flags, RColor clear_color) {
-    IRCommand* c = push_cmd(cmd, IRCMD_BEGIN_PASS);
+void nui_rhi_cmd_begin_render_pass(NuiRhiCmdBuffer* cmd, unsigned clear_flags, NuiRhiColor clear_color) {
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_BEGIN_PASS);
     if (c) {
         c->u.clear.flags = clear_flags;
         c->u.clear.color = clear_color;
     }
 }
 
-void Cmd_EndRenderPass(IRenderCommandBuffer* cmd) {
-    push_cmd(cmd, IRCMD_END_PASS);
+void nui_rhi_cmd_end_render_pass(NuiRhiCmdBuffer* cmd) {
+    push_cmd(cmd, NUI__RHI_CMD_END_PASS);
 }
 
-void Cmd_Clear(IRenderCommandBuffer* cmd, unsigned clear_flags, RColor clear_color) {
+void nui_rhi_cmd_clear(NuiRhiCmdBuffer* cmd, unsigned clear_flags, NuiRhiColor clear_color) {
     if (!clear_flags) return;
-    IRCommand* c = push_cmd(cmd, IRCMD_CLEAR);
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_CLEAR);
     if (c) {
         c->u.clear.flags = clear_flags;
         c->u.clear.color = clear_color;
     }
 }
 
-void Cmd_BindPipeline(IRenderCommandBuffer* cmd, IRenderPipeline* pipeline) {
-    IRCommand* c = push_cmd(cmd, IRCMD_BIND_PIPELINE);
+void nui_rhi_cmd_bind_pipeline(NuiRhiCmdBuffer* cmd, NuiRhiPipeline* pipeline) {
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_BIND_PIPELINE);
     if (c) c->u.pipeline = pipeline;
 }
 
-void Cmd_BindVertexBuffer(IRenderCommandBuffer* cmd, IRenderBuffer* buffer) {
-    IRCommand* c = push_cmd(cmd, IRCMD_BIND_VERTEX_BUFFER);
+void nui_rhi_cmd_bind_vertex_buffer(NuiRhiCmdBuffer* cmd, NuiRhiBuffer* buffer) {
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_BIND_VERTEX_BUFFER);
     if (c) c->u.buffer = buffer;
 }
 
-void Cmd_BindIndexBuffer(IRenderCommandBuffer* cmd, IRenderBuffer* buffer) {
-    IRCommand* c = push_cmd(cmd, IRCMD_BIND_INDEX_BUFFER);
+void nui_rhi_cmd_bind_index_buffer(NuiRhiCmdBuffer* cmd, NuiRhiBuffer* buffer) {
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_BIND_INDEX_BUFFER);
     if (c) c->u.buffer = buffer;
 }
 
-void Cmd_BindTexture(IRenderCommandBuffer* cmd, IRenderTexture* texture, uint32_t slot) {
+void nui_rhi_cmd_bind_texture(NuiRhiCmdBuffer* cmd, NuiRhiTexture* texture, uint32_t slot) {
     if (slot != 0) return;
-    IRCommand* c = push_cmd(cmd, IRCMD_BIND_TEXTURE);
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_BIND_TEXTURE);
     if (c) c->u.texture = texture;
 }
 
-void Cmd_PushConstants(IRenderCommandBuffer* cmd, const void* data, size_t size) {
+void nui_rhi_cmd_push_constants(NuiRhiCmdBuffer* cmd, const void* data, size_t size) {
     if (!data || size == 0) return;
-    if (size > sizeof(IRenderPushConstants)) size = sizeof(IRenderPushConstants);
-    IRCommand* c = push_cmd(cmd, IRCMD_PUSH_CONSTANTS);
+    if (size > sizeof(NuiRhiPushConstants)) size = sizeof(NuiRhiPushConstants);
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_PUSH_CONSTANTS);
     if (c) {
         c->u.push.size = (uint32_t)size;
         memcpy(c->u.push.data, data, size);
     }
 }
 
-void Cmd_SetScissor(IRenderCommandBuffer* cmd, int x, int y, int w, int h) {
-    IRCommand* c = push_cmd(cmd, IRCMD_SET_SCISSOR);
+void nui_rhi_cmd_set_scissor(NuiRhiCmdBuffer* cmd, int x, int y, int w, int h) {
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_SET_SCISSOR);
     if (c) {
         c->u.scissor.x = x;
         c->u.scissor.y = y;
@@ -397,22 +397,22 @@ void Cmd_SetScissor(IRenderCommandBuffer* cmd, int x, int y, int w, int h) {
     }
 }
 
-void Cmd_ResetScissor(IRenderCommandBuffer* cmd) {
-    push_cmd(cmd, IRCMD_RESET_SCISSOR);
+void nui_rhi_cmd_reset_scissor(NuiRhiCmdBuffer* cmd) {
+    push_cmd(cmd, NUI__RHI_CMD_RESET_SCISSOR);
 }
 
-void Cmd_Draw(IRenderCommandBuffer* cmd, uint32_t vertex_count, uint32_t first_vertex) {
+void nui_rhi_cmd_draw(NuiRhiCmdBuffer* cmd, uint32_t vertex_count, uint32_t first_vertex) {
     if (vertex_count < 3) return;
-    IRCommand* c = push_cmd(cmd, IRCMD_DRAW);
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_DRAW);
     if (c) {
         c->u.draw.count = vertex_count;
         c->u.draw.first = first_vertex;
     }
 }
 
-void Cmd_DrawIndexed(IRenderCommandBuffer* cmd, uint32_t index_count, uint32_t first_index) {
+void nui_rhi_cmd_draw_indexed(NuiRhiCmdBuffer* cmd, uint32_t index_count, uint32_t first_index) {
     if (index_count < 3) return;
-    IRCommand* c = push_cmd(cmd, IRCMD_DRAW_INDEXED);
+    NuiRhiCmd* c = push_cmd(cmd, NUI__RHI_CMD_DRAW_INDEXED);
     if (c) {
         c->u.draw.count = index_count;
         c->u.draw.first = first_index;

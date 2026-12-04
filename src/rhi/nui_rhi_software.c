@@ -1,4 +1,4 @@
-// IRenderer software backend: interprets the recorded commands with a CPU
+// nui_rhi software backend: interprets the recorded commands with a CPU
 // rasterizer. Target: a GW_Window's backbuffer (Present = GW_Present) or an
 // own pixel buffer (offscreen).
 //
@@ -14,7 +14,7 @@
 // (renderer_software.c), without their demo-specific face colours, depth
 // shading and wireframe overlay.
 
-#include "renderer_internal.h"
+#include "nui_rhi_internal.h"
 #include "gw_internal.h"
 #include <math.h>
 #include <stdlib.h>
@@ -32,7 +32,7 @@ typedef struct {
 // Target
 // ---------------------------------------------------------------------------
 
-static uint32_t* sw_color(IRenderer* r, int* w, int* h) {
+static uint32_t* sw_color(NuiRhiDevice* r, int* w, int* h) {
     SwState* s = (SwState*)r->state;
     if (s->win) return GW_GetBackbuffer(s->win, w, h);
     *w = s->own_w;
@@ -53,11 +53,11 @@ static float* sw_depth(SwState* s, int w, int h) {
     return s->depth;
 }
 
-static void sw_get_size(IRenderer* r, int* w, int* h) {
+static void sw_get_size(NuiRhiDevice* r, int* w, int* h) {
     sw_color(r, w, h);
 }
 
-static int sw_resize(IRenderer* r, int w, int h) {
+static int sw_resize(NuiRhiDevice* r, int w, int h) {
     SwState* s = (SwState*)r->state;
     uint32_t* p = (uint32_t*)malloc((size_t)w * h * sizeof(uint32_t));
     if (!p) return 0;
@@ -69,12 +69,12 @@ static int sw_resize(IRenderer* r, int w, int h) {
     return 1;
 }
 
-static void sw_present(IRenderer* r) {
+static void sw_present(NuiRhiDevice* r) {
     SwState* s = (SwState*)r->state;
     if (s->win) GW_Present(s->win);
 }
 
-static int sw_read_pixels(IRenderer* r, uint32_t* dst) {
+static int sw_read_pixels(NuiRhiDevice* r, uint32_t* dst) {
     int w = 0, h = 0;
     uint32_t* src = sw_color(r, &w, &h);
     if (!src) return 0;
@@ -82,7 +82,7 @@ static int sw_read_pixels(IRenderer* r, uint32_t* dst) {
     return 1;
 }
 
-static void sw_destroy(IRenderer* r) {
+static void sw_destroy(NuiRhiDevice* r) {
     SwState* s = (SwState*)r->state;
     if (!s) return;
     free(s->own);
@@ -116,11 +116,11 @@ typedef struct {
     float* depth;
     int w, h;
     int sx1, sy1, sx2, sy2;             // drawable area: target and scissor
-    const IRenderPipelineDesc* pd;
-    const IRenderBuffer* vb;
-    const IRenderBuffer* ib;
-    const IRenderTexture* tex;
-    IRenderPushConstants pc;
+    const NuiRhiPipelineDesc* pd;
+    const NuiRhiBuffer* vb;
+    const NuiRhiBuffer* ib;
+    const NuiRhiTexture* tex;
+    NuiRhiPushConstants pc;
     // per triangle
     int textured;
     int flat;
@@ -128,8 +128,8 @@ typedef struct {
     float flat_rgba[4];
 } SwCtx;
 
-static const IRenderPipelineDesc k_default_pipeline = {
-    GW_VERTEX_LAYOUT_POS, 0, 0, 0, GW_FRONT_FACE_CCW, 0, NULL, NULL
+static const NuiRhiPipelineDesc k_default_pipeline = {
+    NUI_RHI_VERTEX_LAYOUT_POS, 0, 0, 0, NUI_RHI_FRONT_FACE_CCW, 0, NULL, NULL
 };
 
 static int64_t floordiv(int64_t a, int64_t b) {
@@ -144,8 +144,8 @@ static inline uint8_t to_u8(float v) {
     return (uint8_t)(v * 255.0f + 0.5f);
 }
 
-static inline uint32_t texel_at(const IRenderTexture* t, int x, int y) {
-    if (t->flags & GW_TEXTURE_REPEAT) {
+static inline uint32_t texel_at(const NuiRhiTexture* t, int x, int y) {
+    if (t->flags & NUI_RHI_TEXTURE_REPEAT) {
         x %= t->width;
         if (x < 0) x += t->width;
         y %= t->height;
@@ -157,8 +157,8 @@ static inline uint32_t texel_at(const IRenderTexture* t, int x, int y) {
     return t->pixels[(size_t)y * t->width + x];
 }
 
-static void sample(const IRenderTexture* t, float u, float v, float out[4]) {
-    if (!(t->flags & GW_TEXTURE_LINEAR)) {
+static void sample(const NuiRhiTexture* t, float u, float v, float out[4]) {
+    if (!(t->flags & NUI_RHI_TEXTURE_LINEAR)) {
         uint32_t p = texel_at(t, (int)floorf(u * t->width), (int)floorf(v * t->height));
         out[0] = ((p >> 16) & 0xFF) * (1.0f / 255.0f);
         out[1] = ((p >> 8) & 0xFF) * (1.0f / 255.0f);
@@ -216,7 +216,7 @@ static void raster_tri(SwCtx* c, const ScreenVert* v0, const ScreenVert* v1, con
     if (area == 0) return;
     if (c->pd->cull_back_faces) {
         // area < 0 is counter-clockwise in NDC (y up).
-        int front = c->pd->front_face == GW_FRONT_FACE_CCW ? (area < 0) : (area > 0);
+        int front = c->pd->front_face == NUI_RHI_FRONT_FACE_CCW ? (area < 0) : (area > 0);
         if (!front) return;
     }
     if (area < 0) {
@@ -380,10 +380,10 @@ static void fetch(const SwCtx* c, uint32_t index, int stride, int uv_off, int co
 }
 
 static void draw(SwCtx* c, int indexed, uint32_t count, uint32_t first) {
-    GW_VertexLayout layout = c->pd->layout;
-    int stride = ir_layout_floats(layout);
-    if (!ir_draw_in_range(c->vb, c->ib, stride, indexed, count, first)) return;
-    int uv_off = ir_layout_uv(layout), col_off = ir_layout_color(layout);
+    NuiRhiVertexLayout layout = c->pd->layout;
+    int stride = nui__rhi_layout_floats(layout);
+    if (!nui__rhi_draw_in_range(c->vb, c->ib, stride, indexed, count, first)) return;
+    int uv_off = nui__rhi_layout_uv(layout), col_off = nui__rhi_layout_color(layout);
     c->textured = uv_off >= 0 && c->tex != NULL;
     c->perspective = !c->pd->affine;
     const uint32_t* idx = indexed ? (const uint32_t*)c->ib->data + first : NULL;
@@ -407,24 +407,24 @@ static void draw(SwCtx* c, int indexed, uint32_t count, uint32_t first) {
     }
 }
 
-static void clear(SwCtx* c, unsigned flags, RColor col) {
+static void clear(SwCtx* c, unsigned flags, NuiRhiColor col) {
     size_t n = (size_t)c->w * c->h;
-    if (flags & GW_CLEAR_COLOR) {
+    if (flags & NUI_RHI_CLEAR_COLOR) {
         uint32_t px = 0xFF000000u | ((uint32_t)col.r << 16) | ((uint32_t)col.g << 8) | col.b;
         for (size_t i = 0; i < n; i++) c->color[i] = px;
     }
-    if (flags & GW_CLEAR_DEPTH) {
+    if (flags & NUI_RHI_CLEAR_DEPTH) {
         for (size_t i = 0; i < n; i++) c->depth[i] = 1.0f;
     }
 }
 
-static void reset_push(IRenderPushConstants* pc) {
+static void reset_push(NuiRhiPushConstants* pc) {
     memset(pc, 0, sizeof(*pc));
     pc->mvp[0] = pc->mvp[5] = pc->mvp[10] = pc->mvp[15] = 1.0f;
     pc->tint[0] = pc->tint[1] = pc->tint[2] = pc->tint[3] = 1.0f;
 }
 
-static void sw_submit(IRenderer* r, const IRenderCommandBuffer* cmd) {
+static void sw_submit(NuiRhiDevice* r, const NuiRhiCmdBuffer* cmd) {
     SwState* s = (SwState*)r->state;
     SwCtx c;
     memset(&c, 0, sizeof(c));
@@ -438,35 +438,35 @@ static void sw_submit(IRenderer* r, const IRenderCommandBuffer* cmd) {
     reset_push(&c.pc);
 
     for (int i = 0; i < cmd->count; i++) {
-        const IRCommand* k = &cmd->cmds[i];
+        const NuiRhiCmd* k = &cmd->cmds[i];
         switch (k->type) {
-            case IRCMD_BEGIN_PASS:
+            case NUI__RHI_CMD_BEGIN_PASS:
                 c.sx1 = c.sy1 = 0;
                 c.sx2 = c.w;
                 c.sy2 = c.h;
                 clear(&c, k->u.clear.flags, k->u.clear.color);
                 break;
-            case IRCMD_END_PASS:
+            case NUI__RHI_CMD_END_PASS:
                 break;
-            case IRCMD_CLEAR:
+            case NUI__RHI_CMD_CLEAR:
                 clear(&c, k->u.clear.flags, k->u.clear.color);
                 break;
-            case IRCMD_BIND_PIPELINE:
+            case NUI__RHI_CMD_BIND_PIPELINE:
                 c.pd = k->u.pipeline ? &k->u.pipeline->desc : &k_default_pipeline;
                 break;
-            case IRCMD_BIND_VERTEX_BUFFER:
+            case NUI__RHI_CMD_BIND_VERTEX_BUFFER:
                 c.vb = k->u.buffer;
                 break;
-            case IRCMD_BIND_INDEX_BUFFER:
+            case NUI__RHI_CMD_BIND_INDEX_BUFFER:
                 c.ib = k->u.buffer;
                 break;
-            case IRCMD_BIND_TEXTURE:
+            case NUI__RHI_CMD_BIND_TEXTURE:
                 c.tex = k->u.texture;
                 break;
-            case IRCMD_PUSH_CONSTANTS:
+            case NUI__RHI_CMD_PUSH_CONSTANTS:
                 memcpy(&c.pc, k->u.push.data, k->u.push.size);
                 break;
-            case IRCMD_SET_SCISSOR: {
+            case NUI__RHI_CMD_SET_SCISSOR: {
                 int x1 = k->u.scissor.x, y1 = k->u.scissor.y;
                 int x2 = x1 + k->u.scissor.w, y2 = y1 + k->u.scissor.h;
                 c.sx1 = x1 < 0 ? 0 : x1;
@@ -475,22 +475,22 @@ static void sw_submit(IRenderer* r, const IRenderCommandBuffer* cmd) {
                 c.sy2 = y2 > c.h ? c.h : y2;
                 break;
             }
-            case IRCMD_RESET_SCISSOR:
+            case NUI__RHI_CMD_RESET_SCISSOR:
                 c.sx1 = c.sy1 = 0;
                 c.sx2 = c.w;
                 c.sy2 = c.h;
                 break;
-            case IRCMD_DRAW:
+            case NUI__RHI_CMD_DRAW:
                 draw(&c, 0, k->u.draw.count, k->u.draw.first);
                 break;
-            case IRCMD_DRAW_INDEXED:
+            case NUI__RHI_CMD_DRAW_INDEXED:
                 draw(&c, 1, k->u.draw.count, k->u.draw.first);
                 break;
         }
     }
 }
 
-static const IRendererOps k_sw_ops = {
+static const NuiRhiBackendOps k_sw_ops = {
     "software",
     sw_destroy,
     sw_get_size,
@@ -503,7 +503,7 @@ static const IRendererOps k_sw_ops = {
     NULL            // no vsync
 };
 
-int ir_software_init_window(IRenderer* r, GW_Window* win) {
+int nui__rhi_software_init_window(NuiRhiDevice* r, GW_Window* win) {
     SwState* s = (SwState*)calloc(1, sizeof(SwState));
     if (!s) return 0;
     s->win = win;
@@ -512,7 +512,7 @@ int ir_software_init_window(IRenderer* r, GW_Window* win) {
     return 1;
 }
 
-int ir_software_init_offscreen(IRenderer* r, int w, int h) {
+int nui__rhi_software_init_offscreen(NuiRhiDevice* r, int w, int h) {
     SwState* s = (SwState*)calloc(1, sizeof(SwState));
     if (!s) return 0;
     r->ops = &k_sw_ops;
