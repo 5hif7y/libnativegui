@@ -19,8 +19,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "gw.h"
-#include "ueis.h"
-#include "ueis_gw.h"
+#include "nui_input.h"
+#include "nui_input_evt.h"
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)

@@ -20,7 +20,7 @@
  * events of those windows are not read). */
 
 #include "gw.h"
-#include "ueis.h"
+#include "nui_input.h"
 
 #ifdef __cplusplus
 extern "C" {

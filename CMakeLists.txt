@@ -100,7 +100,7 @@ target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
 # compiling; turn it off when embedding libnativegui alone.
 option(NATIVEGUI_BUILD_UEIS "Build the optional libnativeueis sub-library (ueis/)" ON)
 if(NATIVEGUI_BUILD_UEIS)
-    add_subdirectory(ueis)
+    add_subdirectory(input)
 endif()
 
 # Examples: automated tests (examples/gw_*_test.c; each prints "N checks,

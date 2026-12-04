@@ -1,5 +1,5 @@
 // Bridge libnativeueis -> libnativegui (nui_evt_set_backend). See ueis_gw.h.
-#include "ueis_gw.h"
+#include "nui_input_evt.h"
 #include <string.h>
 
 // Decodes one UTF-8 character; 0 if invalid or empty.

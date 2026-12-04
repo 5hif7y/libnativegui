@@ -8,7 +8,7 @@
 // parameters (ESC [ 1 ; 5 A = Ctrl+Up); SS3 keys (ESC O A, ESC O P = F1);
 // mouse reports in SGR (1006), urxvt (1015) and X10 forms, wheel included.
 // Anything else is consumed and ignored.
-#include "../include/ueis.h"
+#include "../include/nui_input.h"
 #include <string.h>
 
 #define CSI_MAX 64  // longer "sequences" are garbage

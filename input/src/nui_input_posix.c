@@ -7,7 +7,7 @@
 #endif
 #endif
 
-#include "../include/ueis.h"
+#include "../include/nui_input.h"
 
 #ifndef _WIN32
 #include <stdio.h>

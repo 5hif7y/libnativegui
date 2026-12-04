@@ -9,10 +9,10 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_STANDARD_REQUIRED ON)
 
 add_library(nativeueis STATIC
-    src/ueis_queue.c
-    src/ueis_ansi.c
-    src/backend_win32.c
-    src/backend_posix.c
+    src/nui_input_queue.c
+    src/nui_input_ansi.c
+    src/nui_input_win32.c
+    src/nui_input_posix.c
 )
 target_include_directories(nativeueis PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 if(WIN32)
@@ -23,11 +23,11 @@ endif()
 # Bridge to libnativegui's nui_evt_set_backend (include/ueis_gw.h), when
 # built as part of libnativegui.
 if(TARGET nativegui)
-    add_library(nativeueis_gw STATIC src/ueis_gw.c)
+    add_library(nativeueis_gw STATIC src/nui_input_evt.c)
     target_link_libraries(nativeueis_gw PUBLIC nativeueis nativegui)
 endif()
 
-# Automated test (tests/ueis_test.c: queue, terminal parser, backends and
+# Automated test (tests/nui_input_test.c: queue, terminal parser, backends and
 # the GW bridge; prints "N checks, M failures", non-zero exit on failure).
 # It needs the bridge, so it is built with libnativegui; on by default when
 # libnativegui is the top-level project.
@@ -40,7 +40,7 @@ endif()
 option(NATIVEUEIS_BUILD_TESTS "Build the libnativeueis test (ueis/tests)" ${NATIVEUEIS_TESTS_DEFAULT})
 if(NATIVEUEIS_BUILD_TESTS AND TARGET nativeueis_gw)
     enable_testing()
-    add_executable(ueis_test tests/ueis_test.c)
+    add_executable(ueis_test tests/nui_input_test.c)
     target_link_libraries(ueis_test PRIVATE nativeueis_gw)
     add_test(NAME ueis_test COMMAND ueis_test)
 endif()
