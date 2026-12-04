@@ -2,14 +2,15 @@
 // menu (gw_x11_dialogs.c), clipboard and tray icon (gw_x11_ext.c). A
 // helper thread with its own X connection waits for each dialog window (by
 // title) and sends it key presses with XSendEvent, like a user typing.
-// Needs a display (WSLg, Xvfb...) and a font (GW_FONT or GW_TEST_FONT, or a
+// Needs a display (WSLg, Xvfb...) and a font (NUI_FONT or NUI_TEST_FONT, or a
 // system DejaVu / Noto / Liberation). X11 only. The dialogs are mapped, so
 // run it under Xvfb to keep them off a real desktop.
 //
 // A dialog the helper never closes would leave the main thread in its modal
 // loop for good; a watchdog per step (STEP_TIMEOUT_S) ends the test instead
 // with "TIMEOUT: stuck for N s in step: <name>" and exit code 3.
-// GW_TEST_VERBOSE=1 prints the time of each step and each window found.
+// NUI_TEST_VERBOSE=1 prints the time of each step and each window found.
+// The old names GW_FONT, GW_TEST_FONT and GW_TEST_VERBOSE also work.
 //
 //   cc -Iinclude -Isrc examples/gw_dialog_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/gw_dialog_test
 #ifdef _WIN32
@@ -41,7 +42,7 @@ static int fails = 0, checks = 0;
 #define STR_(x) #x
 #define STR(x) STR_(x)
 static const char* volatile g_step = "start";
-static int g_verbose; // GW_TEST_VERBOSE=1: timestamps of each step on stderr
+static int g_verbose; // NUI_TEST_VERBOSE=1: timestamps of each step on stderr
 static struct timespec g_t0;
 
 static long elapsed_ms(void) {
@@ -453,9 +454,14 @@ static void desktop_tests(GW_Window* main_w) {
 static void touch(const char* path) { FILE* f = fopen(path, "w"); if (f) { fputs("x", f); fclose(f); } }
 
 int main(void) {
-    if (!getenv("GW_FONT") && getenv("GW_TEST_FONT")) setenv("GW_FONT", getenv("GW_TEST_FONT"), 1);
+    // The X11 dialogs read $NUI_FONT (or the old $GW_FONT); without either,
+    // they get the test font.
+    const char* tf = getenv("NUI_TEST_FONT");
+    if (!tf || !*tf) tf = getenv("GW_TEST_FONT");
+    if (!getenv("NUI_FONT") && !getenv("GW_FONT") && tf && *tf) setenv("NUI_FONT", tf, 1);
     setvbuf(stdout, NULL, _IOLBF, 0);
-    const char* v = getenv("GW_TEST_VERBOSE");
+    const char* v = getenv("NUI_TEST_VERBOSE");
+    if (!v || !*v) v = getenv("GW_TEST_VERBOSE");
     g_verbose = v && *v && *v != '0';
     clock_gettime(CLOCK_MONOTONIC, &g_t0);
     signal(SIGALRM, on_alarm);
