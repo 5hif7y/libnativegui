@@ -12,6 +12,8 @@
 //   GW_ShowOpenFileDialog / GW_ShowSaveFileDialog: a malloc'd UTF-8 path
 //     (free with GW_Free or free), or NULL if cancelled. filter uses the
 //     Win32 form "Images|*.png;*.jpg|All files|*.*"; NULL = all files.
+//   GW_ShowSaveFileDialogEx: the default extension is added to a name
+//     without one (gw_append_default_ext) before the overwrite question.
 // Font: $NUI_FONT (a .ttf path; the old name $GW_FONT also works) or
 // DejaVu / Noto / Liberation in the usual places; with none, the dialogs
 // print to stderr and return "cancelled".
@@ -347,6 +349,7 @@ typedef struct { char* name; int is_dir; } Entry;
 #define MAX_FILTERS 16
 typedef struct {
     int save;
+    const char* default_ext; // save: added to a name without an extension
     char dir[PATH_MAX];
     char name[512];
     char error[256];
@@ -463,6 +466,16 @@ static int accept(FileDlg* f) {
     if (!f->save) {
         if (!exists) { snprintf(f->error, sizeof(f->error), "File not found"); return 0; }
     } else {
+        // A name without an extension gets the default one first, so that
+        // the overwrite question is about the file that will be written.
+        const char* ext = "";
+        int added = gw_append_default_ext(full, sizeof(full), f->default_ext);
+        if (added < 0) { snprintf(f->error, sizeof(f->error), "Path too long"); return 0; }
+        if (added) {
+            ext = strrchr(full, '.');
+            exists = stat(full, &st) == 0;
+            if (exists && S_ISDIR(st.st_mode)) { snprintf(f->error, sizeof(f->error), "There is a folder with that name"); return 0; }
+        }
         // The folder must exist; an existing file asks first.
         char parent[PATH_MAX];
         snprintf(parent, sizeof(parent), "%s", full);
@@ -477,7 +490,7 @@ static int accept(FileDlg* f) {
             static const wchar_t* yn[] = { L"Replace", L"Cancel" };
             char msg8[sizeof(f->name) + 64];
             wchar_t msg[sizeof(f->name) + 64];
-            snprintf(msg8, sizeof(msg8), "%s already exists. Replace it?", f->name);
+            snprintf(msg8, sizeof(msg8), "%s%s already exists. Replace it?", f->name, ext);
             GW_UTF8ToWide(msg8, msg, (int)(sizeof(msg) / sizeof(msg[0])));
             if (GW_ShowMessageBox(f->win, "Confirm", msg, yn, 2) != 0) return 0;
         }
@@ -594,11 +607,12 @@ static void parse_filter(FileDlg* f, const char* filter) {
     }
 }
 
-static char* file_dialog(GW_Window* parent, const char* title, const char* filter, int save) {
+static char* file_dialog(GW_Window* parent, const char* title, const char* filter, int save, const char* default_ext) {
     (void)parent;
     FileDlg* f = (FileDlg*)calloc(1, sizeof(FileDlg));
     if (!f) return NULL;
     f->save = save;
+    f->default_ext = default_ext;
     f->selected = -1;
     parse_filter(f, filter);
     if (!getcwd(f->dir, sizeof(f->dir))) snprintf(f->dir, sizeof(f->dir), "/");
@@ -627,11 +641,15 @@ done:
 }
 
 char* GW_ShowOpenFileDialog(GW_Window* parent, const char* title, const char* filter) {
-    return file_dialog(parent, title, filter, 0);
+    return file_dialog(parent, title, filter, 0, NULL);
 }
 
 char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* filter) {
-    return file_dialog(parent, title, filter, 1);
+    return GW_ShowSaveFileDialogEx(parent, title, filter, NULL);
+}
+
+char* GW_ShowSaveFileDialogEx(GW_Window* parent, const char* title, const char* filter, const char* default_ext) {
+    return file_dialog(parent, title, filter, 1, default_ext);
 }
 
 #endif // !GW_X11_EXTERNAL_DIALOGS

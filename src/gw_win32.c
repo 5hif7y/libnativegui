@@ -602,6 +602,10 @@ char* GW_ShowOpenFileDialog(GW_Window* parent, const char* title, const char* fi
 }
 
 char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* filter) {
+    return GW_ShowSaveFileDialogEx(parent, title, filter, NULL);
+}
+
+char* GW_ShowSaveFileDialogEx(GW_Window* parent, const char* title, const char* filter, const char* default_ext) {
     OPENFILENAMEW ofn;
     static wchar_t szFile[512];
     szFile[0] = L'\0';
@@ -640,7 +644,16 @@ char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* fi
     ofn.nMaxFileTitle = 0;
     ofn.lpstrInitialDir = NULL;
     ofn.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_NOCHANGEDIR;
-    
+
+    // Added by the dialog to a name typed without an extension (it wants it
+    // without the leading '.').
+    wchar_t wext[64] = {0};
+    while (default_ext && *default_ext == '.') default_ext++;
+    if (default_ext && *default_ext) {
+        GW_UTF8ToWide(default_ext, wext, (int)(sizeof(wext) / sizeof(wext[0])));
+        ofn.lpstrDefExt = wext;
+    }
+
     if (GetSaveFileNameW(&ofn) == TRUE) {
         int size_needed = WideCharToMultiByte(CP_UTF8, 0, szFile, -1, NULL, 0, NULL, NULL);
         char* res = (char*)malloc(size_needed);
