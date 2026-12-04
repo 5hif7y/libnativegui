@@ -19,7 +19,7 @@ VimMode mode = MODE_NORMAL;
 
 void init_text(void) {
     strcpy(text[0], "Welcome to the Neovim-like prototype!");
-    strcpy(text[1], "Built on top of libnativetui & nui_input.");
+    strcpy(text[1], "Built on top of nui_tui & nui_input.");
     strcpy(text[2], "");
     strcpy(text[3], "Press 'i' to enter INSERT mode.");
     strcpy(text[4], "Press 'ESC' to return to NORMAL mode.");
@@ -77,29 +77,29 @@ void enter(void) {
 
 int main(void) {
     nui_input_init(NUI_INPUT_SUBSYS_TUI);
-    nt_init();
+    nui_tui_init();
     
     int w = 80;
     int h = 24;
-    nt_get_terminal_size(&w, &h);
-    NT_VirtualScreen* screen = nt_screen_create(w, h);
+    nui_cli_get_terminal_size(&w, &h);
+    NuiTuiScreen* screen = nui_tui_screen_create(w, h);
     init_text();
     
     bool running = true;
     int skip_text = 0; // the key that entered INSERT mode also arrives as text
     while (running) {
-        NT_Color bg = {30, 30, 30};
-        NT_Color fg = {220, 220, 220};
-        nt_clear(screen, bg);
+        NuiTuiColor bg = {30, 30, 30};
+        NuiTuiColor fg = {220, 220, 220};
+        nui_tui_clear(screen, bg);
         
         // Draw text
         for (int i = 0; i < num_lines && i < screen->height - 1; i++) {
-            nt_draw_string(screen, 0, i, text[i], fg, bg, 0);
+            nui_tui_draw_string(screen, 0, i, text[i], fg, bg, 0);
         }
         
         // Draw vim tildes for EOF
         for (int i = num_lines; i < screen->height - 1; i++) {
-            nt_draw_string(screen, 0, i, "~", (NT_Color){100,100,200}, bg, 0);
+            nui_tui_draw_string(screen, 0, i, "~", (NuiTuiColor){100,100,200}, bg, 0);
         }
         
         // Draw cursor (by inverting the character under it)
@@ -116,29 +116,29 @@ int main(void) {
             }
             cursor_ch[char_len] = '\0';
         }
-        NT_Color cursor_bg = (mode == MODE_NORMAL) ? (NT_Color){200, 200, 200} : (NT_Color){100, 255, 100};
-        NT_Color cursor_fg = {0, 0, 0};
-        nt_draw_cell(screen, cx, cy, cursor_ch, cursor_fg, cursor_bg, 0);
+        NuiTuiColor cursor_bg = (mode == MODE_NORMAL) ? (NuiTuiColor){200, 200, 200} : (NuiTuiColor){100, 255, 100};
+        NuiTuiColor cursor_fg = {0, 0, 0};
+        nui_tui_draw_cell(screen, cx, cy, cursor_ch, cursor_fg, cursor_bg, 0);
         
         // Status bar
-        NT_Color status_bg = (mode == MODE_NORMAL) ? (NT_Color){50, 150, 255} : (NT_Color){50, 200, 50};
+        NuiTuiColor status_bg = (mode == MODE_NORMAL) ? (NuiTuiColor){50, 150, 255} : (NuiTuiColor){50, 200, 50};
         for (int i = 0; i < screen->width; i++) {
-            nt_draw_cell(screen, i, screen->height - 1, " ", fg, status_bg, 0);
+            nui_tui_draw_cell(screen, i, screen->height - 1, " ", fg, status_bg, 0);
         }
         
         char status_txt[128];
-        snprintf(status_txt, sizeof(status_txt), " %s \xE2\x94\x82 libnativetui \xE2\x94\x82 %d:%d ", 
+        snprintf(status_txt, sizeof(status_txt), " %s \xE2\x94\x82 nui_tui \xE2\x94\x82 %d:%d ", 
             (mode == MODE_NORMAL) ? "NORMAL" : "INSERT", cy + 1, cx + 1);
-        nt_draw_string(screen, 0, screen->height - 1, status_txt, (NT_Color){0,0,0}, status_bg, NT_STYLE_BOLD);
+        nui_tui_draw_string(screen, 0, screen->height - 1, status_txt, (NuiTuiColor){0,0,0}, status_bg, NUI_TUI_ATTR_BOLD);
         
-        nt_render(screen);
+        nui_tui_render(screen);
         
         NuiInputEvent ev;
         if (nui_input_wait_event(&ev)) {
             do {
                 if (ev.type == NUI_INPUT_EVENT_QUIT) running = false;
                 else if (ev.type == NUI_INPUT_EVENT_WINDOW_RESIZED) {
-                    nt_screen_resize(screen, ev.data.window.w, ev.data.window.h);
+                    nui_tui_screen_resize(screen, ev.data.window.w, ev.data.window.h);
                 }
                 else if (ev.type == NUI_INPUT_EVENT_KEY_DOWN) {
                     int k = ev.data.key.keycode;
@@ -193,8 +193,8 @@ int main(void) {
         }
     }
     
-    nt_screen_destroy(screen);
-    nt_quit();
+    nui_tui_screen_destroy(screen);
+    nui_tui_quit();
     nui_input_quit();
     return 0;
 }

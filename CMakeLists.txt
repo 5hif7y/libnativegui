@@ -110,11 +110,21 @@ if(NATIVEGUI_BUILD_INPUT)
     add_subdirectory(input)
 endif()
 
-# libnativetui (tui/): optional terminal UI renderer, its own target
-# (nativetui), on the input module nui_input (pulled in by tui/ if
-# NATIVEGUI_BUILD_INPUT is off). ON by default, like input/: no dependencies
-# beyond the OS. Its demos are the example group examples/tui/.
-option(NATIVEGUI_BUILD_TUI "Build the optional libnativetui sub-library (tui/)" ON)
+# CLI module (cli/, split out of libnativetui): stateless terminal / CLI
+# helpers (output buffer, ANSI and OSC 8 sequences, wcwidth, terminal size),
+# its own target (nui_cli). ON by default: no dependencies beyond the OS.
+# tui/ is built on it and pulls it in when this is off.
+option(NATIVEGUI_BUILD_CLI "Build the optional cli module (cli/, target nui_cli)" ON)
+if(NATIVEGUI_BUILD_CLI)
+    add_subdirectory(cli)
+endif()
+
+# TUI module (tui/, formerly libnativetui): optional terminal UI renderer,
+# its own target (nui_tui), on nui_cli and the input module nui_input
+# (pulled in by tui/ if NATIVEGUI_BUILD_CLI or NATIVEGUI_BUILD_INPUT is
+# off). ON by default, like input/: no dependencies beyond the OS. Its demos
+# are the example group examples/tui/.
+option(NATIVEGUI_BUILD_TUI "Build the optional tui module (tui/, target nui_tui; formerly libnativetui)" ON)
 if(NATIVEGUI_BUILD_TUI)
     add_subdirectory(tui)
 endif()

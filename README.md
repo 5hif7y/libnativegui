@@ -16,7 +16,8 @@ By mapping standard X11 drawing concepts to LibGW (via `x11_compat.h`), `libnati
   * `nui_evt_backend.c` / `nui_evt_backend.h`: Pluggable event backend (`nui_evt_set_backend`, `NuiEventBackend`; included by `gw.h`): an external source (the `input` module, a test injector...) can feed or replace the native event queue.
 * **Optional input and terminal libraries**:
   * `input/`: the input module `nui_input` (formerly libnativeueis, `ueis/`), keyboard/mouse events from windows or terminals (Win32 GUI and console, POSIX terminal), with a bridge to `nui_evt_set_backend` (`nui_input_evt_backend`). CMake option `NATIVEGUI_BUILD_INPUT` (ON); see `input/README.md`.
-  * `tui/`: libnativetui, double-buffered ANSI terminal UI (cell grid, wide characters, hyperlinks, CLI/ANSI helpers) on the input module (`nui_input`); demos in `examples/tui/`. CMake option `NATIVEGUI_BUILD_TUI` (ON); see `tui/README.md`.
+  * `cli/`: the cli module `nui_cli` (split out of libnativetui), stateless terminal / CLI helpers: output buffer, ANSI and OSC 8 sequences, character widths, terminal size. CMake option `NATIVEGUI_BUILD_CLI` (ON); see `cli/README.md`.
+  * `tui/`: the tui module `nui_tui` (formerly libnativetui), double-buffered ANSI terminal UI (cell grid, wide characters, hyperlinks) on `nui_cli` and the input module (`nui_input`); demos in `examples/tui/`. CMake option `NATIVEGUI_BUILD_TUI` (ON); see `tui/README.md`.
 * **Plotting & GUI (Wagner)**:
   * `mygraph.c` / `mygraph.h` / `menu.c` / `menu.h`: Scientific plotting and menus.
   * `analyse.c`, `contour.c`, `draw2dgraph.c`, `draw3dgraph.c`, `view3d.c`: Numerical analysis and 2D/3D projection logic.

@@ -44,22 +44,22 @@ void load_files(void) {
 
 int main(void) {
     nui_input_init(NUI_INPUT_SUBSYS_TUI);
-    nt_init();
+    nui_tui_init();
     
     int w = 80;
     int h = 24;
-    nt_get_terminal_size(&w, &h);
+    nui_cli_get_terminal_size(&w, &h);
     
-    NT_VirtualScreen* screen = nt_screen_create(w, h);
+    NuiTuiScreen* screen = nui_tui_screen_create(w, h);
     load_files();
     
     bool running = true;
     while (running) {
         // Draw Phase
-        NT_Color bg = {30, 30, 40};
-        nt_clear(screen, bg);
+        NuiTuiColor bg = {30, 30, 40};
+        nui_tui_clear(screen, bg);
         
-        nt_draw_string(screen, 2, 1, "Yazi-like File Browser (Press Q to quit)", (NT_Color){255, 200, 100}, bg, NT_STYLE_BOLD);
+        nui_tui_draw_string(screen, 2, 1, "Yazi-like File Browser (Press Q to quit)", (NuiTuiColor){255, 200, 100}, bg, NUI_TUI_ATTR_BOLD);
         
         for (int i = 0; i < num_files; i++) {
             int y = 3 + i;
@@ -67,15 +67,15 @@ int main(void) {
             
             if (i == selected_idx) {
                 // Highlighted
-                nt_draw_string(screen, 2, y, files[i], (NT_Color){0, 0, 0}, (NT_Color){100, 200, 255}, NT_STYLE_BOLD);
+                nui_tui_draw_string(screen, 2, y, files[i], (NuiTuiColor){0, 0, 0}, (NuiTuiColor){100, 200, 255}, NUI_TUI_ATTR_BOLD);
             } else {
                 // Normal
-                nt_draw_string(screen, 2, y, files[i], (NT_Color){200, 200, 200}, bg, 0);
+                nui_tui_draw_string(screen, 2, y, files[i], (NuiTuiColor){200, 200, 200}, bg, 0);
             }
         }
         
         // Render diffs to terminal
-        nt_render(screen);
+        nui_tui_render(screen);
         
         // Input Phase (Blocking to save CPU)
         NuiInputEvent ev;
@@ -85,7 +85,7 @@ int main(void) {
                 if (ev.type == NUI_INPUT_EVENT_QUIT) {
                     running = false;
                 } else if (ev.type == NUI_INPUT_EVENT_WINDOW_RESIZED) {
-                    nt_screen_resize(screen, ev.data.window.w, ev.data.window.h);
+                    nui_tui_screen_resize(screen, ev.data.window.w, ev.data.window.h);
                 } else if (ev.type == NUI_INPUT_EVENT_KEY_DOWN) {
                     int key = ev.data.key.keycode;
                     if (key == 27) running = false; // ESC
@@ -108,8 +108,8 @@ int main(void) {
         }
     }
     
-    nt_screen_destroy(screen);
-    nt_quit();
+    nui_tui_screen_destroy(screen);
+    nui_tui_quit();
     nui_input_quit();
     
     return 0;

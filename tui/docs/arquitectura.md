@@ -1,4 +1,4 @@
-# Arquitectura: libnativetui
+# Arquitectura: nui_tui (antes libnativetui)
 
 ## 1. Diseño Inmediato sobre Modo Virtual (Immediate Mode vs Retained Mode)
 En contraposición a bibliotecas pesadas de GUI basadas en Widgets (Retained Mode), `libnativetui` se diseñó bajo una filosofía similar a los videojuegos (Immediate Mode).
