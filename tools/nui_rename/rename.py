@@ -18,7 +18,8 @@ Steps of an apply run:
      nui_evt_backend.h); gw_ui.h, gw_internal.h and gw_gapbuffer.h go to their
      nui_ header. When the new header already exists (after a merge) only the
      declarations it lacks are added; one that exists with different code is
-     a conflict: reported, and the old header is kept for a manual merge;
+     a conflict: reported, and the old header is kept until it is merged by
+     hand (then delete it and run the tool again);
   4. generates the compatibility layer: the old headers as compat headers
      (macros for functions and constants, typedefs for types), the umbrella
      include/nui.h, src/nui_gw_compat.c (the old GW_* / GWUI_* symbols as
@@ -356,7 +357,10 @@ def rename_file_text(mapping, rel, text):
             r, k = mapping.rename(s)
             n[0] += k
             return r
-        return md_apply(text, fn), n[0]
+        # off / on regions first: in Markdown the markers are outside the
+        # code spans (HTML comments)
+        return ''.join(md_apply(seg, fn) if active else seg
+                       for seg, active in split_regions(text)), n[0]
     text, n = mapping.rename(text)
     local = mapping.local.get(rel)
     if local:
@@ -384,12 +388,15 @@ def code_rename(text, local):
 def old_names_in(mapping, rel, text):
     if rel.endswith('.md'):
         found = []
-        pos = 0
-        for i, part in enumerate(MD_RX.split(text)):
-            if i % 2:
-                base = text.count('\n', 0, pos)
-                found += [(base + ln, t) for ln, t in mapping.find_old(part)]
-            pos += len(part)
+        for seg, active, start in split_regions(text, with_offsets=True):
+            if not active:
+                continue
+            pos = start
+            for i, part in enumerate(MD_RX.split(seg)):
+                if i % 2:
+                    base = text.count('\n', 0, pos)
+                    found += [(base + ln, t) for ln, t in mapping.find_old(part)]
+                pos += len(part)
         return found
     found = mapping.find_old(text)
     local = mapping.local.get(rel)
@@ -810,16 +817,17 @@ class Migration:
                         keep += lead + [it]
                     elif len(found) != len(it.keys) or any(f[1].code != it.code for f in found):
                         ok = False
-                        self.conflicts.append('%s -> %s: %s differs from the declaration in %s:\n      old: %s\n      new: %s'
-                                              % (e.old, u[0], ', '.join(it.names()), found[0][0],
-                                                 it.code, found[0][1].code))
+                        self.conflicts.append('%s: %s differs from the declaration in %s:\n      %s: %s\n      %s: %s'
+                                              % (e.old, ', '.join(it.names()), found[0][0],
+                                                 e.old, it.code, found[0][0], found[0][1].code))
                     lead = []
                 if keep:
                     new_pars.append(keep)
             if new_pars:
                 per_target[u[0]].append([u[0], new_pars])
-        if not ok:
-            return False
+        # The declarations without a conflict move even when another one has
+        # a conflict: after a manual merge of the conflicting ones the old
+        # header can simply be deleted.
         for t, us in per_target.items():
             if not us:
                 continue
@@ -830,7 +838,7 @@ class Migration:
                 if self.upsert(t, us, includes if e.kind != 'split' else []):
                     names = [n for u in us for it in self.unit_items(u) for n in it.names()]
                     self.report.append('  %s: added from %s: %s' % (t, e.old, ', '.join(names)))
-        return True
+        return ok
 
 
 # ---------------------------------------------------------------------------
@@ -1128,7 +1136,8 @@ def apply(tree, mapping):
     print('nui_rename: %d files moved, %d replacements in %d files; skipped: %s'
           % (moved, total, changed, ', '.join('%s %d' % kv for kv in sorted(skipped.items())) or 'none'))
     if mig.conflicts:
-        print('nui_rename: CONFLICTS (the old header is kept; merge it by hand, then run again):')
+        print('nui_rename: CONFLICTS. The other declarations were moved; merge these into the\n'
+              '  nui_ header by hand, delete the old header and run the tool again:')
         for c in mig.conflicts:
             print('  ' + c)
         status = 2
