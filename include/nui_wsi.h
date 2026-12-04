@@ -3,7 +3,10 @@
 
 /* nui_wsi: window system integration. Windows and their backbuffer, size
  * and DPI, cursors, clipboard, tray icon, native popup menus, dialogs,
- * timers, processes, mouse position. Part of nui.h.
+ * timers, processes, mouse position. Part of nui.h; Win32
+ * (src/nui_wsi_win32*.c) and X11 (src/nui_wsi_x11*.c).
+ *
+ * Colors are 0xAARRGGBB. Text is UTF-8 unless a parameter is wchar_t.
  */
 
 #include <stdint.h>
@@ -22,7 +25,8 @@ void nui_wsi_show_window(NuiWindow* win, int show);
 void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height);
 void nui_wsi_set_window_title(NuiWindow* win, const char* title);
 
-// Drawing Interface
+// Backbuffer: the window's pixels (width * height, row by row), drawn with
+// nui_gfx.h or directly, shown by nui_wsi_present.
 uint32_t* nui_wsi_get_backbuffer(NuiWindow* win, int* width, int* height);
 void nui_wsi_present(NuiWindow* win);
 
@@ -45,27 +49,22 @@ void nui_wsi_close_process(NuiProcess* proc);
 // File search helper
 char* nui_wsi_search_path(const char* filename);
 
-// Image Support
+// Images, for the window and tray icons below (the struct and its
+// functions are in nui_gfx.h).
 typedef struct NuiImage NuiImage;
 
-/* ------------------------------------------------------------------------
- * Extensions (branch feat/portmaster-ui). Everything below is additive: the
- * existing API and event stream are unchanged unless a program opts in.
- * Colors are 0xAARRGGBB; the plain drawing calls above ignore the alpha
- * byte, the *Blend / rounded calls below honour it (0xFF = opaque).
- * ---------------------------------------------------------------------- */
-
-// Memory returned by the library (clipboard text): free it with nui_wsi_free so
-// the allocator always matches (callers from other languages cannot rely
-// on sharing the C runtime).
+// Memory returned by the library (clipboard text): free it with
+// nui_wsi_free so the allocator always matches (callers from other
+// languages cannot rely on sharing the C runtime).
 void nui_wsi_free(void* ptr);
 
-// Repeating timer: a NUI_EVT_TYPE_TIMER with this id every interval_ms (an id
-// already in use is restarted). Returns 1 on success.
+// Repeating timer: a NUI_EVT_TYPE_TIMER with this id every interval_ms (an
+// id already in use is restarted). Returns 1 on success.
 int nui_wsi_set_timer(NuiWindow* win, int id, int interval_ms);
 void nui_wsi_kill_timer(NuiWindow* win, int id);
 
-// Clipboard (UTF-8). nui_wsi_get_clipboard_text returns NULL if empty; free with nui_wsi_free.
+// Clipboard (UTF-8). nui_wsi_get_clipboard_text returns NULL if empty; free
+// with nui_wsi_free.
 int nui_wsi_set_clipboard_text(NuiWindow* win, const char* utf8);
 char* nui_wsi_get_clipboard_text(NuiWindow* win);
 
@@ -81,9 +80,9 @@ typedef enum {
 } NuiCursor;
 void nui_wsi_set_cursor(NuiWindow* win, NuiCursor cursor);
 
-// High DPI. Call nui_wsi_enable_high_dpi once, before creating windows, to get a
-// real-pixel backbuffer on scaled displays (otherwise the OS bitmap-scales
-// the window). nui_wsi_get_dpi_scale is 1.0 at 96 DPI.
+// High DPI. Call nui_wsi_enable_high_dpi once, before creating windows, to
+// get a real-pixel backbuffer on scaled displays (otherwise the OS
+// bitmap-scales the window). nui_wsi_get_dpi_scale is 1.0 at 96 DPI.
 void nui_wsi_enable_high_dpi(void);
 float nui_wsi_get_dpi_scale(NuiWindow* win);
 
@@ -101,8 +100,8 @@ void nui_wsi_request_redraw(NuiWindow* win);
 uint64_t nui_wsi_get_ticks(void);
 
 // System tray / notification-area icon owned by win. Clicks arrive as
-// NUI_EVT_TYPE_TRAY with this id. Returns NULL where unsupported (X11: when no
-// XEmbed system tray manager is running).
+// NUI_EVT_TYPE_TRAY with this id. Returns NULL where unsupported (X11: when
+// no XEmbed system tray manager is running).
 typedef struct NuiTrayIcon NuiTrayIcon;
 NuiTrayIcon* nui_wsi_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, const char* tooltip_utf8);
 void nui_wsi_set_tray_icon(NuiTrayIcon* tray, NuiImage* icon);

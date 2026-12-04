@@ -1,7 +1,8 @@
 #ifndef NUI_UI_H
 #define NUI_UI_H
 
-/* nui_ui: immediate-mode widgets on top of LibGW (feat/portmaster-ui).
+/* nui_ui: immediate-mode widgets and their theme, drawn with nui_gfx into a
+ * nui_wsi window (from feat/portmaster-ui, where its prefix was GWUI_).
  *
  * The program keeps its own state; every frame it calls the widget
  * functions, which draw and return whether they were used:
@@ -19,8 +20,8 @@
  *     }
  *
  * Text is UTF-8. A label "Text##key" shows "Text" and uses the whole string
- * as identity, so equal labels can coexist; nui_ui_push_id / nui_ui_pop_id scope
- * identities (e.g. per list row). Colors are 0xAARRGGBB.
+ * as identity, so equal labels can coexist; nui_ui_push_id / nui_ui_pop_id
+ * scope identities (e.g. per list row). Colors are 0xAARRGGBB.
  *
  * Layout: each container (the window, a panel, a scroll area) places items
  * in rows. nui_ui_row(ui, n, widths, height) sets the columns of the next
@@ -63,7 +64,7 @@ typedef struct {
 
 NuiUiTheme nui_ui_default_theme(void);   // dark
 
-// small may be NULL (then regular is used for small text).
+// small_font may be NULL (then regular is used for small text).
 NuiUiContext* nui_ui_create(NuiWindow* win, NuiFont* regular, NuiFont* small_font);
 void  nui_ui_destroy(NuiUiContext* ui);
 void  nui_ui_set_theme(NuiUiContext* ui, const NuiUiTheme* theme);
@@ -81,7 +82,7 @@ int  nui_ui_end(NuiUiContext* ui);
 // Ask for one more frame (e.g. the program changed its own data).
 void nui_ui_request_frame(NuiUiContext* ui);
 // True while a text field is focused (caret blinking: the program may run a
-// GW timer and redraw).
+// timer, nui_wsi_set_timer, and redraw).
 int  nui_ui_text_focused(NuiUiContext* ui);
 // True if the last left-button press was a double click: check it when a
 // widget reports a click (clicks fire on release) to tell "open" from "select".

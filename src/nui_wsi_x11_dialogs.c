@@ -603,7 +603,7 @@ static char* file_dialog(NuiWindow* parent, const char* title, const char* filte
     char* result = NULL;
     NuiFont* font = dialog_font(15.0f);
     if (!font) {
-        fprintf(stderr, "GW_Show%sFileDialog: no font for the X11 dialog (set GW_FONT)\n", save ? "Save" : "Open");
+        fprintf(stderr, "nui_wsi_show_%s_file_dialog: no font for the X11 dialog (set GW_FONT)\n", save ? "save" : "open");
         goto done;
     }
     f->win = nui_wsi_create_window(title ? title : (save ? "Save" : "Open"), 640, 460);

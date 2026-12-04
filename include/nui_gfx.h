@@ -4,6 +4,11 @@
 /* nui_gfx: 2D software drawing into a window's backbuffer. Pixels, lines,
  * rects, circles, polygons, anti-aliasing, alpha blending, clipping,
  * rounded rects and shadows, text and fonts, images, SVG. Part of nui.h.
+ *
+ * Colors are 0xAARRGGBB. The plain drawing calls (clear, pixel, line, rect,
+ * text, image) ignore the alpha byte; the *_blend, rounded, AA, polygon and
+ * tinted calls honour it (0xFF = opaque). Every call but nui_gfx_clear
+ * honours the clip rectangle.
  */
 
 #include "nui_wsi.h"
@@ -26,6 +31,7 @@ void nui_gfx_free_font(NuiFont* font);
 void nui_gfx_draw_text(NuiWindow* win, NuiFont* font, int x, int y, const wchar_t* text, uint32_t color);
 void nui_gfx_measure_text(NuiFont* font, const wchar_t* text, int* width, int* height);
 
+// Images (typedef NuiImage: nui_wsi.h, which uses it for icons).
 struct NuiImage {
     uint32_t* pixels;      // RGBA8888 pixels (or frame array)
     int w;                 // Width
