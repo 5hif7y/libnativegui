@@ -1,0 +1,72 @@
+// 2D_04 Breakout level: a brick level drawn with the 2D layer.
+//
+// The book's 2D game section renders sprites (textured quads) with an
+// orthographic projection; here each brick is a filled rectangle with an
+// outline, and the 2D layer batches all of them into a single draw. The
+// layout scales with the window. Esc or closing the window quits.
+
+#include "logl_common.h"
+
+// 0 = empty, 1 = solid (indestructible), 2..5 = coloured bricks
+static const int level_data[5][10] = {
+    { 1, 1, 1, 1, 1, 1, 1, 1, 1, 1 },
+    { 2, 3, 4, 5, 2, 3, 4, 5, 2, 3 },
+    { 3, 4, 5, 2, 3, 4, 5, 2, 3, 4 },
+    { 4, 5, 2, 3, 4, 5, 2, 3, 4, 5 },
+    { 5, 2, 3, 4, 5, 2, 3, 4, 5, 2 },
+};
+
+static RColor brick_color(int type) {
+    RColor c = { 0, 0, 0, 255 };
+    switch (type) {
+        case 1: c.r = 128; c.g = 128; c.b = 128; break;   // solid: grey
+        case 2: c.r = 200; break;                         // red
+        case 3: c.g = 200; break;                         // green
+        case 4: c.b = 200; break;                         // blue
+        case 5: c.r = 200; c.g = 200; break;              // yellow
+    }
+    return c;
+}
+
+int main(int argc, char* argv[]) {
+    LoglOptions opt = logl_parse_args(argc, argv);
+    GW_Window* window = GW_CreateWindow("LearnOpenGL-style 2D_04 - Breakout level", 800, 600);
+    if (!window) return 1;
+    IRenderer* renderer = logl_create_renderer(window, &opt);
+    if (!renderer) {
+        GW_DestroyWindow(window);
+        return 1;
+    }
+    GW_ShowWindow(window, 1);
+
+    RColor bg = { 10, 10, 10, 255 };
+    RColor outline = { 0, 0, 0, 255 };
+
+    GW_Event ev;
+    while (GW_WaitEvent(&ev)) {
+        if (ev.type == GW_EVENT_QUIT) break;
+        if (ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == GW_KEY_ESCAPE) break;
+        if (ev.type != GW_EVENT_WINDOW_EXPOSE && ev.type != GW_EVENT_WINDOW_RESIZE) continue;
+
+        int win_w, win_h;
+        Renderer_GetSize(renderer, &win_w, &win_h);
+        float brick_w = win_w / 10.0f;
+        float brick_h = (win_h / 2.0f) / 5.0f;   // the bricks fill the top half
+
+        Renderer_BeginFrame(renderer);
+        Renderer_Clear(renderer, bg);
+        for (int y = 0; y < 5; y++) {
+            for (int x = 0; x < 10; x++) {
+                if (level_data[y][x] <= 0) continue;
+                float bx = x * brick_w, by = y * brick_h;
+                Renderer_FillRect(renderer, bx, by, brick_w, brick_h, brick_color(level_data[y][x]));
+                Renderer_DrawRect(renderer, bx, by, brick_w, brick_h, outline, 2.0f);
+            }
+        }
+        Renderer_EndFrame(renderer);
+    }
+
+    GW_DestroyRenderer(renderer);
+    GW_DestroyWindow(window);
+    return 0;
+}
