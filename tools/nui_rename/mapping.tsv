@@ -190,7 +190,7 @@ GWUI_TableText	nui_ui_table_text	ui	func	-	feature/ui-widgets
 GWUI_EndTable	nui_ui_end_table	ui	func	-	feature/ui-widgets
 GWUI_TextArea	nui_ui_text_area	ui	func	-	feature/ui-widgets
 GW_CreateGapBuffer	nui_gapbuf_create	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
-GW_FreeGapBuffer	nui_gapbuf_free	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_FreeGapBuffer	nui_gapbuf_destroy	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
 GW_GapBufferLength	nui_gapbuf_length	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
 GW_GapBufferAt	nui_gapbuf_at	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
 GW_GapBufferCopy	nui_gapbuf_copy	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
