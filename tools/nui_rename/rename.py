@@ -698,9 +698,14 @@ class Migration:
     def unit_items(unit):
         return [it for par in unit[1] for it in par]
 
-    def hoist_forward_typedefs(self, units, targets):
-        """A lone 'typedef struct T T;' goes to the first header that uses T."""
+    def hoist_forward_typedefs(self, units, targets, fresh):
+        """A lone 'typedef struct T T;' goes to the first header that uses T.
+        Only between the headers in fresh (created now): a header that already
+        exists, such as nui_evt_backend.h from feature/event-backend, neither
+        gives up nor receives a typedef."""
         for u in units:
+            if u[0] not in fresh:
+                continue
             code = [it for it in self.unit_items(u) if it.code]
             if len(code) != 1:
                 continue
@@ -711,6 +716,8 @@ class Migration:
             for t in targets:
                 if t == u[0]:
                     break
+                if t not in fresh:
+                    continue
                 if any(v is not u and v[0] == t and re.search(r'\b%s\b' % name, self.unit_text(v))
                        for v in units):
                     self.report.append('  %s: forward typedef %s placed in %s (used there)' % (u[0], name, t))
@@ -795,8 +802,11 @@ class Migration:
         pars = parse_items(body)
         units = self.units(pars, targets)
         fresh = [t for t in targets if not tree.exists(t)]
-        if e.kind == 'split' and len(fresh) == len(targets):
-            self.hoist_forward_typedefs(units, targets)
+        # Not only when every target is new: a merged feature branch may
+        # already bring one of them (nui_evt_backend.h), and nui_wsi.h still
+        # needs 'typedef struct NuiImage NuiImage;' ahead of nui_gfx.h.
+        if e.kind == 'split' and fresh:
+            self.hoist_forward_typedefs(units, targets, fresh)
         have = self.existing_items([t for t in targets if t not in fresh])
         per_target = OrderedDict((t, []) for t in targets)
         ok = True

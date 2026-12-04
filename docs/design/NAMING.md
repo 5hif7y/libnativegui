@@ -95,6 +95,7 @@ python tools/nui_rename/rename.py --check     # no cambia nada; exit 1 si queda 
 python tools/nui_rename/rename.py --dry-run   # muestra qué cambiaría
 python tools/nui_rename/rename.py --root DIR  # otro árbol (otro worktree)
 python tools/nui_rename/rename.py --no-git    # mueve archivos sin git mv
+python tools/nui_rename/test_rename.py        # tests de regresión de la herramienta (sólo stdlib)
 ```
 
 **Qué hace una pasada:**
@@ -104,6 +105,7 @@ python tools/nui_rename/rename.py --no-git    # mueve archivos sin git mv
 3. Migra los headers viejos que todavía tienen declaraciones:
    - `gw.h` se reparte por el módulo de lo que declara cada bloque, entre `nui_wsi.h`, `nui_gfx.h`, `nui_evt.h` y `nui_evt_backend.h`;
    - `gw_ui.h`, `gw_internal.h` y `gw_gapbuffer.h` van a su header `nui_`.
+   Una declaración adelantada suelta (`typedef struct NuiImage NuiImage;`) va al primer header creado en esa pasada que la usa, aunque otro de los destinos ya exista (por ejemplo, `nui_evt_backend.h` de `feature/event-backend`). Un header que ya existía no cede ni recibe declaraciones adelantadas.
    Si el header nuevo ya existe, sólo agrega lo que le falta. Si una declaración existe con otro código (por ejemplo, un enum con un valor nuevo), la informa como conflicto y sale con 2. Las demás declaraciones igual se mueven, y el header viejo queda hasta que la unas a mano.
 4. Genera la capa de compatibilidad: los headers viejos como headers de compatibilidad, `nui.h` (si falta, o le agrega includes), `src/nui_gw_compat.c` y el bloque `NATIVEGUI_GW_COMPAT` en `CMakeLists.txt`, después de `add_library(nativegui …)`.
 
