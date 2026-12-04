@@ -4,9 +4,10 @@
 // wide) run on every font the build has; with FreeType built in, the same
 // font file is also loaded with each backend and their metrics, widths and
 // glyph ink are compared, and shaping is checked (combining marks;
-// ligatures with $GW_TEST_LIGA_FONT or Cascadia Code, skipped if missing;
-// a 1-bit Windows .fon font, $GW_TEST_BITMAP_FONT or MS Sans Serif).
-// Never shows the window. Font: $GW_TEST_FONT or the platform default.
+// ligatures with $NUI_TEST_LIGA_FONT or Cascadia Code, skipped if missing;
+// a 1-bit Windows .fon font, $NUI_TEST_BITMAP_FONT or MS Sans Serif).
+// Never shows the window. Font: $NUI_TEST_FONT or the platform default.
+// The old GW_TEST_* names of these variables also work.
 //
 // Build (Developer prompt, repo root, after building the library):
 //   cl /nologo /MD /Iinclude examples\gw_text_test.c build\Release\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_text_test.exe
@@ -25,9 +26,10 @@
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
-/* Test font: $GW_TEST_FONT, else a platform default. */
+/* Test font: $NUI_TEST_FONT (or the old $GW_TEST_FONT), else a platform default. */
 static const char* test_font(void) {
-    const char* f = getenv("GW_TEST_FONT");
+    const char* f = getenv("NUI_TEST_FONT");
+    if (!f || !*f) f = getenv("GW_TEST_FONT"); // the name before nui_
     if (f && *f) return f;
 #ifdef _WIN32
     return "C:\\Windows\\Fonts\\segoeui.ttf";
@@ -36,9 +38,11 @@ static const char* test_font(void) {
 #endif
 }
 
-/* First readable file of an environment variable and a list of paths. */
-static const char* find_font(const char* env, const char* const* paths) {
+/* First readable file of an environment variable (or its old name) and a
+   list of paths. */
+static const char* find_font(const char* env, const char* old_env, const char* const* paths) {
     const char* e = getenv(env);
+    if (!e || !*e) e = getenv(old_env);
     if (e && *e) return e;
     for (int i = 0; paths[i]; i++) {
         FILE* f = fopen(paths[i], "rb");
@@ -295,11 +299,11 @@ static void check_shaping(GW_Window* w, GW_Font* ft) {
         "/mnt/c/Windows/Fonts/CascadiaCode.ttf",
 #endif
         NULL };
-    const char* lp = find_font("GW_TEST_LIGA_FONT", liga_paths);
+    const char* lp = find_font("NUI_TEST_LIGA_FONT", "GW_TEST_LIGA_FONT", liga_paths);
     int len = 0;
     unsigned char* data = read_file(lp, &len);
     if (!data) {
-        printf("ligatures: no font with ligatures (GW_TEST_LIGA_FONT), skipped\n");
+        printf("ligatures: no font with ligatures (NUI_TEST_LIGA_FONT), skipped\n");
         return;
     }
     GW_Font* lft = gw_load_font_from_memory_with(data, len, 20.0f, GW_TEXT_FREETYPE);
@@ -332,11 +336,11 @@ static void check_bitmap_font(GW_Window* w) {
         "/mnt/c/Windows/Fonts/sserife.fon",
 #endif
         NULL };
-    const char* bp = find_font("GW_TEST_BITMAP_FONT", paths);
+    const char* bp = find_font("NUI_TEST_BITMAP_FONT", "GW_TEST_BITMAP_FONT", paths);
     int len = 0;
     unsigned char* data = read_file(bp, &len);
     if (!data) {
-        printf("bitmap font: none found (GW_TEST_BITMAP_FONT), skipped\n");
+        printf("bitmap font: none found (NUI_TEST_BITMAP_FONT), skipped\n");
         return;
     }
     printf("bitmap font %s (stb_truetype is expected to refuse it)\n", bp);
