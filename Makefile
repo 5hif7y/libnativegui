@@ -7,11 +7,11 @@ CFLAGS = /nologo /O2 /Iinclude /D_CRT_SECURE_NO_WARNINGS /D_USE_MATH_DEFINES /D_
 LIB_TOOL = lib
 
 OBJS = \
-    gw_win32.obj \
-    gw_win32_ext.obj \
-    gw_draw.obj \
-    gw_shapes.obj \
-    gw_ui.obj \
+    nui_wsi_win32.obj \
+    nui_wsi_win32_ext.obj \
+    nui_gfx_draw.obj \
+    nui_gfx_shapes.obj \
+    nui_ui.obj \
     antialiasing.obj \
     analyse.obj \
     color.obj \

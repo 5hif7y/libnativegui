@@ -1,4 +1,4 @@
-// Interactive demo of gw_ui (feat/portmaster-ui): a Portmaster-like layout
+// Interactive demo of nui_ui (feat/portmaster-ui): a Portmaster-like layout
 // with fake data. Close the window to quit; the tray icon has a menu.
 //
 // Build (Developer prompt, repo root, after building the library):
@@ -6,8 +6,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw.h"
-#include "gw_ui.h"
+#include "nui.h"
+#include "nui_ui.h"
 
 #define TIMER_CARET 1
 
@@ -51,95 +51,95 @@ typedef struct {
     int interception;
 } State;
 
-static void draw(GWUI* ui, State* s, GW_Image** icons, GW_Font* big) {
-    const GWUI_Theme* t = GWUI_GetTheme(ui);
+static void draw(NuiUiContext* ui, State* s, NuiImage** icons, NuiFont* big) {
+    const NuiUiTheme* t = nui_ui_get_theme(ui);
     int w, h;
-    GW_GetWindowSize(GWUI_GetWindow(ui), &w, &h);
+    nui_wsi_get_window_size(nui_ui_get_window(ui), &w, &h);
     do {
-        GWUI_Begin(ui);
+        nui_ui_begin(ui);
         // Sidebar
-        GWUI_BeginPanel(ui, (GWUI_Rect){ 0, 0, 64, h }, t->panel);
+        nui_ui_begin_panel(ui, (NuiUiRect){ 0, 0, 64, h }, t->panel);
         static const char* names[] = { "##nav-monitor", "##nav-spn", "##nav-settings" };
         int one[1] = { 0 };
-        GWUI_Row(ui, 1, one, 44);
+        nui_ui_row(ui, 1, one, 44);
         for (int i = 0; i < 3; i++) {
-            if (GWUI_ButtonEx(ui, names[i], s->page == i ? GWUI_BUTTON_PRIMARY : GWUI_BUTTON_FLAT, icons[i])) s->page = i;
+            if (nui_ui_button_ex(ui, names[i], s->page == i ? NUI_UI_BUTTON_PRIMARY : NUI_UI_BUTTON_FLAT, icons[i])) s->page = i;
         }
-        GWUI_EndPanel(ui);
+        nui_ui_end_panel(ui);
 
-        GWUI_BeginPanel(ui, (GWUI_Rect){ 64, 0, w - 64, h }, 0);
+        nui_ui_begin_panel(ui, (NuiUiRect){ 64, 0, w - 64, h }, 0);
         if (s->page == 0) {
             int head[3] = { 0, 160, 110 };
-            GWUI_Row(ui, 3, head, 36);
-            GWUI_LabelEx(ui, "Network Activity", big, t->text, GWUI_ALIGN_LEFT);
-            GWUI_TextInput(ui, "filter", s->filter, sizeof(s->filter), "Filter...");
+            nui_ui_row(ui, 3, head, 36);
+            nui_ui_label_ex(ui, "Network Activity", big, t->text, NUI_UI_ALIGN_LEFT);
+            nui_ui_text_input(ui, "filter", s->filter, sizeof(s->filter), "Filter...");
             int on = s->interception;
-            if (GWUI_ButtonEx(ui, on ? "Pause##ic" : "Resume##ic", on ? GWUI_BUTTON_NORMAL : GWUI_BUTTON_PRIMARY, NULL)) s->interception = !s->interception;
+            if (nui_ui_button_ex(ui, on ? "Pause##ic" : "Resume##ic", on ? NUI_UI_BUTTON_NORMAL : NUI_UI_BUTTON_PRIMARY, NULL)) s->interception = !s->interception;
             static const char* tabs[] = { "All", "Allowed", "Blocked" };
-            GWUI_Row(ui, 1, NULL, 34);
-            GWUI_Tabs(ui, tabs, 3, &s->tab);
-            GWUI_Rect area = GWUI_NextRect(ui);
-            GWUI_Rect cr = GWUI_ContentRect(ui);
+            nui_ui_row(ui, 1, NULL, 34);
+            nui_ui_tabs(ui, tabs, 3, &s->tab);
+            NuiUiRect area = nui_ui_next_rect(ui);
+            NuiUiRect cr = nui_ui_content_rect(ui);
             area.h = cr.y + cr.h - area.y;
-            GWUI_BeginScroll(ui, "conns", area);
+            nui_ui_begin_scroll(ui, "conns", area);
             int cols[4] = { 140, 0, 90, 80 };
             for (int i = 0; i < NCONN; i++) {
                 const Conn* c = &CONNS[i];
                 if (s->tab == 1 && c->blocked) continue;
                 if (s->tab == 2 && !c->blocked) continue;
                 if (s->filter[0] && !strstr(c->domain, s->filter) && !strstr(c->app, s->filter)) continue;
-                GWUI_PushIDInt(ui, i);
-                GWUI_Row(ui, 4, cols, 32);
-                GWUI_Rect rowr = GWUI_NextRect(ui);
-                GWUI_Rect full = { rowr.x, rowr.y, GWUI_ContentRect(ui).w, rowr.h };
+                nui_ui_push_id_int(ui, i);
+                nui_ui_row(ui, 4, cols, 32);
+                NuiUiRect rowr = nui_ui_next_rect(ui);
+                NuiUiRect full = { rowr.x, rowr.y, nui_ui_content_rect(ui).w, rowr.h };
                 int hov, held;
-                if (GWUI_Interact(ui, GWUI_GetID(ui, "row"), full, &hov, &held)) s->selected = i;
-                if (s->selected == i) GW_FillRoundRect(GWUI_GetWindow(ui), full.x, full.y, full.w, full.h, 4, t->selection);
-                else if (hov) GW_FillRoundRect(GWUI_GetWindow(ui), full.x, full.y, full.w, full.h, 4, t->hover);
-                GWUI_DrawText(ui, (GWUI_Rect){ rowr.x + 8, rowr.y, rowr.w - 8, rowr.h }, c->app, NULL, t->text, GWUI_ALIGN_LEFT);
-                GWUI_LabelDim(ui, c->domain);
-                GWUI_Badge(ui, c->blocked ? "Blocked" : "Allowed", c->blocked ? t->danger : t->success);
+                if (nui_ui_interact(ui, nui_ui_get_id(ui, "row"), full, &hov, &held)) s->selected = i;
+                if (s->selected == i) nui_gfx_fill_round_rect(nui_ui_get_window(ui), full.x, full.y, full.w, full.h, 4, t->selection);
+                else if (hov) nui_gfx_fill_round_rect(nui_ui_get_window(ui), full.x, full.y, full.w, full.h, 4, t->hover);
+                nui_ui_draw_text(ui, (NuiUiRect){ rowr.x + 8, rowr.y, rowr.w - 8, rowr.h }, c->app, NULL, t->text, NUI_UI_ALIGN_LEFT);
+                nui_ui_label_dim(ui, c->domain);
+                nui_ui_badge(ui, c->blocked ? "Blocked" : "Allowed", c->blocked ? t->danger : t->success);
                 char kb[32];
                 if (c->bytes) snprintf(kb, sizeof(kb), "%.1f KB", c->bytes / 1024.0); else snprintf(kb, sizeof(kb), "-");
-                GWUI_LabelEx(ui, kb, NULL, t->text_dim, GWUI_ALIGN_RIGHT);
-                GWUI_PopID(ui);
+                nui_ui_label_ex(ui, kb, NULL, t->text_dim, NUI_UI_ALIGN_RIGHT);
+                nui_ui_pop_id(ui);
             }
-            GWUI_EndScroll(ui);
+            nui_ui_end_scroll(ui);
         } else if (s->page == 1) {
-            GWUI_Row(ui, 1, NULL, 36);
-            GWUI_LabelEx(ui, "Safing Privacy Network", big, t->text, GWUI_ALIGN_LEFT);
-            GWUI_LabelDim(ui, "Your own hubs: route app traffic through a multi-hop path.");
+            nui_ui_row(ui, 1, NULL, 36);
+            nui_ui_label_ex(ui, "Safing Privacy Network", big, t->text, NUI_UI_ALIGN_LEFT);
+            nui_ui_label_dim(ui, "Your own hubs: route app traffic through a multi-hop path.");
             int half[2] = { 0, 0 };
-            GWUI_Row(ui, 2, half, 30);
-            GWUI_Toggle(ui, "Use SPN", &s->spn_on);
+            nui_ui_row(ui, 2, half, 30);
+            nui_ui_toggle(ui, "Use SPN", &s->spn_on);
             static const char* countries[] = { "Automatic", "Germany (vps)", "Netherlands", "Argentina" };
-            GWUI_Select(ui, "exit", countries, 4, &s->exit_country);
-            GWUI_Row(ui, 1, NULL, 30);
-            GWUI_Label(ui, s->spn_on ? "Connected: 2 hops" : "Disconnected");
-            GWUI_Progress(ui, s->spn_on ? 0.72f : 0.0f, t->success);
+            nui_ui_select(ui, "exit", countries, 4, &s->exit_country);
+            nui_ui_row(ui, 1, NULL, 30);
+            nui_ui_label(ui, s->spn_on ? "Connected: 2 hops" : "Disconnected");
+            nui_ui_progress(ui, s->spn_on ? 0.72f : 0.0f, t->success);
         } else {
-            GWUI_Row(ui, 1, NULL, 36);
-            GWUI_LabelEx(ui, "Settings", big, t->text, GWUI_ALIGN_LEFT);
-            GWUI_Row(ui, 1, NULL, 30);
-            GWUI_Toggle(ui, "Block ads", &s->block_ads);
-            GWUI_Toggle(ui, "Block trackers", &s->block_trackers);
-            GWUI_Checkbox(ui, "Prompt for new apps", &s->prompt_new);
-            GWUI_Separator(ui);
+            nui_ui_row(ui, 1, NULL, 36);
+            nui_ui_label_ex(ui, "Settings", big, t->text, NUI_UI_ALIGN_LEFT);
+            nui_ui_row(ui, 1, NULL, 30);
+            nui_ui_toggle(ui, "Block ads", &s->block_ads);
+            nui_ui_toggle(ui, "Block trackers", &s->block_trackers);
+            nui_ui_checkbox(ui, "Prompt for new apps", &s->prompt_new);
+            nui_ui_separator(ui);
             int two[2] = { 200, 220 };
-            GWUI_Row(ui, 2, two, 30);
-            GWUI_Label(ui, "Default network action");
+            nui_ui_row(ui, 2, two, 30);
+            nui_ui_label(ui, "Default network action");
             static const char* acts[] = { "Allow", "Block", "Prompt" };
-            GWUI_Select(ui, "defact", acts, 3, &s->default_action);
+            nui_ui_select(ui, "defact", acts, 3, &s->default_action);
         }
-        GWUI_EndPanel(ui);
-    } while (GWUI_End(ui));
-    GW_Present(GWUI_GetWindow(ui));
+        nui_ui_end_panel(ui);
+    } while (nui_ui_end(ui));
+    nui_wsi_present(nui_ui_get_window(ui));
 }
 
 // Writes the backbuffer as a 32-bit BMP (for --shot).
-static int save_bmp(GW_Window* win, const char* path) {
+static int save_bmp(NuiWindow* win, const char* path) {
     int w, h;
-    uint32_t* px = GW_GetBackbuffer(win, &w, &h);
+    uint32_t* px = nui_wsi_get_backbuffer(win, &w, &h);
     FILE* f = fopen(path, "wb");
     if (!f || !px) return 0;
     unsigned int data = (unsigned int)(w * h * 4);
@@ -163,21 +163,21 @@ static int save_bmp(GW_Window* win, const char* path) {
 int main(int argc, char** argv) {
     const char* shot = (argc > 2 && strcmp(argv[1], "--shot") == 0) ? argv[2] : NULL;
     int shot_page = argc > 3 ? atoi(argv[3]) : 0;
-    if (!shot) GW_EnableHighDpi();
-    GW_Window* win = GW_CreateWindow("gw_ui demo", 980, 640);
+    if (!shot) nui_wsi_enable_high_dpi();
+    NuiWindow* win = nui_wsi_create_window("nui_ui demo", 980, 640);
     if (!win) return 1;
-    float scale = GW_GetDpiScale(win);
-    GW_Font* font = GW_LoadFont("C:\\Windows\\Fonts\\segoeui.ttf", 15.0f * scale);
-    GW_Font* small = GW_LoadFont("C:\\Windows\\Fonts\\segoeui.ttf", 12.0f * scale);
-    GW_Font* big = GW_LoadFont("C:\\Windows\\Fonts\\segoeuib.ttf", 20.0f * scale);
-    GWUI* ui = GWUI_Create(win, font, small);
-    GW_Image* icons[3] = {
-        GW_LoadSVGFromMemory(SHIELD_SVG, (int)strlen(SHIELD_SVG), 64, 64),
-        GW_LoadSVGFromMemory(GLOBE_SVG, (int)strlen(GLOBE_SVG), 64, 64),
-        GW_LoadSVGFromMemory(GEAR_SVG, (int)strlen(GEAR_SVG), 64, 64),
+    float scale = nui_wsi_get_dpi_scale(win);
+    NuiFont* font = nui_gfx_load_font("C:\\Windows\\Fonts\\segoeui.ttf", 15.0f * scale);
+    NuiFont* small = nui_gfx_load_font("C:\\Windows\\Fonts\\segoeui.ttf", 12.0f * scale);
+    NuiFont* big = nui_gfx_load_font("C:\\Windows\\Fonts\\segoeuib.ttf", 20.0f * scale);
+    NuiUiContext* ui = nui_ui_create(win, font, small);
+    NuiImage* icons[3] = {
+        nui_gfx_load_svg_from_memory(SHIELD_SVG, (int)strlen(SHIELD_SVG), 64, 64),
+        nui_gfx_load_svg_from_memory(GLOBE_SVG, (int)strlen(GLOBE_SVG), 64, 64),
+        nui_gfx_load_svg_from_memory(GEAR_SVG, (int)strlen(GEAR_SVG), 64, 64),
     };
-    GW_SetWindowIcon(win, icons[0]);
-    GW_SetMinWindowSize(win, 640, 420);
+    nui_wsi_set_window_icon(win, icons[0]);
+    nui_wsi_set_min_window_size(win, 640, 420);
     State s;
     memset(&s, 0, sizeof(s));
     s.interception = 1;
@@ -190,41 +190,41 @@ int main(int argc, char** argv) {
         s.spn_on = 1;
         draw(ui, &s, icons, big);
         int ok = save_bmp(win, shot);
-        GWUI_Destroy(ui);
-        GW_DestroyWindow(win);
+        nui_ui_destroy(ui);
+        nui_wsi_destroy_window(win);
         return ok ? 0 : 1;
     }
-    GW_TrayIcon* tray = GW_CreateTrayIcon(win, 1, icons[0], "gw_ui demo");
-    GW_ShowWindow(win, 1);
-    GW_SetTimer(win, TIMER_CARET, 530);
+    NuiTrayIcon* tray = nui_wsi_create_tray_icon(win, 1, icons[0], "nui_ui demo");
+    nui_wsi_show_window(win, 1);
+    nui_wsi_set_timer(win, TIMER_CARET, 530);
 
-    GW_Event ev;
+    NuiEvent ev;
     int running = 1;
     draw(ui, &s, icons, big);
-    while (running && GW_WaitEvent(&ev)) {
-        GWUI_HandleEvent(ui, &ev);
+    while (running && nui_evt_wait(&ev)) {
+        nui_ui_handle_event(ui, &ev);
         switch (ev.type) {
-            case GW_EVENT_QUIT: running = 0; continue;
-            case GW_EVENT_TIMER: if (!GWUI_TextFocused(ui)) continue; break; // caret blink only
-            case GW_EVENT_TRAY:
-                if (ev.tray.action == GW_TRAY_RIGHT_CLICK) {
+            case NUI_EVT_TYPE_QUIT: running = 0; continue;
+            case NUI_EVT_TYPE_TIMER: if (!nui_ui_text_focused(ui)) continue; break; // caret blink only
+            case NUI_EVT_TYPE_TRAY:
+                if (ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK) {
                     const char* items[] = { "Open", "Pause interception", "", "Quit" };
-                    int r = GW_ShowPopupMenu(win, items, 4);
-                    if (r == 0) GW_FocusWindow(win);
+                    int r = nui_wsi_show_popup_menu(win, items, 4);
+                    if (r == 0) nui_wsi_focus_window(win);
                     if (r == 1) s.interception = 0;
                     if (r == 3) running = 0;
                 } else {
-                    GW_FocusWindow(win);
+                    nui_wsi_focus_window(win);
                 }
                 break;
             default: break;
         }
         draw(ui, &s, icons, big);
     }
-    GW_DestroyTrayIcon(tray);
-    for (int i = 0; i < 3; i++) GW_FreeImage(icons[i]);
-    GWUI_Destroy(ui);
-    GW_FreeFont(font); GW_FreeFont(small); GW_FreeFont(big);
-    GW_DestroyWindow(win);
+    nui_wsi_destroy_tray_icon(tray);
+    for (int i = 0; i < 3; i++) nui_gfx_free_image(icons[i]);
+    nui_ui_destroy(ui);
+    nui_gfx_free_font(font); nui_gfx_free_font(small); nui_gfx_free_font(big);
+    nui_wsi_destroy_window(win);
     return 0;
 }

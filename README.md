@@ -10,9 +10,9 @@ By mapping standard X11 drawing concepts to LibGW (via `x11_compat.h`), `libnati
 ## Project Structure
 
 * **Core Windowing & Drawing (LibGW)**:
-  * `gw.h` / `gw_internal.h`: Core LibGW API declarations.
-  * `gw_win32.c` / `gw_x11.c`: Win32 (Windows) and X11 (Unix-like) windowing and event queues.
-  * `gw_draw.c`: High-performance software rasterization (lines, circles, text, SVGs).
+  * `nui.h` / `nui_internal.h`: Core LibGW API declarations.
+  * `nui_wsi_win32.c` / `nui_wsi_x11.c`: Win32 (Windows) and X11 (Unix-like) windowing and event queues.
+  * `nui_gfx_draw.c`: High-performance software rasterization (lines, circles, text, SVGs).
 * **Plotting & GUI (Wagner)**:
   * `mygraph.c` / `mygraph.h` / `menu.c` / `menu.h`: Scientific plotting and menus.
   * `analyse.c`, `contour.c`, `draw2dgraph.c`, `draw3dgraph.c`, `view3d.c`: Numerical analysis and 2D/3D projection logic.

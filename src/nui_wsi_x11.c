@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <wchar.h>
-#include "gw_internal.h"
+#include "nui_internal.h"
 #include <unistd.h>
 #include <fcntl.h>
 #include <pty.h>
@@ -19,11 +19,11 @@
 #include <sys/select.h>
 #include <time.h>
 
-// Dialogs. With GW_X11_EXTERNAL_DIALOGS (CMake NATIVEGUI_X11_DIALOGS=ON) they
+// Dialogs. With NUI_WSI_X11_EXTERNAL_DIALOGS (CMake NATIVEGUI_X11_DIALOGS=ON) they
 // use MessageBox-X11 and sofd (x_fib), which must be linked in: neither is
-// part of this repository. Without it (the default), gw_x11_dialogs.c draws
-// them with LibGW + gw_ui.
-#ifdef GW_X11_EXTERNAL_DIALOGS
+// part of this repository. Without it (the default), nui_wsi_x11_dialogs.c draws
+// them with LibGW + nui_ui.
+#ifdef NUI_WSI_X11_EXTERNAL_DIALOGS
 typedef struct {
     wchar_t *label;
     int result;
@@ -41,29 +41,29 @@ extern int x_fib_configure (int k, const char *v);
 
 // Event queue for X11
 #define EVENT_QUEUE_SIZE 256
-static GW_Event event_queue[EVENT_QUEUE_SIZE];
+static NuiEvent event_queue[EVENT_QUEUE_SIZE];
 static int queue_head = 0;
 static int queue_tail = 0;
 static Atom WM_DELETE_WINDOW;
 
-extern GW_Window* g_active_window;
+extern NuiWindow* g_active_window;
 
 /* Several windows share one X connection (global_dpy, opened by the first
- * GW_CreateWindow, closed with the last GW_DestroyWindow). Events carry the
- * GW_Window they belong to: X events by their XID (windows[]), timers and
+ * nui_wsi_create_window, closed with the last nui_wsi_destroy_window). Events carry the
+ * NuiWindow they belong to: X events by their XID (windows[]), timers and
  * user events by the window they were created for. */
-#define GW_MAX_WINDOWS 32
-static GW_Window* windows[GW_MAX_WINDOWS];
+#define NUI__WSI_MAX_WINDOWS 32
+static NuiWindow* windows[NUI__WSI_MAX_WINDOWS];
 static int window_count = 0;
-static GW_Window* cur_event_window = NULL; // window of the X event being processed
+static NuiWindow* cur_event_window = NULL; // window of the X event being processed
 
-static GW_Window* find_window(Window w) {
-    for (int i = 0; i < GW_MAX_WINDOWS; i++)
+static NuiWindow* find_window(Window w) {
+    for (int i = 0; i < NUI__WSI_MAX_WINDOWS; i++)
         if (windows[i] && (Window)windows[i]->win == w) return windows[i];
     return NULL;
 }
 
-static void push_event(GW_Event ev) {
+static void push_event(NuiEvent ev) {
     if (!ev.window) ev.window = cur_event_window ? cur_event_window : g_active_window;
     int next_head = (queue_head + 1) % EVENT_QUEUE_SIZE;
     if (next_head != queue_tail) {
@@ -73,13 +73,13 @@ static void push_event(GW_Event ev) {
 }
 
 // For other X11 sources (dialogs re-queue events of other windows).
-void gw_x11_push_event(GW_Event ev) { push_event(ev); }
+void nui__wsi_x11_push_event(NuiEvent ev) { push_event(ev); }
 
-static int pop_event(GW_Event* ev) {
+static int pop_event(NuiEvent* ev) {
     while (queue_head != queue_tail) {
         *ev = event_queue[queue_tail];
         queue_tail = (queue_tail + 1) % EVENT_QUEUE_SIZE;
-        if (ev->type != GW_EVENT_NONE || ev->window) return 1; // NONE + NULL = dropped
+        if (ev->type != NUI_EVT_TYPE_NONE || ev->window) return 1; // NONE + NULL = dropped
     }
     return 0;
 }
@@ -89,11 +89,11 @@ static Window global_win = 0;
 
 static void process_xevent_for(XEvent* xev);
 
-#define GW_MAX_HOOKS 4
-static GW_X11_EventHook event_hooks[GW_MAX_HOOKS];
+#define NUI__WSI_MAX_HOOKS 4
+static nui__wsi_x11_event_hook event_hooks[NUI__WSI_MAX_HOOKS];
 
-void gw_x11_add_event_hook(GW_X11_EventHook hook) {
-    for (int i = 0; i < GW_MAX_HOOKS; i++) {
+void nui__wsi_x11_add_event_hook(nui__wsi_x11_event_hook hook) {
+    for (int i = 0; i < NUI__WSI_MAX_HOOKS; i++) {
         if (event_hooks[i] == hook) return;
         if (!event_hooks[i]) { event_hooks[i] = hook; return; }
     }
@@ -102,10 +102,10 @@ void gw_x11_add_event_hook(GW_X11_EventHook hook) {
 // Input method (XIM): dead keys and compose sequences. Opened with the
 // display; windows get an XIC (pre-edit and status: none, i.e. composed
 // text arrives as plain key presses). Without one, text comes from keysyms.
-static XIM gw_xim = NULL;
+static XIM nui__wsi_xim = NULL;
 
 static void process_xevent(XEvent* xev) {
-    for (int i = 0; i < GW_MAX_HOOKS && event_hooks[i]; i++)
+    for (int i = 0; i < NUI__WSI_MAX_HOOKS && event_hooks[i]; i++)
         if (event_hooks[i](xev)) return;
     cur_event_window = find_window(xev->xany.window);
     process_xevent_for(xev);
@@ -116,24 +116,24 @@ static void process_xevent_for(XEvent* xev) {
     switch (xev->type) {
         case ClientMessage: {
             if ((Atom)xev->xclient.data.l[0] == WM_DELETE_WINDOW) {
-                GW_Event ev;
+                NuiEvent ev;
                 memset(&ev, 0, sizeof(ev));
-                ev.type = GW_EVENT_QUIT;
+                ev.type = NUI_EVT_TYPE_QUIT;
                 push_event(ev);
             }
             break;
         }
         
         case Expose: {
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = GW_EVENT_WINDOW_EXPOSE;
+            ev.type = NUI_EVT_TYPE_WINDOW_EXPOSE;
             push_event(ev);
             break;
         }
         
         case ConfigureNotify: {
-            GW_Window* cw = cur_event_window;
+            NuiWindow* cw = cur_event_window;
             if (cw) {
                 int new_w = xev->xconfigure.width;
                 int new_h = xev->xconfigure.height;
@@ -163,9 +163,9 @@ static void process_xevent_for(XEvent* xev) {
                         0
                     );
                     
-                    GW_Event ev;
+                    NuiEvent ev;
                     memset(&ev, 0, sizeof(ev));
-                    ev.type = GW_EVENT_WINDOW_RESIZE;
+                    ev.type = NUI_EVT_TYPE_WINDOW_RESIZE;
                     ev.resize.width = new_w;
                     ev.resize.height = new_h;
                     push_event(ev);
@@ -175,9 +175,9 @@ static void process_xevent_for(XEvent* xev) {
         }
         
         case MotionNotify: {
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = GW_EVENT_MOUSE_MOTION;
+            ev.type = NUI_EVT_TYPE_MOUSE_MOTION;
             ev.mouse_motion.x = xev->xmotion.x;
             ev.mouse_motion.y = xev->xmotion.y;
             push_event(ev);
@@ -186,17 +186,17 @@ static void process_xevent_for(XEvent* xev) {
         
         case ButtonPress:
         case ButtonRelease: {
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
             unsigned b = xev->xbutton.button;
             int mods = 0;
-            if (xev->xbutton.state & ShiftMask)   mods |= GW_MOD_SHIFT;
-            if (xev->xbutton.state & ControlMask) mods |= GW_MOD_CTRL;
-            if (xev->xbutton.state & Mod1Mask)    mods |= GW_MOD_ALT;
+            if (xev->xbutton.state & ShiftMask)   mods |= NUI_EVT_MOD_SHIFT;
+            if (xev->xbutton.state & ControlMask) mods |= NUI_EVT_MOD_CTRL;
+            if (xev->xbutton.state & Mod1Mask)    mods |= NUI_EVT_MOD_ALT;
             // Buttons 4-7 are the wheel (4/5 vertical, 6/7 horizontal).
-            if (b >= 4 && b <= 7 && cur_event_window && cur_event_window->wheel_mode == GW_WHEEL_EVENTS) {
+            if (b >= 4 && b <= 7 && cur_event_window && cur_event_window->wheel_mode == NUI_EVT_WHEEL_EVENTS) {
                 if (xev->type == ButtonPress) {
-                    ev.type = GW_EVENT_MOUSE_WHEEL;
+                    ev.type = NUI_EVT_TYPE_MOUSE_WHEEL;
                     ev.wheel.x = xev->xbutton.x;
                     ev.wheel.y = xev->xbutton.y;
                     ev.wheel.delta = (b == 4 || b == 7) ? 120 : -120;
@@ -206,7 +206,7 @@ static void process_xevent_for(XEvent* xev) {
                 }
                 break;
             }
-            ev.type = (xev->type == ButtonPress) ? GW_EVENT_MOUSE_BUTTON_DOWN : GW_EVENT_MOUSE_BUTTON_UP;
+            ev.type = (xev->type == ButtonPress) ? NUI_EVT_TYPE_MOUSE_BUTTON_DOWN : NUI_EVT_TYPE_MOUSE_BUTTON_UP;
             ev.mouse_button.x = xev->xbutton.x;
             ev.mouse_button.y = xev->xbutton.y;
             ev.mouse_button.button = (int)b; // 1=left, 2=middle, 3=right
@@ -238,9 +238,9 @@ static void process_xevent_for(XEvent* xev) {
                 if (xev->type == FocusIn) XSetICFocus((XIC)cur_event_window->xic);
                 else XUnsetICFocus((XIC)cur_event_window->xic);
             }
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = (xev->type == FocusIn) ? GW_EVENT_FOCUS_GAINED : GW_EVENT_FOCUS_LOST;
+            ev.type = (xev->type == FocusIn) ? NUI_EVT_TYPE_FOCUS_GAINED : NUI_EVT_TYPE_FOCUS_LOST;
             push_event(ev);
             break;
         }
@@ -253,26 +253,26 @@ static void process_xevent_for(XEvent* xev) {
             char text_buf[8] = {0};
             int len = XLookupString(&xev->xkey, text_buf, sizeof(text_buf), &keysym, NULL);
 
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = (xev->type == KeyPress) ? GW_EVENT_KEY_DOWN : GW_EVENT_KEY_UP;
+            ev.type = (xev->type == KeyPress) ? NUI_EVT_TYPE_KEY_DOWN : NUI_EVT_TYPE_KEY_UP;
 
             int keycode = 0;
             switch (keysym) {
-                case XK_BackSpace: keycode = GW_KEY_BACKSPACE; break;
-                case XK_Tab:       keycode = GW_KEY_TAB; break;
+                case XK_BackSpace: keycode = NUI_EVT_KEY_BACKSPACE; break;
+                case XK_Tab:       keycode = NUI_EVT_KEY_TAB; break;
                 case XK_Return:
-                case XK_KP_Enter:  keycode = GW_KEY_ENTER; break;
-                case XK_Escape:    keycode = GW_KEY_ESCAPE; break;
-                case XK_Left:      keycode = GW_KEY_LEFT; break;
-                case XK_Up:        keycode = GW_KEY_UP; break;
-                case XK_Right:     keycode = GW_KEY_RIGHT; break;
-                case XK_Down:      keycode = GW_KEY_DOWN; break;
-                case XK_Delete:    keycode = GW_KEY_DELETE; break;
-                case XK_Home:      keycode = GW_KEY_HOME; break;
-                case XK_End:       keycode = GW_KEY_END; break;
-                case XK_Page_Up:   keycode = GW_KEY_PAGEUP; break;
-                case XK_Page_Down: keycode = GW_KEY_PAGEDOWN; break;
+                case XK_KP_Enter:  keycode = NUI_EVT_KEY_ENTER; break;
+                case XK_Escape:    keycode = NUI_EVT_KEY_ESCAPE; break;
+                case XK_Left:      keycode = NUI_EVT_KEY_LEFT; break;
+                case XK_Up:        keycode = NUI_EVT_KEY_UP; break;
+                case XK_Right:     keycode = NUI_EVT_KEY_RIGHT; break;
+                case XK_Down:      keycode = NUI_EVT_KEY_DOWN; break;
+                case XK_Delete:    keycode = NUI_EVT_KEY_DELETE; break;
+                case XK_Home:      keycode = NUI_EVT_KEY_HOME; break;
+                case XK_End:       keycode = NUI_EVT_KEY_END; break;
+                case XK_Page_Up:   keycode = NUI_EVT_KEY_PAGEUP; break;
+                case XK_Page_Down: keycode = NUI_EVT_KEY_PAGEDOWN; break;
                 default:
                     if (keysym >= XK_a && keysym <= XK_z) keycode = (int)(keysym - XK_a + 'A');
                     else keycode = (int)keysym;
@@ -281,9 +281,9 @@ static void process_xevent_for(XEvent* xev) {
             ev.key.keycode = keycode;
 
             int mods = 0;
-            if (xev->xkey.state & ShiftMask)   mods |= GW_MOD_SHIFT;
-            if (xev->xkey.state & ControlMask) mods |= GW_MOD_CTRL;
-            if (xev->xkey.state & Mod1Mask)    mods |= GW_MOD_ALT;
+            if (xev->xkey.state & ShiftMask)   mods |= NUI_EVT_MOD_SHIFT;
+            if (xev->xkey.state & ControlMask) mods |= NUI_EVT_MOD_CTRL;
+            if (xev->xkey.state & Mod1Mask)    mods |= NUI_EVT_MOD_ALT;
             ev.key.mod = mods;
             push_event(ev);
 
@@ -305,7 +305,7 @@ static void process_xevent_for(XEvent* xev) {
                 if ((st == XLookupChars || st == XLookupBoth) && n > 0) {
                     u8[n] = 0;
                     wchar_t w[32];
-                    int nw = GW_UTF8ToWide(u8, w, 32) - 1;
+                    int nw = nui_wsi_utf8_to_wide(u8, w, 32) - 1;
                     for (int i = 0; i < nw && ncp < 32; i++) cps[ncp++] = (unsigned)w[i];
                 }
             } else {
@@ -318,9 +318,9 @@ static void process_xevent_for(XEvent* xev) {
             for (int i = 0; i < ncp; i++) {
                 unsigned cp = cps[i];
                 if (cp < 0x20 || cp == 0x7F || cp > 0x10FFFF) continue;
-                GW_Event text_ev;
+                NuiEvent text_ev;
                 memset(&text_ev, 0, sizeof(text_ev));
-                text_ev.type = GW_EVENT_TEXT_INPUT;
+                text_ev.type = NUI_EVT_TYPE_TEXT_INPUT;
                 text_ev.text.character = (wchar_t)cp;
                 push_event(text_ev);
             }
@@ -330,9 +330,9 @@ static void process_xevent_for(XEvent* xev) {
 }
 
 // Global active window pointer for resize events
-GW_Window* g_active_window = NULL;
+NuiWindow* g_active_window = NULL;
 
-static int gw_x11_error_handler(Display* d, XErrorEvent* e) {
+static int nui__wsi_x11_error_handler(Display* d, XErrorEvent* e) {
     char msg[160];
     XGetErrorText(d, e->error_code, msg, sizeof(msg));
     fprintf(stderr, "LibGW X11 error: %s (request %d.%d, resource 0x%lx)\n",
@@ -341,17 +341,17 @@ static int gw_x11_error_handler(Display* d, XErrorEvent* e) {
 }
 
 static int ensure_user_pipe(void); // extensions, below
-static void gw_kill_window_timers(GW_Window* win);
+static void nui__wsi_kill_window_timers(NuiWindow* win);
 
-GW_Window* GW_CreateWindow(const char* title, int width, int height) {
-    if (window_count >= GW_MAX_WINDOWS) {
-        fprintf(stderr, "LibGW Error: too many windows (%d).\n", GW_MAX_WINDOWS);
+NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
+    if (window_count >= NUI__WSI_MAX_WINDOWS) {
+        fprintf(stderr, "LibGW Error: too many windows (%d).\n", NUI__WSI_MAX_WINDOWS);
         return NULL;
     }
     if (!global_dpy) {
         // Xlib's default error handler exits the process on any protocol
         // error (BadMatch, BadWindow...); log them instead.
-        XSetErrorHandler(gw_x11_error_handler);
+        XSetErrorHandler(nui__wsi_x11_error_handler);
         global_dpy = XOpenDisplay(NULL);
         if (!global_dpy) {
             fprintf(stderr, "LibGW Error: Failed to open X11 Display.\n");
@@ -359,10 +359,10 @@ GW_Window* GW_CreateWindow(const char* title, int width, int height) {
         }
         WM_DELETE_WINDOW = XInternAtom(global_dpy, "WM_DELETE_WINDOW", False);
         XSetLocaleModifiers(""); // honours XMODIFIERS (@im=ibus, fcitx...)
-        gw_xim = XOpenIM(global_dpy, NULL, NULL, NULL);
-        if (!gw_xim) {
+        nui__wsi_xim = XOpenIM(global_dpy, NULL, NULL, NULL);
+        if (!nui__wsi_xim) {
             XSetLocaleModifiers("@im=none"); // Xlib's built-in compose only
-            gw_xim = XOpenIM(global_dpy, NULL, NULL, NULL);
+            nui__wsi_xim = XOpenIM(global_dpy, NULL, NULL, NULL);
         }
     }
     Display* dpy = global_dpy;
@@ -388,8 +388,8 @@ GW_Window* GW_CreateWindow(const char* title, int width, int height) {
     
     XSetWMProtocols(dpy, win, &WM_DELETE_WINDOW, 1);
     XIC xic = NULL;
-    if (gw_xim) {
-        xic = XCreateIC(gw_xim, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
+    if (nui__wsi_xim) {
+        xic = XCreateIC(nui__wsi_xim, XNInputStyle, XIMPreeditNothing | XIMStatusNothing,
                         XNClientWindow, win, XNFocusWindow, win, (char*)NULL);
         if (xic) {
             long im_events = 0;
@@ -401,13 +401,13 @@ GW_Window* GW_CreateWindow(const char* title, int width, int height) {
         }
     }
     
-    GW_Window* gwin = (GW_Window*)malloc(sizeof(GW_Window));
+    NuiWindow* gwin = (NuiWindow*)malloc(sizeof(NuiWindow));
     if (!gwin) {
         XDestroyWindow(dpy, win);
         if (window_count == 0) { XCloseDisplay(dpy); global_dpy = NULL; }
         return NULL;
     }
-    memset(gwin, 0, sizeof(GW_Window));
+    memset(gwin, 0, sizeof(NuiWindow));
     gwin->dpy = (void*)dpy;
     gwin->win = (unsigned long)win;
     gwin->xic = (void*)xic;
@@ -431,16 +431,16 @@ GW_Window* GW_CreateWindow(const char* title, int width, int height) {
     
     global_win = win;
     g_active_window = gwin;
-    for (int i = 0; i < GW_MAX_WINDOWS; i++) if (!windows[i]) { windows[i] = gwin; break; }
+    for (int i = 0; i < NUI__WSI_MAX_WINDOWS; i++) if (!windows[i]) { windows[i] = gwin; break; }
     window_count++;
-    // Extensions: GW_PostUserEvent may be called from another thread right
+    // Extensions: nui_evt_post_user may be called from another thread right
     // after the window exists, before the first wait.
     ensure_user_pipe();
     
     return gwin;
 }
 
-void GW_DestroyWindow(GW_Window* win) {
+void nui_wsi_destroy_window(NuiWindow* win) {
     if (!win) return;
     Display* dpy = (Display*)win->dpy;
     Window w = (Window)win->win;
@@ -454,19 +454,19 @@ void GW_DestroyWindow(GW_Window* win) {
     XFreeGC(dpy, gc);
     XDestroyWindow(dpy, w);
 
-    for (int i = 0; i < GW_MAX_WINDOWS; i++) if (windows[i] == win) windows[i] = NULL;
+    for (int i = 0; i < NUI__WSI_MAX_WINDOWS; i++) if (windows[i] == win) windows[i] = NULL;
     window_count--;
     // Queued events of this window would point to freed memory: drop them.
     for (int i = queue_tail; i != queue_head; i = (i + 1) % EVENT_QUEUE_SIZE)
-        if (event_queue[i].window == win) event_queue[i].type = GW_EVENT_NONE, event_queue[i].window = NULL;
+        if (event_queue[i].window == win) event_queue[i].type = NUI_EVT_TYPE_NONE, event_queue[i].window = NULL;
     // Its timers go with it (Win32 kills a window's timers on destroy).
-    gw_kill_window_timers(win);
+    nui__wsi_kill_window_timers(win);
     if (g_active_window == win) {
         g_active_window = NULL;
-        for (int i = 0; i < GW_MAX_WINDOWS; i++) if (windows[i]) { g_active_window = windows[i]; break; }
+        for (int i = 0; i < NUI__WSI_MAX_WINDOWS; i++) if (windows[i]) { g_active_window = windows[i]; break; }
     }
     if (window_count == 0) {
-        if (gw_xim) { XCloseIM(gw_xim); gw_xim = NULL; }
+        if (nui__wsi_xim) { XCloseIM(nui__wsi_xim); nui__wsi_xim = NULL; }
         XCloseDisplay(dpy);
         global_dpy = NULL;
         global_win = 0;
@@ -476,7 +476,7 @@ void GW_DestroyWindow(GW_Window* win) {
     free(win);
 }
 
-void GW_ShowWindow(GW_Window* win, int show) {
+void nui_wsi_show_window(NuiWindow* win, int show) {
     if (!win) return;
     Display* dpy = (Display*)win->dpy;
     Window w = (Window)win->win;
@@ -488,13 +488,13 @@ void GW_ShowWindow(GW_Window* win, int show) {
     XFlush(dpy);
 }
 
-void GW_GetWindowSize(GW_Window* win, int* width, int* height) {
+void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height) {
     if (!win) return;
     if (width) *width = win->width;
     if (height) *height = win->height;
 }
 
-void GW_SetWindowTitle(GW_Window* win, const char* title) {
+void nui_wsi_set_window_title(NuiWindow* win, const char* title) {
     if (!win) return;
     Display* dpy = (Display*)win->dpy;
     Window w = (Window)win->win;
@@ -503,13 +503,13 @@ void GW_SetWindowTitle(GW_Window* win, const char* title) {
 }
 
 /* ---- Extensions (feat/portmaster-ui): user events, timers, timeouts -------
- * GW_PostUserEvent writes a small record to a self-pipe; writes up to
+ * nui_evt_post_user writes a small record to a self-pipe; writes up to
  * PIPE_BUF bytes are atomic, so any thread may post. The event loop waits
  * with select() on the X connection and the pipe, with a timeout from the
  * next timer and the caller's deadline. */
 
 typedef struct {
-    GW_Window* win;
+    NuiWindow* win;
     int code;
     void* data;
 } UserMsg;
@@ -525,7 +525,7 @@ static int ensure_user_pipe(void) {
     return 1;
 }
 
-int GW_PostUserEvent(GW_Window* win, int code, void* data) {
+int nui_evt_post_user(NuiWindow* win, int code, void* data) {
     if (!win || user_pipe[1] < 0) return 0;
     UserMsg m;
     m.win = win;
@@ -540,9 +540,9 @@ static void drain_user_pipe(void) {
     if (user_pipe[0] < 0) return;
     UserMsg m;
     while (read(user_pipe[0], &m, sizeof(m)) == (ssize_t)sizeof(m)) {
-        GW_Event ev;
+        NuiEvent ev;
         memset(&ev, 0, sizeof(ev));
-        ev.type = GW_EVENT_USER;
+        ev.type = NUI_EVT_TYPE_USER;
         ev.window = m.win;
         ev.user.code = m.code;
         ev.user.data = m.data;
@@ -550,19 +550,19 @@ static void drain_user_pipe(void) {
     }
 }
 
-uint64_t GW_GetTicks(void) {
+uint64_t nui_wsi_get_ticks(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (uint64_t)ts.tv_sec * 1000u + (uint64_t)(ts.tv_nsec / 1000000);
 }
 
-#define GW_MAX_TIMERS 32
-static struct { int used; int id; int interval; uint64_t due; GW_Window* win; } timers[GW_MAX_TIMERS];
+#define NUI__WSI_MAX_TIMERS 32
+static struct { int used; int id; int interval; uint64_t due; NuiWindow* win; } timers[NUI__WSI_MAX_TIMERS];
 
-int GW_SetTimer(GW_Window* win, int id, int interval_ms) {
+int nui_wsi_set_timer(NuiWindow* win, int id, int interval_ms) {
     if (!win || interval_ms <= 0) return 0;
     int free_slot = -1;
-    for (int i = 0; i < GW_MAX_TIMERS; i++) {
+    for (int i = 0; i < NUI__WSI_MAX_TIMERS; i++) {
         if (timers[i].used && timers[i].id == id && timers[i].win == win) { free_slot = i; break; }
         if (!timers[i].used && free_slot < 0) free_slot = i;
     }
@@ -571,31 +571,31 @@ int GW_SetTimer(GW_Window* win, int id, int interval_ms) {
     timers[free_slot].id = id;
     timers[free_slot].win = win;
     timers[free_slot].interval = interval_ms;
-    timers[free_slot].due = GW_GetTicks() + (uint64_t)interval_ms;
+    timers[free_slot].due = nui_wsi_get_ticks() + (uint64_t)interval_ms;
     return 1;
 }
 
-void GW_KillTimer(GW_Window* win, int id) {
-    for (int i = 0; i < GW_MAX_TIMERS; i++) {
+void nui_wsi_kill_timer(NuiWindow* win, int id) {
+    for (int i = 0; i < NUI__WSI_MAX_TIMERS; i++) {
         if (timers[i].used && timers[i].id == id && timers[i].win == win) timers[i].used = 0;
     }
 }
 
-static void gw_kill_window_timers(GW_Window* win) {
-    for (int i = 0; i < GW_MAX_TIMERS; i++)
+static void nui__wsi_kill_window_timers(NuiWindow* win) {
+    for (int i = 0; i < NUI__WSI_MAX_TIMERS; i++)
         if (timers[i].used && timers[i].win == win) timers[i].used = 0;
 }
 
 // Pushes due timers; returns ms until the next one (-1 = none).
 static int fire_timers(void) {
-    uint64_t now = GW_GetTicks();
+    uint64_t now = nui_wsi_get_ticks();
     int64_t next = -1;
-    for (int i = 0; i < GW_MAX_TIMERS; i++) {
+    for (int i = 0; i < NUI__WSI_MAX_TIMERS; i++) {
         if (!timers[i].used) continue;
         if (timers[i].due <= now) {
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = GW_EVENT_TIMER;
+            ev.type = NUI_EVT_TYPE_TIMER;
             ev.window = timers[i].win;
             ev.timer.id = timers[i].id;
             push_event(ev);
@@ -617,12 +617,12 @@ static void pump_x(void) {
     }
 }
 
-int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
+int nui_evt_wait_timeout(NuiEvent* event, int timeout_ms) {
     if (!event) return 0;
     if (pop_event(event)) return 1;
     if (!global_dpy) return 0;
     ensure_user_pipe();
-    uint64_t deadline = timeout_ms >= 0 ? GW_GetTicks() + (uint64_t)timeout_ms : 0;
+    uint64_t deadline = timeout_ms >= 0 ? nui_wsi_get_ticks() + (uint64_t)timeout_ms : 0;
     for (;;) {
         pump_x();
         drain_user_pipe();
@@ -631,7 +631,7 @@ int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
 
         int wait = -1;
         if (timeout_ms >= 0) {
-            uint64_t now = GW_GetTicks();
+            uint64_t now = nui_wsi_get_ticks();
             if (now >= deadline) break;
             wait = (int)(deadline - now);
         }
@@ -653,19 +653,19 @@ int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
         if (select(maxfd + 1, &fds, NULL, NULL, tvp) < 0 && errno != EINTR) break;
     }
     memset(event, 0, sizeof(*event));
-    event->type = GW_EVENT_NONE;
+    event->type = NUI_EVT_TYPE_NONE;
     return 0;
 }
 
-int GW_WaitEvent(GW_Event* event) {
+int nui_evt_wait(NuiEvent* event) {
     if (!event) return 0;
     if (pop_event(event)) return 1;
     if (!global_dpy) return 0;
     // Same loop as WaitEventTimeout, without a deadline.
-    return GW_WaitEventTimeout(event, -1);
+    return nui_evt_wait_timeout(event, -1);
 }
 
-int GW_PollEvent(GW_Event* event) {
+int nui_evt_poll(NuiEvent* event) {
     if (!event) return 0;
 
     if (pop_event(event)) {
@@ -680,14 +680,14 @@ int GW_PollEvent(GW_Event* event) {
     return pop_event(event);
 }
 
-uint32_t* GW_GetBackbuffer(GW_Window* win, int* width, int* height) {
+uint32_t* nui_wsi_get_backbuffer(NuiWindow* win, int* width, int* height) {
     if (!win) return NULL;
     if (width) *width = win->width;
     if (height) *height = win->height;
     return win->backbuffer;
 }
 
-void GW_Present(GW_Window* win) {
+void nui_wsi_present(NuiWindow* win) {
     if (!win || !win->dpy || !win->win || !win->gc || !win->ximage) return;
     Display* dpy = (Display*)win->dpy;
     Window w = (Window)win->win;
@@ -698,9 +698,9 @@ void GW_Present(GW_Window* win) {
     XFlush(dpy);
 }
 
-#ifdef GW_X11_EXTERNAL_DIALOGS
+#ifdef NUI_WSI_X11_EXTERNAL_DIALOGS
 
-int GW_ShowMessageBox(GW_Window* parent, const char* title, const wchar_t* text, const wchar_t** buttons, int num_buttons) {
+int nui_wsi_show_message_box(NuiWindow* parent, const char* title, const wchar_t* text, const wchar_t** buttons, int num_buttons) {
     // Map to MessageBox-X11 buttons
     X11_Button* x11_buttons = (X11_Button*)malloc(num_buttons * sizeof(X11_Button));
     if (!x11_buttons) return -1;
@@ -715,7 +715,7 @@ int GW_ShowMessageBox(GW_Window* parent, const char* title, const wchar_t* text,
     return res;
 }
 
-char* GW_ShowOpenFileDialog(GW_Window* parent, const char* title, const char* filter) {
+char* nui_wsi_show_open_file_dialog(NuiWindow* parent, const char* title, const char* filter) {
     if (!parent) return NULL;
     Display* dpy = (Display*)parent->dpy;
     Window parent_win = (Window)parent->win;
@@ -735,7 +735,7 @@ char* GW_ShowOpenFileDialog(GW_Window* parent, const char* title, const char* fi
     return NULL;
 }
 
-char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* filter) {
+char* nui_wsi_show_save_file_dialog(NuiWindow* parent, const char* title, const char* filter) {
     // simple open dialog can be used for saving too on basic X11, or configuring sofd for save
     if (!parent) return NULL;
     Display* dpy = (Display*)parent->dpy;
@@ -756,15 +756,15 @@ char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* fi
     return NULL;
 }
 
-#endif // GW_X11_EXTERNAL_DIALOGS
-// Without GW_X11_EXTERNAL_DIALOGS the dialogs are in gw_x11_dialogs.c.
+#endif // NUI_WSI_X11_EXTERNAL_DIALOGS
+// Without NUI_WSI_X11_EXTERNAL_DIALOGS the dialogs are in nui_wsi_x11_dialogs.c.
 
 
 // UTF-8 <-> wchar_t (UTF-32 here), independent of the C locale (mbstowcs
 // needs setlocale and fails on non-ASCII in the default "C" locale). Like
 // the Win32 versions: the result is NUL-terminated and the return value
 // counts the terminator; invalid UTF-8 bytes become U+FFFD.
-int GW_UTF8ToWide(const char* utf8, wchar_t* wide, int max_wide_chars) {
+int nui_wsi_utf8_to_wide(const char* utf8, wchar_t* wide, int max_wide_chars) {
     if (!utf8 || !wide || max_wide_chars <= 0) return 0;
     const unsigned char* s = (const unsigned char*)utf8;
     int n = 0;
@@ -786,7 +786,7 @@ int GW_UTF8ToWide(const char* utf8, wchar_t* wide, int max_wide_chars) {
     return n + 1;
 }
 
-int GW_WideToUTF8(const wchar_t* wide, char* utf8, int max_utf8_bytes) {
+int nui_wsi_wide_to_utf8(const wchar_t* wide, char* utf8, int max_utf8_bytes) {
     if (!wide || !utf8 || max_utf8_bytes <= 0) return 0;
     int n = 0;
     for (; *wide; wide++) {
@@ -803,13 +803,13 @@ int GW_WideToUTF8(const wchar_t* wide, char* utf8, int max_utf8_bytes) {
     return n + 1;
 }
 
-// X11/Linux implementation of GW_Process
-struct GW_Process {
+// X11/Linux implementation of NuiProcess
+struct NuiProcess {
     int pid;
     int pty_fd;
 };
 
-char* GW_SearchPath(const char* filename) {
+char* nui_wsi_search_path(const char* filename) {
     if (strchr(filename, '/')) {
         if (access(filename, X_OK) == 0) {
             return strdup(filename);
@@ -837,8 +837,8 @@ char* GW_SearchPath(const char* filename) {
     return NULL;
 }
 
-GW_Process* GW_SpawnProcess(const char* shell_command) {
-    char* full_path = GW_SearchPath(shell_command);
+NuiProcess* nui_wsi_spawn_process(const char* shell_command) {
+    char* full_path = nui_wsi_search_path(shell_command);
     if (!full_path) return NULL;
     
     int master_fd;
@@ -861,7 +861,7 @@ GW_Process* GW_SpawnProcess(const char* shell_command) {
     int flags = fcntl(master_fd, F_GETFL, 0);
     fcntl(master_fd, F_SETFL, flags | O_NONBLOCK);
     
-    GW_Process* proc = (GW_Process*)malloc(sizeof(GW_Process));
+    NuiProcess* proc = (NuiProcess*)malloc(sizeof(NuiProcess));
     if (!proc) {
         close(master_fd);
         kill(pid, SIGKILL);
@@ -873,7 +873,7 @@ GW_Process* GW_SpawnProcess(const char* shell_command) {
     return proc;
 }
 
-int GW_ReadProcess(GW_Process* proc, char* buffer, int max_len) {
+int nui_wsi_read_process(NuiProcess* proc, char* buffer, int max_len) {
     if (!proc || proc->pty_fd < 0) return -1;
     
     ssize_t bytes_read = read(proc->pty_fd, buffer, max_len);
@@ -886,7 +886,7 @@ int GW_ReadProcess(GW_Process* proc, char* buffer, int max_len) {
     return (int)bytes_read;
 }
 
-int GW_WriteProcess(GW_Process* proc, const char* buffer, int len) {
+int nui_wsi_write_process(NuiProcess* proc, const char* buffer, int len) {
     if (!proc || proc->pty_fd < 0) return -1;
     
     ssize_t bytes_written = write(proc->pty_fd, buffer, len);
@@ -895,7 +895,7 @@ int GW_WriteProcess(GW_Process* proc, const char* buffer, int len) {
     return (int)bytes_written;
 }
 
-void GW_CloseProcess(GW_Process* proc) {
+void nui_wsi_close_process(NuiProcess* proc) {
     if (!proc) return;
     if (proc->pty_fd >= 0) close(proc->pty_fd);
     if (proc->pid > 0) {

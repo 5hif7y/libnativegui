@@ -1,0 +1,80 @@
+#ifndef NUI_GFX_H
+#define NUI_GFX_H
+
+/* nui_gfx: 2D software drawing into a window's backbuffer. Pixels, lines,
+ * rects, circles, polygons, anti-aliasing, alpha blending, clipping,
+ * rounded rects and shadows, text and fonts, images, SVG. Part of nui.h.
+ */
+
+#include "nui_wsi.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+// Drawing utilities
+void nui_gfx_clear(NuiWindow* win, uint32_t color);
+void nui_gfx_draw_pixel(NuiWindow* win, int x, int y, uint32_t color);
+void nui_gfx_draw_line(NuiWindow* win, int x1, int y1, int x2, int y2, uint32_t color);
+void nui_gfx_draw_rect(NuiWindow* win, int x, int y, int w, int h, uint32_t color);
+void nui_gfx_fill_rect(NuiWindow* win, int x, int y, int w, int h, uint32_t color);
+
+// Font rendering
+typedef struct NuiFont NuiFont;
+NuiFont* nui_gfx_load_font(const char* font_path, float font_size);
+void nui_gfx_free_font(NuiFont* font);
+void nui_gfx_draw_text(NuiWindow* win, NuiFont* font, int x, int y, const wchar_t* text, uint32_t color);
+void nui_gfx_measure_text(NuiFont* font, const wchar_t* text, int* width, int* height);
+
+struct NuiImage {
+    uint32_t* pixels;      // RGBA8888 pixels (or frame array)
+    int w;                 // Width
+    int h;                 // Height
+    int frame_count;       // GIF frame count (1 for static)
+    int* frame_delays;     // GIF frame delays (ms)
+    int current_frame;     // GIF current frame
+    uint32_t** frames;     // Array of frame pixel buffers for animated GIFs
+};
+
+NuiImage* nui_gfx_load_image(const char* filepath);
+void nui_gfx_free_image(NuiImage* img);
+void nui_gfx_draw_image(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, int dh, int sx, int sy, int sw, int sh, int rotation, int flip);
+
+// Images from memory (PNG/JPG/BMP/GIF via stb_image, or SVG text) and from
+// raw pixels (0xAARRGGBB, copied). Free with nui_gfx_free_image.
+NuiImage* nui_gfx_load_image_from_memory(const unsigned char* data, int len);
+NuiImage* nui_gfx_load_svg_from_memory(const char* svg_text, int len, int width, int height);
+NuiImage* nui_gfx_create_image(int w, int h, const uint32_t* pixels);
+
+// Fonts from memory (the buffer is copied).
+NuiFont* nui_gfx_load_font_from_memory(const unsigned char* data, int len, float font_size);
+// Vertical metrics in pixels: ascent (> 0), descent (< 0), line height.
+void nui_gfx_get_font_metrics(NuiFont* font, int* ascent, int* descent, int* line_height);
+// UTF-8 variants of DrawText / MeasureText.
+void nui_gfx_draw_text_utf8(NuiWindow* win, NuiFont* font, int x, int y, const char* text, uint32_t color);
+void nui_gfx_measure_text_utf8(NuiFont* font, const char* text, int* width, int* height);
+
+// Clip rectangle for every drawing call except nui_gfx_clear (which always
+// fills the whole backbuffer). It is intersected with the window at draw
+// time, so it survives resizes.
+void nui_gfx_set_clip_rect(NuiWindow* win, int x, int y, int w, int h);
+void nui_gfx_reset_clip_rect(NuiWindow* win);
+void nui_gfx_get_clip_rect(NuiWindow* win, int* x, int* y, int* w, int* h);
+
+// Alpha-aware shapes (color = 0xAARRGGBB).
+void nui_gfx_fill_rect_blend(NuiWindow* win, int x, int y, int w, int h, uint32_t color);
+void nui_gfx_fill_round_rect(NuiWindow* win, int x, int y, int w, int h, int radius, uint32_t color);
+void nui_gfx_draw_round_rect(NuiWindow* win, int x, int y, int w, int h, int radius, int thickness, uint32_t color);
+void nui_gfx_fill_circle(NuiWindow* win, int cx, int cy, int radius, uint32_t color);
+void nui_gfx_draw_line_aa(NuiWindow* win, float x1, float y1, float x2, float y2, float thickness, uint32_t color);
+// Even-odd, anti-aliased polygon fill; xy = n points as x0, y0, x1, y1, ...
+void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color);
+// Draws an image tinted: every pixel's RGB is replaced by tint's RGB and
+// its alpha multiplied by tint's alpha (monochrome icons in any color).
+void nui_gfx_draw_image_tinted(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, int dh, uint32_t tint);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // NUI_GFX_H

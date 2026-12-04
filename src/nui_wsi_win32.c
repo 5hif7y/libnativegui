@@ -13,14 +13,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw_internal.h"
+#include "nui_internal.h"
 
 #define EVENT_QUEUE_SIZE 256
-static GW_Event event_queue[EVENT_QUEUE_SIZE];
+static NuiEvent event_queue[EVENT_QUEUE_SIZE];
 static int queue_head = 0;
 static int queue_tail = 0;
 
-static void push_event_impl(GW_Window* win, GW_Event ev) {
+static void push_event_impl(NuiWindow* win, NuiEvent ev) {
     ev.window = win;
     int next_head = (queue_head + 1) % EVENT_QUEUE_SIZE;
     if (next_head != queue_tail) {
@@ -30,14 +30,14 @@ static void push_event_impl(GW_Window* win, GW_Event ev) {
 }
 #define push_event(ev) push_event_impl(win, ev)
 
-static int pop_event(GW_Event* ev) {
+static int pop_event(NuiEvent* ev) {
     if (queue_head == queue_tail) return 0;
     *ev = event_queue[queue_tail];
     queue_tail = (queue_tail + 1) % EVENT_QUEUE_SIZE;
     return 1;
 }
 
-static void resize_backbuffer(GW_Window* win, int new_w, int new_h) {
+static void resize_backbuffer(NuiWindow* win, int new_w, int new_h) {
     if (new_w <= 0 || new_h <= 0) return;
     
     // Select out old bitmap and destroy previous HBITMAP
@@ -69,12 +69,12 @@ static void resize_backbuffer(GW_Window* win, int new_w, int new_h) {
     win->backbuffer = (uint32_t*)bits;
 }
 
-// Private window messages (extensions): GW_WM_USER_EVENT and GW_WM_TRAY
-// are in gw_internal.h (shared with gw_win32_ext.c).
+// Private window messages (extensions): NUI__WSI_WM_USER_EVENT and NUI__WSI_WM_TRAY
+// are in nui_internal.h (shared with nui_wsi_win32_ext.c).
 #ifndef WM_DPICHANGED
-#define GW_WM_DPICHANGED 0x02E0
+#define NUI__WSI_WM_DPICHANGED 0x02E0
 #else
-#define GW_WM_DPICHANGED WM_DPICHANGED
+#define NUI__WSI_WM_DPICHANGED WM_DPICHANGED
 #endif
 #ifndef WM_MOUSEHWHEEL
 #define WM_MOUSEHWHEEL 0x020E
@@ -82,19 +82,19 @@ static void resize_backbuffer(GW_Window* win, int new_w, int new_h) {
 
 static int current_mods(void) {
     int mods = 0;
-    if (GetKeyState(VK_SHIFT) & 0x8000) mods |= GW_MOD_SHIFT;
-    if (GetKeyState(VK_CONTROL) & 0x8000) mods |= GW_MOD_CTRL;
-    if (GetKeyState(VK_MENU) & 0x8000) mods |= GW_MOD_ALT;
+    if (GetKeyState(VK_SHIFT) & 0x8000) mods |= NUI_EVT_MOD_SHIFT;
+    if (GetKeyState(VK_CONTROL) & 0x8000) mods |= NUI_EVT_MOD_CTRL;
+    if (GetKeyState(VK_MENU) & 0x8000) mods |= NUI_EVT_MOD_ALT;
     return mods;
 }
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) {
-    GW_Window* win = (GW_Window*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+    NuiWindow* win = (NuiWindow*)GetWindowLongPtrW(hwnd, GWLP_USERDATA);
     
     switch (message) {
         case WM_CLOSE: {
-            GW_Event ev;
-            ev.type = GW_EVENT_QUIT;
+            NuiEvent ev;
+            ev.type = NUI_EVT_TYPE_QUIT;
             push_event(ev);
             return 0; // Handled, let the application call DestroyWindow
         }
@@ -109,8 +109,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             int new_h = HIWORD(lParam);
             if (win) {
                 resize_backbuffer(win, new_w, new_h);
-                GW_Event ev;
-                ev.type = GW_EVENT_WINDOW_RESIZE;
+                NuiEvent ev;
+                ev.type = NUI_EVT_TYPE_WINDOW_RESIZE;
                 ev.resize.width = new_w;
                 ev.resize.height = new_h;
                 push_event(ev);
@@ -126,8 +126,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             }
             EndPaint(hwnd, &ps);
             
-            GW_Event ev;
-            ev.type = GW_EVENT_WINDOW_EXPOSE;
+            NuiEvent ev;
+            ev.type = NUI_EVT_TYPE_WINDOW_EXPOSE;
             push_event(ev);
             return 0;
         }
@@ -138,9 +138,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_LBUTTONDBLCLK:   // CS_DBLCLKS: the second press of a double
         case WM_MBUTTONDBLCLK:   // click arrives as *DBLCLK; it is still a
         case WM_RBUTTONDBLCLK: { // BUTTON_DOWN, with clicks = 2.
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = GW_EVENT_MOUSE_BUTTON_DOWN;
+            ev.type = NUI_EVT_TYPE_MOUSE_BUTTON_DOWN;
             ev.mouse_button.x = GET_X_LPARAM(lParam);
             ev.mouse_button.y = GET_Y_LPARAM(lParam);
             ev.mouse_button.button = (message == WM_LBUTTONDOWN || message == WM_LBUTTONDBLCLK) ? 1 :
@@ -156,9 +156,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_LBUTTONUP:
         case WM_MBUTTONUP:
         case WM_RBUTTONUP: {
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = GW_EVENT_MOUSE_BUTTON_UP;
+            ev.type = NUI_EVT_TYPE_MOUSE_BUTTON_UP;
             ev.mouse_button.x = GET_X_LPARAM(lParam);
             ev.mouse_button.y = GET_Y_LPARAM(lParam);
             ev.mouse_button.button = (message == WM_LBUTTONUP) ? 1 : ((message == WM_MBUTTONUP) ? 2 : 3);
@@ -170,8 +170,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         
         case WM_MOUSEMOVE: {
-            GW_Event ev;
-            ev.type = GW_EVENT_MOUSE_MOTION;
+            NuiEvent ev;
+            ev.type = NUI_EVT_TYPE_MOUSE_MOTION;
             ev.mouse_motion.x = GET_X_LPARAM(lParam);
             ev.mouse_motion.y = GET_Y_LPARAM(lParam);
             push_event(ev);
@@ -180,33 +180,33 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         
         case WM_KEYDOWN:
         case WM_KEYUP: {
-            GW_Event ev;
-            ev.type = (message == WM_KEYDOWN) ? GW_EVENT_KEY_DOWN : GW_EVENT_KEY_UP;
+            NuiEvent ev;
+            ev.type = (message == WM_KEYDOWN) ? NUI_EVT_TYPE_KEY_DOWN : NUI_EVT_TYPE_KEY_UP;
             
             int keycode = 0;
             switch (wParam) {
-                case VK_BACK:   keycode = GW_KEY_BACKSPACE; break;
-                case VK_TAB:    keycode = GW_KEY_TAB; break;
-                case VK_RETURN: keycode = GW_KEY_ENTER; break;
-                case VK_ESCAPE: keycode = GW_KEY_ESCAPE; break;
-                case VK_LEFT:   keycode = GW_KEY_LEFT; break;
-                case VK_UP:     keycode = GW_KEY_UP; break;
-                case VK_RIGHT:  keycode = GW_KEY_RIGHT; break;
-                case VK_DOWN:   keycode = GW_KEY_DOWN; break;
-                case VK_DELETE: keycode = GW_KEY_DELETE; break;
-                case VK_HOME:   keycode = GW_KEY_HOME; break;
-                case VK_END:    keycode = GW_KEY_END; break;
-                case VK_PRIOR:  keycode = GW_KEY_PAGEUP; break;
-                case VK_NEXT:   keycode = GW_KEY_PAGEDOWN; break;
+                case VK_BACK:   keycode = NUI_EVT_KEY_BACKSPACE; break;
+                case VK_TAB:    keycode = NUI_EVT_KEY_TAB; break;
+                case VK_RETURN: keycode = NUI_EVT_KEY_ENTER; break;
+                case VK_ESCAPE: keycode = NUI_EVT_KEY_ESCAPE; break;
+                case VK_LEFT:   keycode = NUI_EVT_KEY_LEFT; break;
+                case VK_UP:     keycode = NUI_EVT_KEY_UP; break;
+                case VK_RIGHT:  keycode = NUI_EVT_KEY_RIGHT; break;
+                case VK_DOWN:   keycode = NUI_EVT_KEY_DOWN; break;
+                case VK_DELETE: keycode = NUI_EVT_KEY_DELETE; break;
+                case VK_HOME:   keycode = NUI_EVT_KEY_HOME; break;
+                case VK_END:    keycode = NUI_EVT_KEY_END; break;
+                case VK_PRIOR:  keycode = NUI_EVT_KEY_PAGEUP; break;
+                case VK_NEXT:   keycode = NUI_EVT_KEY_PAGEDOWN; break;
                 default:        keycode = (int)wParam; break;
             }
             
             ev.key.keycode = keycode;
             
             int mods = 0;
-            if (GetKeyState(VK_SHIFT) & 0x8000) mods |= GW_MOD_SHIFT;
-            if (GetKeyState(VK_CONTROL) & 0x8000) mods |= GW_MOD_CTRL;
-            if (GetKeyState(VK_MENU) & 0x8000) mods |= GW_MOD_ALT;
+            if (GetKeyState(VK_SHIFT) & 0x8000) mods |= NUI_EVT_MOD_SHIFT;
+            if (GetKeyState(VK_CONTROL) & 0x8000) mods |= NUI_EVT_MOD_CTRL;
+            if (GetKeyState(VK_MENU) & 0x8000) mods |= NUI_EVT_MOD_ALT;
             ev.key.mod = mods;
             
             push_event(ev);
@@ -214,8 +214,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
         
         case WM_CHAR: {
-            GW_Event ev;
-            ev.type = GW_EVENT_TEXT_INPUT;
+            NuiEvent ev;
+            ev.type = NUI_EVT_TYPE_TEXT_INPUT;
             ev.text.character = (wchar_t)wParam;
             push_event(ev);
             return 0;
@@ -224,12 +224,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         case WM_MOUSEWHEEL:
         case WM_MOUSEHWHEEL: {
             short delta = GET_WHEEL_DELTA_WPARAM(wParam);
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            if (win && win->wheel_mode == GW_WHEEL_EVENTS) {
+            if (win && win->wheel_mode == NUI_EVT_WHEEL_EVENTS) {
                 POINT pt = { GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) }; // screen coords
                 ScreenToClient(hwnd, &pt);
-                ev.type = GW_EVENT_MOUSE_WHEEL;
+                ev.type = NUI_EVT_TYPE_MOUSE_WHEEL;
                 ev.wheel.x = pt.x;
                 ev.wheel.y = pt.y;
                 // WM_MOUSEHWHEEL: > 0 = right; keep "> 0 = forward" for vertical.
@@ -240,7 +240,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 return 0;
             }
             if (message == WM_MOUSEHWHEEL) break; // legacy mode: vertical only
-            ev.type = GW_EVENT_KEY_DOWN;
+            ev.type = NUI_EVT_TYPE_KEY_DOWN;
             ev.key.keycode = (delta > 0) ? '+' : '-';
             ev.key.mod = 0;
             push_event(ev);
@@ -250,36 +250,36 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         /* ---- Extensions (feat/portmaster-ui) ---- */
 
         case WM_TIMER: {
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = GW_EVENT_TIMER;
+            ev.type = NUI_EVT_TYPE_TIMER;
             ev.timer.id = (int)wParam;
             push_event(ev);
             return 0;
         }
 
-        case GW_WM_USER_EVENT: {
-            GW_Event ev;
+        case NUI__WSI_WM_USER_EVENT: {
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = GW_EVENT_USER;
+            ev.type = NUI_EVT_TYPE_USER;
             ev.user.code = (int)wParam;
             ev.user.data = (void*)lParam;
             push_event(ev);
             return 0;
         }
 
-        case GW_WM_TRAY: {
+        case NUI__WSI_WM_TRAY: {
             // NOTIFYICON_VERSION 0 semantics: lParam = mouse message, wParam = id.
             int action = 0;
             switch (LOWORD(lParam)) {
-                case WM_LBUTTONUP:     action = GW_TRAY_CLICK; break;
-                case WM_RBUTTONUP:     action = GW_TRAY_RIGHT_CLICK; break;
-                case WM_LBUTTONDBLCLK: action = GW_TRAY_DOUBLE_CLICK; break;
+                case WM_LBUTTONUP:     action = NUI_EVT_TRAY_CLICK; break;
+                case WM_RBUTTONUP:     action = NUI_EVT_TRAY_RIGHT_CLICK; break;
+                case WM_LBUTTONDBLCLK: action = NUI_EVT_TRAY_DOUBLE_CLICK; break;
             }
             if (action) {
-                GW_Event ev;
+                NuiEvent ev;
                 memset(&ev, 0, sizeof(ev));
-                ev.type = GW_EVENT_TRAY;
+                ev.type = NUI_EVT_TYPE_TRAY;
                 ev.tray.action = action;
                 ev.tray.id = (int)wParam;
                 push_event(ev);
@@ -289,9 +289,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
 
         case WM_SETFOCUS:
         case WM_KILLFOCUS: {
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = (message == WM_SETFOCUS) ? GW_EVENT_FOCUS_GAINED : GW_EVENT_FOCUS_LOST;
+            ev.type = (message == WM_SETFOCUS) ? NUI_EVT_TYPE_FOCUS_GAINED : NUI_EVT_TYPE_FOCUS_LOST;
             push_event(ev);
             return 0;
         }
@@ -316,15 +316,15 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             break;
         }
 
-        case GW_WM_DPICHANGED: {
+        case NUI__WSI_WM_DPICHANGED: {
             // Apply the size Windows suggests for the new DPI (WM_SIZE follows
             // and resizes the backbuffer), then tell the program.
             RECT* r = (RECT*)lParam;
             SetWindowPos(hwnd, NULL, r->left, r->top, r->right - r->left, r->bottom - r->top,
                          SWP_NOZORDER | SWP_NOACTIVATE);
-            GW_Event ev;
+            NuiEvent ev;
             memset(&ev, 0, sizeof(ev));
-            ev.type = GW_EVENT_DPI_CHANGED;
+            ev.type = NUI_EVT_TYPE_DPI_CHANGED;
             ev.dpi.scale = HIWORD(wParam) / 96.0f;
             push_event(ev);
             return 0;
@@ -333,7 +333,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
-GW_Window* GW_CreateWindow(const char* title, int width, int height) {
+NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     HINSTANCE hinstance = GetModuleHandleW(NULL);
     
     static int class_registered = 0;
@@ -376,12 +376,12 @@ GW_Window* GW_CreateWindow(const char* title, int width, int height) {
         return NULL;
     }
     
-    GW_Window* win = (GW_Window*)malloc(sizeof(GW_Window));
+    NuiWindow* win = (NuiWindow*)malloc(sizeof(NuiWindow));
     if (!win) {
         DestroyWindow(hwnd);
         return NULL;
     }
-    memset(win, 0, sizeof(GW_Window));
+    memset(win, 0, sizeof(NuiWindow));
     win->hwnd = (void*)hwnd;
     win->width = width;
     win->height = height;
@@ -398,7 +398,7 @@ GW_Window* GW_CreateWindow(const char* title, int width, int height) {
     return win;
 }
 
-void GW_DestroyWindow(GW_Window* win) {
+void nui_wsi_destroy_window(NuiWindow* win) {
     if (!win) return;
     HWND hwnd = (HWND)win->hwnd;
     
@@ -421,7 +421,7 @@ void GW_DestroyWindow(GW_Window* win) {
     free(win);
 }
 
-void GW_ShowWindow(GW_Window* win, int show) {
+void nui_wsi_show_window(NuiWindow* win, int show) {
     if (!win) return;
     ShowWindow((HWND)win->hwnd, show ? SW_SHOW : SW_HIDE);
     if (show) {
@@ -430,20 +430,20 @@ void GW_ShowWindow(GW_Window* win, int show) {
     UpdateWindow((HWND)win->hwnd);
 }
 
-void GW_GetWindowSize(GW_Window* win, int* width, int* height) {
+void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height) {
     if (!win) return;
     if (width) *width = win->width;
     if (height) *height = win->height;
 }
 
-void GW_SetWindowTitle(GW_Window* win, const char* title) {
+void nui_wsi_set_window_title(NuiWindow* win, const char* title) {
     if (!win) return;
     wchar_t wtitle[256] = {0};
     MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, 256);
     SetWindowTextW((HWND)win->hwnd, wtitle);
 }
 
-int GW_WaitEvent(GW_Event* event) {
+int nui_evt_wait(NuiEvent* event) {
     if (!event) return 0;
     
     if (pop_event(event)) {
@@ -460,11 +460,11 @@ int GW_WaitEvent(GW_Event* event) {
         }
     }
     
-    event->type = GW_EVENT_QUIT;
+    event->type = NUI_EVT_TYPE_QUIT;
     return 0;
 }
 
-int GW_PollEvent(GW_Event* event) {
+int nui_evt_poll(NuiEvent* event) {
     if (!event) return 0;
     
     if (pop_event(event)) {
@@ -484,11 +484,11 @@ int GW_PollEvent(GW_Event* event) {
     return 0;
 }
 
-// Extension: GW_WaitEvent with a timeout. Sleeps in MsgWaitForMultipleObjects,
+// Extension: nui_evt_wait with a timeout. Sleeps in MsgWaitForMultipleObjects,
 // so posted user events, timers and input all wake it.
-int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
+int nui_evt_wait_timeout(NuiEvent* event, int timeout_ms) {
     if (!event) return 0;
-    if (timeout_ms < 0) return GW_WaitEvent(event);
+    if (timeout_ms < 0) return nui_evt_wait(event);
     if (pop_event(event)) return 1;
 
     ULONGLONG deadline = GetTickCount64() + (ULONGLONG)timeout_ms;
@@ -497,7 +497,7 @@ int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
             if (msg.message == WM_QUIT) {
                 memset(event, 0, sizeof(*event));
-                event->type = GW_EVENT_QUIT;
+                event->type = NUI_EVT_TYPE_QUIT;
                 return 0;
             }
             TranslateMessage(&msg);
@@ -509,18 +509,18 @@ int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
         MsgWaitForMultipleObjectsEx(0, NULL, (DWORD)(deadline - now), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
     }
     memset(event, 0, sizeof(*event));
-    event->type = GW_EVENT_NONE;
+    event->type = NUI_EVT_TYPE_NONE;
     return 0;
 }
 
-uint32_t* GW_GetBackbuffer(GW_Window* win, int* width, int* height) {
+uint32_t* nui_wsi_get_backbuffer(NuiWindow* win, int* width, int* height) {
     if (!win) return NULL;
     if (width) *width = win->width;
     if (height) *height = win->height;
     return win->backbuffer;
 }
 
-void GW_Present(GW_Window* win) {
+void nui_wsi_present(NuiWindow* win) {
     if (!win || !win->hwnd || !win->hbitmap) return;
     HWND hwnd = (HWND)win->hwnd;
     HDC hdc = GetDC(hwnd);
@@ -528,7 +528,7 @@ void GW_Present(GW_Window* win) {
     ReleaseDC(hwnd, hdc);
 }
 
-int GW_ShowMessageBox(GW_Window* parent, const char* title, const wchar_t* text, const wchar_t** buttons, int num_buttons) {
+int nui_wsi_show_message_box(NuiWindow* parent, const char* title, const wchar_t* text, const wchar_t** buttons, int num_buttons) {
     wchar_t wtitle[256] = {0};
     MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, 256);
     
@@ -550,7 +550,7 @@ int GW_ShowMessageBox(GW_Window* parent, const char* title, const wchar_t* text,
     }
 }
 
-char* GW_ShowOpenFileDialog(GW_Window* parent, const char* title, const char* filter) {
+char* nui_wsi_show_open_file_dialog(NuiWindow* parent, const char* title, const char* filter) {
     OPENFILENAMEW ofn;
     static wchar_t szFile[512];
     szFile[0] = L'\0';
@@ -601,7 +601,7 @@ char* GW_ShowOpenFileDialog(GW_Window* parent, const char* title, const char* fi
     return NULL;
 }
 
-char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* filter) {
+char* nui_wsi_show_save_file_dialog(NuiWindow* parent, const char* title, const char* filter) {
     OPENFILENAMEW ofn;
     static wchar_t szFile[512];
     szFile[0] = L'\0';
@@ -656,7 +656,7 @@ char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* fi
 // truncated (never in the middle of a surrogate pair or a UTF-8 sequence)
 // instead of failing with an unterminated buffer. The return value counts
 // the terminator; 0 on bad arguments.
-int GW_UTF8ToWide(const char* utf8, wchar_t* wide, int max_wide_chars) {
+int nui_wsi_utf8_to_wide(const char* utf8, wchar_t* wide, int max_wide_chars) {
     if (!utf8 || !wide || max_wide_chars <= 0) return 0;
     int need = MultiByteToWideChar(CP_UTF8, 0, utf8, -1, NULL, 0);
     if (need > 0 && need <= max_wide_chars)
@@ -673,7 +673,7 @@ int GW_UTF8ToWide(const char* utf8, wchar_t* wide, int max_wide_chars) {
     return n + 1;
 }
 
-int GW_WideToUTF8(const wchar_t* wide, char* utf8, int max_utf8_bytes) {
+int nui_wsi_wide_to_utf8(const wchar_t* wide, char* utf8, int max_utf8_bytes) {
     if (!wide || !utf8 || max_utf8_bytes <= 0) return 0;
     int need = WideCharToMultiByte(CP_UTF8, 0, wide, -1, NULL, 0, NULL, NULL);
     if (need > 0 && need <= max_utf8_bytes)
@@ -690,14 +690,14 @@ int GW_WideToUTF8(const wchar_t* wide, char* utf8, int max_utf8_bytes) {
     return n + 1;
 }
 
-// Windows implementation of GW_Process
-struct GW_Process {
+// Windows implementation of NuiProcess
+struct NuiProcess {
     HANDLE h_process;
     HANDLE h_stdin_write;
     HANDLE h_stdout_read;
 };
 
-char* GW_SearchPath(const char* filename) {
+char* nui_wsi_search_path(const char* filename) {
     wchar_t wfilename[260];
     MultiByteToWideChar(CP_UTF8, 0, filename, -1, wfilename, 260);
     
@@ -723,8 +723,8 @@ char* GW_SearchPath(const char* filename) {
     return NULL;
 }
 
-GW_Process* GW_SpawnProcess(const char* shell_command) {
-    char* full_path = GW_SearchPath(shell_command);
+NuiProcess* nui_wsi_spawn_process(const char* shell_command) {
+    char* full_path = nui_wsi_search_path(shell_command);
     if (!full_path) {
         return NULL;
     }
@@ -793,7 +793,7 @@ GW_Process* GW_SpawnProcess(const char* shell_command) {
     
     CloseHandle(pi.hThread);
     
-    GW_Process* proc = (GW_Process*)malloc(sizeof(GW_Process));
+    NuiProcess* proc = (NuiProcess*)malloc(sizeof(NuiProcess));
     if (!proc) {
         CloseHandle(pi.hProcess);
         CloseHandle(h_stdout_read);
@@ -807,7 +807,7 @@ GW_Process* GW_SpawnProcess(const char* shell_command) {
     return proc;
 }
 
-int GW_ReadProcess(GW_Process* proc, char* buffer, int max_len) {
+int nui_wsi_read_process(NuiProcess* proc, char* buffer, int max_len) {
     if (!proc || !proc->h_stdout_read) return -1;
     
     DWORD bytes_avail = 0;
@@ -828,7 +828,7 @@ int GW_ReadProcess(GW_Process* proc, char* buffer, int max_len) {
     return (int)bytes_read;
 }
 
-int GW_WriteProcess(GW_Process* proc, const char* buffer, int len) {
+int nui_wsi_write_process(NuiProcess* proc, const char* buffer, int len) {
     if (!proc || !proc->h_stdin_write) return -1;
     
     DWORD bytes_written = 0;
@@ -839,7 +839,7 @@ int GW_WriteProcess(GW_Process* proc, const char* buffer, int len) {
     return (int)bytes_written;
 }
 
-void GW_CloseProcess(GW_Process* proc) {
+void nui_wsi_close_process(NuiProcess* proc) {
     if (!proc) return;
     if (proc->h_stdin_write) CloseHandle(proc->h_stdin_write);
     if (proc->h_stdout_read) CloseHandle(proc->h_stdout_read);
