@@ -18,7 +18,7 @@ Only the `*_gw.c` files are here. None of them needs the upstream sources (`drw.
   - X11: an override-redirect window that grabs the keyboard, as dmenu does.
 
   Examples: `dir /b | dmenu_gw -l 10` or `ls | dmenu_gw -c -l 10`.
-- **`st_gw`** is a 100×30 terminal with an ANSI subset: cursor moves, erase, 8 colors. The shell is `$GW_SHELL`, else `%COMSPEC%` or `$SHELL`. It runs through `GW_SpawnProcess`:
+- **`st_gw`** is a 100×30 terminal with an ANSI subset: cursor moves, erase, 8 colors. The shell is `$NUI_SHELL` (or the old `$GW_SHELL`), else `%COMSPEC%` or `$SHELL`. It runs through `GW_SpawnProcess`:
   - Win32: pipes, not a ConPTY, so full-screen console programs do not work;
   - X11: `forkpty`.
 - **`tabbed_gw`** starts two `notepad.exe` and one `cmd.exe` and embeds their windows as tabs with `SetParent`. Click a tab to switch, or its "x" to close it.
@@ -26,7 +26,7 @@ Only the `*_gw.c` files are here. None of them needs the upstream sources (`drw.
   - On Windows 11, Notepad is a packaged app whose window does not belong to the process it starts, so it may not be found.
 - **`notepad_gw`** is a small editor for UTF-8 files. It has an "Archivo" menu (Spanish UI) and Ctrl+N/O/S. It uses the native dialogs on Win32 and the built-in LibGW ones on X11.
 
-Fonts come from `port_font.h`: the path given (`-fn` in dmenu), else `$GW_FONT`, else a system font (Consolas or Segoe UI; DejaVu, Noto or Liberation), else `GW_LoadFont`'s own fallback list.
+Fonts come from `port_font.h`: the path given (`-fn` in dmenu), else `$NUI_FONT` (or the old `$GW_FONT`), else a system font (Consolas or Segoe UI; DejaVu, Noto or Liberation), else `GW_LoadFont`'s own fallback list.
 
 ## Building
 

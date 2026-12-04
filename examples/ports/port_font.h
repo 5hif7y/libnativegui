@@ -1,8 +1,9 @@
 // Font lookup shared by the LibGW ports (examples/ports). GW_LoadFont takes
 // a .ttf path and silently falls back to a fixed list when it cannot open
 // it, so a font *name* ("Consolas") or a missing file never fails there:
-// this helper checks the file first. Order: the given path, $GW_FONT, the
-// usual system fonts, then GW_LoadFont's own fallback list.
+// this helper checks the file first. Order: the given path, $NUI_FONT (else
+// the old $GW_FONT), the usual system fonts, then GW_LoadFont's own
+// fallback list.
 #ifndef PORT_FONT_H
 #define PORT_FONT_H
 
@@ -54,7 +55,8 @@ static GW_Font* port_load_font(const char* path, float size, int kind) {
         NULL
     };
     if (port_file_exists(path)) return GW_LoadFont(path, size);
-    const char* env = getenv("GW_FONT");
+    const char* env = getenv("NUI_FONT");
+    if (!env || !*env) env = getenv("GW_FONT"); // the name before nui_
     if (port_file_exists(env)) return GW_LoadFont(env, size);
     const char** list = kind == PORT_FONT_SANS ? sans : mono;
     for (int i = 0; list[i]; i++)

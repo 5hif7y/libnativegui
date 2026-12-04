@@ -2,8 +2,9 @@
  * (https://st.suckless.org/). It shares no code with st: a fixed 100x30
  * grid, an ANSI subset (cursor moves, erase, 8 colors) and the shell from
  * GW_SpawnProcess (pipes + CREATE_NO_WINDOW on Win32, forkpty on X11).
- * Shell: $GW_SHELL, else %COMSPEC% / $SHELL. Font: $GW_FONT or a
- * monospace system font. st's MIT/X LICENSE is kept in this folder. */
+ * Shell: $NUI_SHELL (or the old $GW_SHELL), else %COMSPEC% / $SHELL.
+ * Font: $NUI_FONT or a monospace system font. st's MIT/X LICENSE is kept
+ * in this folder. */
 #include "gw.h"
 #include "../port_font.h"
 #include <stdio.h>
@@ -337,7 +338,8 @@ void draw_terminal(GW_Window* win, GW_Font* font) {
 
 int main(int argc, char** argv) {
     // 1. Get shell configuration
-    const char* env_shell = getenv("GW_SHELL");
+    const char* env_shell = getenv("NUI_SHELL");
+    if (!env_shell || !*env_shell) env_shell = getenv("GW_SHELL"); // the name before nui_
     if (!env_shell || strlen(env_shell) == 0) {
         #ifdef _WIN32
         env_shell = getenv("COMSPEC");

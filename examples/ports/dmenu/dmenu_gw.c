@@ -402,7 +402,7 @@ int main(int argc, char *argv[])
 
 	dmenu_font = port_load_font(font_name, (float)font_size, PORT_FONT_MONO);
 	if (!dmenu_font) {
-		fprintf(stderr, "dmenu: no font (use -fn or GW_FONT with a .ttf path)\n");
+		fprintf(stderr, "dmenu: no font (use -fn or NUI_FONT with a .ttf path)\n");
 		GW_DestroyWindow(win);
 		return 1;
 	}

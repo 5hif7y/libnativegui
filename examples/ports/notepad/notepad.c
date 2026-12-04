@@ -1,7 +1,7 @@
 /* notepad: a small Notepad-like text editor on LibGW: "Archivo" menu (new,
  * open, save, quit), Ctrl+N/O/S, arrows, Home/End, PageUp/PageDown, and an
  * "unsaved changes" prompt. Uses the native dialogs (Win32) or the
- * built-in LibGW ones (X11). UTF-8 files. Font: $GW_FONT or a monospace
+ * built-in LibGW ones (X11). UTF-8 files. Font: $NUI_FONT or a monospace
  * system font. */
 #include "gw.h"
 #include "../port_font.h"

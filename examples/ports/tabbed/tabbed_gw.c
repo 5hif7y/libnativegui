@@ -266,7 +266,7 @@ int main(int argc, char* argv[]) {
 
     tab_font = port_load_font(NULL, 14.0f, PORT_FONT_SANS);
     if (!tab_font) {
-        fprintf(stderr, "tabbed: no font (set GW_FONT to a .ttf path)\n");
+        fprintf(stderr, "tabbed: no font (set NUI_FONT to a .ttf path)\n");
         GW_DestroyWindow(app_win);
         return 1;
     }
