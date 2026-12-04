@@ -1,4 +1,11 @@
+/* st_gw: a minimal terminal on LibGW, after suckless st
+ * (https://st.suckless.org/). It shares no code with st: a fixed 100x30
+ * grid, an ANSI subset (cursor moves, erase, 8 colors) and the shell from
+ * GW_SpawnProcess (pipes + CREATE_NO_WINDOW on Win32, forkpty on X11).
+ * Shell: $GW_SHELL, else %COMSPEC% / $SHELL. Font: $GW_FONT or a
+ * monospace system font. st's MIT/X LICENSE is kept in this folder. */
 #include "gw.h"
+#include "../port_font.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -344,20 +351,22 @@ int main(int argc, char** argv) {
     // 2. Search path for the shell executable
     char* resolved_path = GW_SearchPath(env_shell);
     if (!resolved_path) {
+        wchar_t wshell[256];
         wchar_t error_msg[512];
-        swprintf(error_msg, 512, L"Error: No se encontró la shell '%hs' en las rutas del PATH.", env_shell);
+        GW_UTF8ToWide(env_shell, wshell, 256);
+        swprintf(error_msg, 512, L"Error: No se encontró la shell '%ls' en las rutas del PATH.", wshell);
         GW_ShowMessageBox(NULL, "Error de Ejecución", error_msg, NULL, 1);
         return 1;
     }
     free(resolved_path);
-    
+
     // 3. Create window
     GW_Window* win = GW_CreateWindow("LibGW Terminal (st clone)", 900, 600);
     if (!win) {
         return 1;
     }
-    
-    GW_Font* font = GW_LoadFont(NULL, 16.0f);
+
+    GW_Font* font = port_load_font(NULL, 16.0f, PORT_FONT_MONO);
     if (!font) {
         GW_DestroyWindow(win);
         return 1;

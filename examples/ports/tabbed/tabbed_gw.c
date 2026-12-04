@@ -1,13 +1,26 @@
-#include "../gw_internal.h"
+/* tabbed_gw: a tab container on LibGW, after suckless tabbed
+ * (https://tools.suckless.org/tabbed/). It starts two notepad.exe and one
+ * cmd.exe and embeds their windows as tabs (SetParent); click a tab to
+ * switch, its "x" to close it. tabbed's MIT/X LICENSE is kept in this
+ * folder.
+ *
+ * Win32 only: it reparents Win32 windows of other processes. On X11 the
+ * same job is XEmbed, which suckless tabbed itself already does; this file
+ * builds there as a stub that says so. */
 #include <stdio.h>
+
+#ifndef _WIN32
+int main(void) {
+    fprintf(stderr, "tabbed_gw: Win32 only (it embeds Win32 windows with SetParent).\n"
+                    "On X11 use suckless tabbed (XEmbed): https://tools.suckless.org/tabbed/\n");
+    return 1;
+}
+#else
+#include "gw_internal.h"
+#include "../port_font.h"
 #include <stdlib.h>
 #include <string.h>
-
-#ifdef _WIN32
 #include <windows.h>
-#else
-#include <unistd.h>
-#endif
 
 typedef struct {
     char name[256];
@@ -251,9 +264,11 @@ int main(int argc, char* argv[]) {
         return 1;
     }
 
-    tab_font = GW_LoadFont("Segoe UI", 12.0f);
+    tab_font = port_load_font(NULL, 14.0f, PORT_FONT_SANS);
     if (!tab_font) {
-        tab_font = GW_LoadFont("Consolas", 12.0f);
+        fprintf(stderr, "tabbed: no font (set GW_FONT to a .ttf path)\n");
+        GW_DestroyWindow(app_win);
+        return 1;
     }
 
     int temp_w = 0;
@@ -392,3 +407,4 @@ int main(int argc, char* argv[]) {
 
     return 0;
 }
+#endif // _WIN32

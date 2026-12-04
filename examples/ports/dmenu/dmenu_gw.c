@@ -1,4 +1,13 @@
-#include "../gw_internal.h"
+/* dmenu_gw: suckless dmenu 5.2 (https://tools.suckless.org/dmenu/) on
+ * LibGW. Reads items from stdin, prints the chosen one. MIT/X license: see
+ * LICENSE in this folder. Extra option -c: a centred box, half the screen
+ * wide. -fn takes a .ttf path (default: a monospace system font).
+ *
+ * Platform bits (gw_internal.h gives the native window):
+ * Win32: borderless topmost popup, closes when it loses the foreground.
+ * X11:   override-redirect window that grabs the keyboard, like dmenu. */
+#include "gw_internal.h"
+#include "../port_font.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -8,8 +17,13 @@
 #ifdef _WIN32
 #include <windows.h>
 typedef intptr_t ssize_t;
+#define strdup _strdup
 #else
+#include <strings.h>
+#include <time.h>
 #include <unistd.h>
+#include <X11/Xlib.h>
+#define _strnicmp strncasecmp
 #endif
 
 #define VERSION "5.2"
@@ -32,12 +46,11 @@ static size_t cursor;
 static struct item *items = NULL;
 static struct item *matches, *matchend;
 static struct item *prev, *curr, *next, *sel;
-static int mon = -1;
 static int topbar = 1;
 static int center = 0; // -c option
 
 static const char *prompt = NULL;
-static const char *font_name = "Consolas";
+static const char *font_name = NULL; // -fn: a .ttf path
 static int font_size = 14;
 static int font_height = 16;
 
@@ -51,8 +64,10 @@ static uint32_t col_out_bg  = 0xFF00FFFF;
 static unsigned int lines = 0;
 static const char worddelimiters[] = " ";
 
-static int (*fstrncmp)(const char *, const char *, size_t) = strncmp;
-static char *(*fstrstr)(const char *, const char *) = strstr;
+// Set in main: with a DLL C runtime (MSVC /MD) a CRT function's address is
+// not a constant initializer.
+static int (*fstrncmp)(const char *, const char *, size_t);
+static char *(*fstrstr)(const char *, const char *);
 
 static GW_Font* dmenu_font = NULL;
 
@@ -342,6 +357,8 @@ int main(int argc, char *argv[])
 {
 	int i;
 
+	fstrncmp = strncmp;
+	fstrstr = strstr;
 	for (i = 1; i < argc; i++) {
 		if (!strcmp(argv[i], "-v")) {
 			puts("dmenu-" VERSION);
@@ -383,9 +400,11 @@ int main(int argc, char *argv[])
 		return 1;
 	}
 
-	dmenu_font = GW_LoadFont(font_name, (float)font_size);
+	dmenu_font = port_load_font(font_name, (float)font_size, PORT_FONT_MONO);
 	if (!dmenu_font) {
-		dmenu_font = GW_LoadFont("Consolas", 14.0f);
+		fprintf(stderr, "dmenu: no font (use -fn or GW_FONT with a .ttf path)\n");
+		GW_DestroyWindow(win);
+		return 1;
 	}
 
 	int temp_w = 0;
@@ -399,6 +418,11 @@ int main(int argc, char *argv[])
 #ifdef _WIN32
 	sw = GetSystemMetrics(SM_CXSCREEN);
 	sh = GetSystemMetrics(SM_CYSCREEN);
+#else
+	Display *dpy = (Display *)win->dpy;
+	Window xwin = (Window)win->win;
+	sw = DisplayWidth(dpy, DefaultScreen(dpy));
+	sh = DisplayHeight(dpy, DefaultScreen(dpy));
 #endif
 
 	mw = sw;
@@ -419,6 +443,12 @@ int main(int argc, char *argv[])
 	SetWindowLongPtr(hwnd, GWL_STYLE, WS_POPUP);
 	SetWindowLongPtr(hwnd, GWL_EXSTYLE, WS_EX_TOPMOST | WS_EX_TOOLWINDOW);
 	SetWindowPos(hwnd, HWND_TOPMOST, wx, wy, mw, mh, SWP_FRAMECHANGED);
+#else
+	// No window manager decoration or placement, as in dmenu.
+	XSetWindowAttributes swa;
+	swa.override_redirect = True;
+	XChangeWindowAttributes(dpy, xwin, CWOverrideRedirect, &swa);
+	XMoveResizeWindow(dpy, xwin, wx, wy, (unsigned)mw, (unsigned)mh);
 #endif
 
 	promptw = (prompt && *prompt) ? textw(dmenu_font, prompt) - lrpad / 4 : 0;
@@ -426,6 +456,24 @@ int main(int argc, char *argv[])
 
 	match(win);
 	GW_ShowWindow(win, 1);
+#ifndef _WIN32
+	// The window manager does not focus an override-redirect window: take
+	// the focus and grab the keyboard (dmenu's grabfocus / grabkeyboard).
+	{
+		struct timespec ts = { 0, 1000000 };
+		XWindowAttributes wa;
+		int grabbed = 0;
+		for (i = 0; i < 1000 && !grabbed; i++) {
+			if (XGetWindowAttributes(dpy, xwin, &wa) && wa.map_state == IsViewable) {
+				XSetInputFocus(dpy, xwin, RevertToParent, CurrentTime);
+				grabbed = XGrabKeyboard(dpy, DefaultRootWindow(dpy), True, GrabModeAsync,
+				                        GrabModeAsync, CurrentTime) == GrabSuccess;
+			}
+			if (!grabbed) nanosleep(&ts, NULL);
+		}
+		if (!grabbed) fprintf(stderr, "dmenu: cannot grab keyboard\n");
+	}
+#endif
 	drawmenu(win);
 
 	GW_Event ev;
@@ -439,6 +487,12 @@ int main(int argc, char *argv[])
 
 		if (ev.type == GW_EVENT_QUIT) {
 			break;
+		}
+
+		// X11 resizes the backbuffer when the move/resize above arrives.
+		if (ev.type == GW_EVENT_WINDOW_EXPOSE || ev.type == GW_EVENT_WINDOW_RESIZE) {
+			drawmenu(win);
+			continue;
 		}
 
 		if (ev.type == GW_EVENT_KEY_DOWN) {

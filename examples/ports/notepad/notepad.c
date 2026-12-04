@@ -1,4 +1,10 @@
+/* notepad: a small Notepad-like text editor on LibGW: "Archivo" menu (new,
+ * open, save, quit), Ctrl+N/O/S, arrows, Home/End, PageUp/PageDown, and an
+ * "unsaved changes" prompt. Uses the native dialogs (Win32) or the
+ * built-in LibGW ones (X11). UTF-8 files. Font: $GW_FONT or a monospace
+ * system font. */
 #include "gw.h"
+#include "../port_font.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -141,16 +147,16 @@ int doc_load(const char* filepath) {
         doc_insert_line(doc_line_count);
         Line* current = &doc_lines[doc_line_count - 1];
         
-        // Convert UTF-8 buffer to wide string
-        int wlen = GW_UTF8ToWide(buffer, NULL, 0);
-        if (wlen > 0) {
-            if (current->capacity < wlen) {
-                current->capacity = wlen + 16;
-                current->chars = (wchar_t*)realloc(current->chars, current->capacity * sizeof(wchar_t));
-            }
-            GW_UTF8ToWide(buffer, current->chars, current->capacity);
-            current->length = wlen - 1; // excluding null terminator
+        // Convert UTF-8 buffer to wide string (never more wide chars than
+        // bytes; GW_UTF8ToWide returns the count with the terminator)
+        int wcap = len + 1;
+        if (current->capacity < wcap) {
+            current->capacity = wcap + 16;
+            current->chars = (wchar_t*)realloc(current->chars, current->capacity * sizeof(wchar_t));
         }
+        int wlen = GW_UTF8ToWide(buffer, current->chars, current->capacity);
+        current->length = wlen > 0 ? wlen - 1 : 0; // excluding null terminator
+        current->chars[current->length] = L'\0';
     }
     
     fclose(f);
@@ -176,13 +182,11 @@ int doc_save(const char* filepath) {
     for (int i = 0; i < doc_line_count; i++) {
         Line* l = &doc_lines[i];
         
-        // Convert wchar_t to UTF-8
-        int size_needed = GW_WideToUTF8(l->chars, NULL, 0);
-        if (size_needed > 0) {
-            char* utf8_str = (char*)malloc(size_needed + 1);
-            GW_WideToUTF8(l->chars, utf8_str, size_needed);
-            utf8_str[size_needed] = '\0';
-            fputs(utf8_str, f);
+        // Convert wchar_t to UTF-8 (at most 4 bytes per wchar_t)
+        int cap = l->length * 4 + 1;
+        char* utf8_str = (char*)malloc(cap);
+        if (utf8_str) {
+            if (GW_WideToUTF8(l->chars, utf8_str, cap) > 0) fputs(utf8_str, f);
             free(utf8_str);
         }
         
@@ -291,6 +295,18 @@ void draw_editor(GW_Window* win) {
     }
 }
 
+static int window_height(GW_Window* win) {
+    int w, h;
+    GW_GetWindowSize(win, &w, &h);
+    return h;
+}
+
+// Text lines that fit between the menu bar (30) and the status bar (22).
+static int visible_line_count(GW_Window* win) {
+    int n = (window_height(win) - 30 - 22) / 24;
+    return n > 1 ? n : 1;
+}
+
 // Ask to save if document is modified
 // Returns: 0 = cancel operation, 1 = proceed without saving, 2 = saved and proceed
 int ask_save_if_dirty(GW_Window* win) {
@@ -311,7 +327,7 @@ int ask_save_if_dirty(GW_Window* win) {
         char* path = GW_ShowSaveFileDialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
         if (path) {
             doc_save(path);
-            free(path);
+            GW_Free(path);
             return 2;
         } else {
             return 0; // User cancelled save dialog -> cancel operation
@@ -328,7 +344,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     
-    editor_font = GW_LoadFont(NULL, 16.0f); // Loads default system monospace font
+    editor_font = port_load_font(NULL, 16.0f, PORT_FONT_MONO);
     if (!editor_font) {
         GW_DestroyWindow(win);
         return 1;
@@ -399,7 +415,7 @@ int main(int argc, char** argv) {
                                     char* path = GW_ShowOpenFileDialog(win, "Abrir archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
                                     if (path) {
                                         doc_load(path);
-                                        free(path);
+                                        GW_Free(path);
                                     }
                                 }
                             } else if (item == 2) { // Guardar
@@ -407,7 +423,7 @@ int main(int argc, char** argv) {
                                     char* path = GW_ShowSaveFileDialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
                                     if (path) {
                                         doc_save(path);
-                                        free(path);
+                                        GW_Free(path);
                                     }
                                 } else {
                                     doc_save(current_filepath);
@@ -428,7 +444,7 @@ int main(int argc, char** argv) {
                             needs_redraw = 1;
                         } else {
                             // Clicked in text area -> set cursor position
-                            if (y >= 30 && y < 600 - 22) {
+                            if (y >= 30 && y < window_height(win) - 22) {
                                 int click_line = scroll_y + (y - 30) / 24;
                                 if (click_line < doc_line_count) {
                                     cursor_line = click_line;
@@ -517,7 +533,7 @@ int main(int argc, char** argv) {
                             char* path = GW_ShowOpenFileDialog(win, "Abrir archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
                             if (path) {
                                 doc_load(path);
-                                free(path);
+                                GW_Free(path);
                             }
                         }
                         needs_redraw = 1;
@@ -526,7 +542,7 @@ int main(int argc, char** argv) {
                             char* path = GW_ShowSaveFileDialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
                             if (path) {
                                 doc_save(path);
-                                free(path);
+                                GW_Free(path);
                             }
                         } else {
                             doc_save(current_filepath);
@@ -651,13 +667,13 @@ int main(int argc, char** argv) {
                         needs_redraw = 1;
                     }
                 } else if (key == GW_KEY_PAGEUP) {
-                    int visible_lines = (600 - 30 - 22) / 24;
+                    int visible_lines = visible_line_count(win);
                     cursor_line -= visible_lines;
                     if (cursor_line < 0) cursor_line = 0;
                     cursor_col = doc_lines[cursor_line].length < cursor_col ? doc_lines[cursor_line].length : cursor_col;
                     needs_redraw = 1;
                 } else if (key == GW_KEY_PAGEDOWN) {
-                    int visible_lines = (600 - 30 - 22) / 24;
+                    int visible_lines = visible_line_count(win);
                     cursor_line += visible_lines;
                     if (cursor_line >= doc_line_count) cursor_line = doc_line_count - 1;
                     cursor_col = doc_lines[cursor_line].length < cursor_col ? doc_lines[cursor_line].length : cursor_col;
@@ -665,7 +681,7 @@ int main(int argc, char** argv) {
                 }
                 
                 // Keep scroll in sync with cursor
-                int visible_lines = (600 - 30 - 22) / 24;
+                int visible_lines = visible_line_count(win);
                 if (cursor_line < scroll_y) {
                     scroll_y = cursor_line;
                 } else if (cursor_line >= scroll_y + visible_lines) {
