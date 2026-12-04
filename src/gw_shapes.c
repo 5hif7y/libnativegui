@@ -123,6 +123,93 @@ void GW_DrawRoundRect(GW_Window* win, int x, int y, int w, int h, int radius, in
     round_rect_impl(win, x, y, w, h, radius, thickness, color);
 }
 
+// Opacity (0..1) of a drop shadow at signed distance sd from its shape:
+// full inside, then a smoothstep fade to 0 over blur px; blur 0 is a hard
+// edge with the usual 1 px anti-aliasing.
+static float shadow_falloff(float sd, float blur) {
+    if (blur <= 0.0f) return (float)coverage(sd) / 255.0f;
+    if (sd <= 0.0f) return 1.0f;
+    if (sd >= blur) return 0.0f;
+    float t = 1.0f - sd / blur;
+    return t * t * (3.0f - 2.0f * t);
+}
+
+// Mix of two 0xAARRGGBB colors, t/255 of b, with premultiplied alpha so a
+// transparent end does not tint the other one.
+static uint32_t mix_color(uint32_t a, uint32_t b, unsigned t) {
+    unsigned wa = ((a >> 24) & 0xFF) * (255 - t), wb = ((b >> 24) & 0xFF) * t;
+    unsigned sum = wa + wb;
+    if (sum == 0) return 0;
+    uint32_t out = (uint32_t)((sum + 127) / 255) << 24;
+    for (int sh = 0; sh <= 16; sh += 8) {
+        unsigned c = (((a >> sh) & 0xFF) * wa + ((b >> sh) & 0xFF) * wb + sum / 2) / sum;
+        out |= (uint32_t)c << sh;
+    }
+    return out;
+}
+
+// Rounded rect + 1 px border + drop shadow in one pass (ported from
+// native-excalidraw's toolbar panels). Per pixel: c = the rect's coverage,
+// body = the fill mixed with the border by the part of the pixel within
+// 1 px of the edge, s = the shadow's opacity. The shadow only shows on the
+// uncovered part of the pixel: blending it with s(1 - c) / (1 - A c) (A =
+// body alpha) and then the body with c gives exactly
+// c * body + (1 - c) * (dst under the shadow), for any fill alpha.
+void GW_FillRoundRectWithShadow(GW_Window* win, int x, int y, int w, int h, int radius,
+                                uint32_t fill_color, uint32_t border_color,
+                                int shadow_blur, int shadow_dx, int shadow_dy, uint32_t shadow_color) {
+    if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
+    unsigned fill_a = (fill_color >> 24) & 0xFF, border_a = (border_color >> 24) & 0xFF;
+    unsigned shadow_a = (shadow_color >> 24) & 0xFF;
+    if (!fill_a && !border_a && !shadow_a) return;
+    if (shadow_blur < 0) shadow_blur = 0;
+    int max_r = (w < h ? w : h) / 2;
+    if (radius > max_r) radius = max_r;
+    if (radius < 0) radius = 0;
+    // Bounds: the rect, plus the shadow rect grown by the blur.
+    int bx1 = x - 1, by1 = y - 1, bx2 = x + w + 1, by2 = y + h + 1;
+    if (shadow_a) {
+        int g = shadow_blur + 1;
+        if (x + shadow_dx - g < bx1) bx1 = x + shadow_dx - g;
+        if (y + shadow_dy - g < by1) by1 = y + shadow_dy - g;
+        if (x + shadow_dx + w + g > bx2) bx2 = x + shadow_dx + w + g;
+        if (y + shadow_dy + h + g > by2) by2 = y + shadow_dy + h + g;
+    }
+    int x1, y1, x2, y2;
+    if (!clamp_span(win, bx1, by1, bx2 - bx1, by2 - by1, &x1, &y1, &x2, &y2)) return;
+    float hw = w * 0.5f, hh = h * 0.5f, r = (float)radius, blur = (float)shadow_blur;
+    float cx = x + hw, cy = y + hh, scx = cx + (float)shadow_dx, scy = cy + (float)shadow_dy;
+    // Pixels at least `deep` px inside every edge are plain fill: past the
+    // corner arcs and the 1 px border, and fully covered (no shadow).
+    int deep = radius + 2;
+    for (int py = y1; py < y2; py++) {
+        uint32_t* row = win->backbuffer + (size_t)py * win->width;
+        int deep_y = py >= y + deep && py < y + h - deep;
+        for (int px = x1; px < x2; px++) {
+            if (deep_y && px >= x + deep && px < x + w - deep) {
+                if (fill_a) gw_blend_pixel(&row[px], fill_color, 255);
+                continue;
+            }
+            float fx = px + 0.5f, fy = py + 0.5f;
+            float d = sd_round_rect(fx, fy, cx, cy, hw, hh, r);
+            unsigned cov = coverage(d);
+            uint32_t body = fill_color;
+            if (cov && border_a) {
+                unsigned t = 255 - coverage(d + 1.0f); // part of the pixel in the border
+                if (t) body = mix_color(fill_color, border_color, t);
+            }
+            if (shadow_a && cov < 255) {
+                float s = shadow_falloff(sd_round_rect(fx, fy, scx, scy, hw, hh, r), blur);
+                float c = (float)cov / 255.0f, ac = c * (float)((body >> 24) & 0xFF) / 255.0f;
+                float wgt = s * (1.0f - c) / (1.0f - ac);
+                unsigned sc = wgt >= 1.0f ? 255u : (unsigned)(wgt * 255.0f + 0.5f);
+                if (sc) gw_blend_pixel(&row[px], shadow_color, sc);
+            }
+            if (cov) gw_blend_pixel(&row[px], body, cov);
+        }
+    }
+}
+
 void GW_FillCircle(GW_Window* win, int cx, int cy, int radius, uint32_t color) {
     if (!win || !win->backbuffer || radius <= 0) return;
     if (((color >> 24) & 0xFF) == 0) return;
