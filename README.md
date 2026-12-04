@@ -131,7 +131,8 @@ library does not depend on it.
 
 The NMake Makefile builds only the core library. Test:
 `examples/renderer/gw_renderer_test.c`, an example group built with the other
-examples (`ctest`, or run `gw_renderer_test`).
+examples (`ctest`, or run `gw_renderer_test`). Examples: `examples/learnopengl/`
+(learnopengl-style tutorials on both API levels).
 
 ## Linking with a Client Application
 
