@@ -41,13 +41,7 @@ int main(void) {
     
     int w = 80;
     int h = 24;
-#ifdef _WIN32
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi)) {
-        w = csbi.srWindow.Right - csbi.srWindow.Left + 1;
-        h = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
-    }
-#endif
+    nt_get_terminal_size(&w, &h);
     
     NT_VirtualScreen* screen = nt_screen_create(w, h);
     
@@ -91,7 +85,7 @@ int main(void) {
             nt_draw_cell(screen, i, screen->height - 1, " ", (NT_Color){0,0,0}, status_bg, 0);
         }
         nt_draw_string(screen, 1, screen->height - 1, "[0] libnativetui  *bash  -", (NT_Color){0,0,0}, status_bg, NT_STYLE_BOLD);
-        nt_draw_string(screen, screen->width - 40, screen->height - 1, "Press TAB to switch pane, Q or ESC to quit", (NT_Color){0,0,0}, status_bg, 0);
+        nt_draw_string(screen, screen->width - 40, screen->height - 1, "TAB or click: switch pane, Q/ESC: quit", (NT_Color){0,0,0}, status_bg, 0);
         
         nt_render(screen);
         
@@ -109,6 +103,11 @@ int main(void) {
                 } else if (ev.type == NG_EVENT_TEXT_INPUT) {
                     char c = ev.data.text[0];
                     if (c == 'q' || c == 'Q') running = false;
+                } else if (ev.type == NG_EVENT_MOUSE_DOWN && ev.data.mouse_btn.button == 1) {
+                    // Click a pane to focus it.
+                    int mx = ev.data.mouse_btn.x, my = ev.data.mouse_btn.y;
+                    if (mx < half_w) active_pane = 0;
+                    else active_pane = my < half_h ? 1 : 2;
                 }
             } while (ue_poll_event(&ev));
         }

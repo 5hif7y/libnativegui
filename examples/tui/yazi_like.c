@@ -4,6 +4,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#else
+#include <dirent.h>
 #endif
 
 #define MAX_FILES 100
@@ -14,23 +16,29 @@ int selected_idx = 0;
 void load_files(void) {
     num_files = 0;
 #ifdef _WIN32
-    WIN32_FIND_DATA fd;
-    HANDLE hFind = FindFirstFile("*.*", &fd);
+    WIN32_FIND_DATAA fd;
+    HANDLE hFind = FindFirstFileA("*.*", &fd);
     if (hFind != INVALID_HANDLE_VALUE) {
         do {
             if (num_files < MAX_FILES) {
                 strncpy(files[num_files], fd.cFileName, 255);
+                files[num_files][255] = '\0';
                 num_files++;
             }
-        } while (FindNextFile(hFind, &fd));
+        } while (FindNextFileA(hFind, &fd));
         FindClose(hFind);
     }
 #else
-    // dummy fallback
-    strcpy(files[0], "file1.txt");
-    strcpy(files[1], "file2.txt");
-    strcpy(files[2], "folderA/");
-    num_files = 3;
+    DIR* dir = opendir(".");
+    if (dir) {
+        struct dirent* de;
+        while ((de = readdir(dir)) != NULL && num_files < MAX_FILES) {
+            strncpy(files[num_files], de->d_name, 255);
+            files[num_files][255] = '\0';
+            num_files++;
+        }
+        closedir(dir);
+    }
 #endif
 }
 
@@ -40,13 +48,7 @@ int main(void) {
     
     int w = 80;
     int h = 24;
-#ifdef _WIN32
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi)) {
-        w = csbi.srWindow.Right - csbi.srWindow.Left + 1;
-        h = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
-    }
-#endif
+    nt_get_terminal_size(&w, &h);
     
     NT_VirtualScreen* screen = nt_screen_create(w, h);
     load_files();
@@ -94,6 +96,13 @@ int main(void) {
                     if (c == 'q' || c == 'Q') running = false;
                     if (c == 'k' || c == 'K') { if (selected_idx > 0) selected_idx--; }
                     if (c == 'j' || c == 'J') { if (selected_idx < num_files - 1) selected_idx++; }
+                } else if (ev.type == NG_EVENT_MOUSE_WHEEL) {
+                    // Wheel up (dy > 0) moves the selection up.
+                    if (ev.data.wheel.dy > 0 && selected_idx > 0) selected_idx--;
+                    if (ev.data.wheel.dy < 0 && selected_idx < num_files - 1) selected_idx++;
+                } else if (ev.type == NG_EVENT_MOUSE_DOWN && ev.data.mouse_btn.button == 1) {
+                    int i = ev.data.mouse_btn.y - 3; // the list starts on row 3
+                    if (i >= 0 && i < num_files) selected_idx = i;
                 }
             } while (ue_poll_event(&ev));
         }

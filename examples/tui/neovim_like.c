@@ -29,8 +29,8 @@ void init_text(void) {
 
 // Basic insert string
 void insert_string(const char* s) {
-    int slen = strlen(s);
-    int len = strlen(text[cy]);
+    int slen = (int)strlen(s);
+    int len = (int)strlen(text[cy]);
     if (len + slen < MAX_LINE_LEN - 1 && cx <= len) {
         memmove(&text[cy][cx + slen], &text[cy][cx], len - cx + 1);
         memcpy(&text[cy][cx], s, slen);
@@ -41,12 +41,12 @@ void insert_string(const char* s) {
 // Basic backspace
 void backspace(void) {
     if (cx > 0) {
-        int len = strlen(text[cy]);
+        int len = (int)strlen(text[cy]);
         memmove(&text[cy][cx - 1], &text[cy][cx], len - cx + 1);
         cx--;
     } else if (cy > 0) {
-        int old_len = strlen(text[cy-1]);
-        if (old_len + strlen(text[cy]) < MAX_LINE_LEN - 1) {
+        int old_len = (int)strlen(text[cy-1]);
+        if (old_len + (int)strlen(text[cy]) < MAX_LINE_LEN - 1) {
             strcat(text[cy-1], text[cy]);
             // Shift lines up
             for (int i = cy; i < num_lines - 1; i++) {
@@ -81,17 +81,12 @@ int main(void) {
     
     int w = 80;
     int h = 24;
-#ifdef _WIN32
-    CONSOLE_SCREEN_BUFFER_INFO csbi;
-    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi)) {
-        w = csbi.srWindow.Right - csbi.srWindow.Left + 1;
-        h = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
-    }
-#endif
+    nt_get_terminal_size(&w, &h);
     NT_VirtualScreen* screen = nt_screen_create(w, h);
     init_text();
     
     bool running = true;
+    int skip_text = 0; // the key that entered INSERT mode also arrives as text
     while (running) {
         NT_Color bg = {30, 30, 30};
         NT_Color fg = {220, 220, 220};
@@ -109,7 +104,7 @@ int main(void) {
         
         // Draw cursor (by inverting the character under it)
         char cursor_ch[5] = {' ', '\0'};
-        if (cx < strlen(text[cy])) {
+        if (cx < (int)strlen(text[cy])) {
             const unsigned char* p = (const unsigned char*)&text[cy][cx];
             int char_len = 1;
             if ((*p & 0xE0) == 0xC0) char_len = 2;
@@ -147,21 +142,22 @@ int main(void) {
                 }
                 else if (ev.type == NG_EVENT_KEY_DOWN) {
                     int k = ev.data.key.keycode;
+                    if (k != 'I') skip_text = 0;
                     if (k == 27) { // ESC
                         mode = MODE_NORMAL;
-                        if (cx > 0 && cx == strlen(text[cy])) cx--;
+                        if (cx > 0 && cx == (int)strlen(text[cy])) cx--;
                     }
                     else if (mode == MODE_NORMAL) {
                         if (k == 'H' || k == 37) { if (cx > 0) cx--; } // LEFT
-                        else if (k == 'L' || k == 39) { if (cx < strlen(text[cy])) cx++; } // RIGHT
+                        else if (k == 'L' || k == 39) { if (cx < (int)strlen(text[cy])) cx++; } // RIGHT
                         else if (k == 'K' || k == 38) { if (cy > 0) cy--; } // UP
                         else if (k == 'J' || k == 40) { if (cy < num_lines - 1) cy++; } // DOWN
-                        else if (k == 'I') mode = MODE_INSERT;
+                        else if (k == 'I') { mode = MODE_INSERT; skip_text = 1; } // the 'i' is not text
                         else if (k == 'Q') running = false;
                     }
                     else if (mode == MODE_INSERT) {
                         if (k == 37) { if (cx > 0) cx--; } // LEFT
-                        else if (k == 39) { if (cx < strlen(text[cy])) cx++; } // RIGHT
+                        else if (k == 39) { if (cx < (int)strlen(text[cy])) cx++; } // RIGHT
                         else if (k == 38) { if (cy > 0) cy--; } // UP
                         else if (k == 40) { if (cy < num_lines - 1) cy++; } // DOWN
                         else if (k == 8) backspace(); // Backspace
@@ -172,12 +168,20 @@ int main(void) {
                     if (cy >= num_lines) cy = num_lines - 1;
                     
                     // Constrain cursor horizontally
-                    int len = strlen(text[cy]);
+                    int len = (int)strlen(text[cy]);
                     int max_cx = (mode == MODE_NORMAL) ? (len > 0 ? len - 1 : 0) : len;
                     if (cx > max_cx) cx = max_cx;
                 }
+                else if (ev.type == NG_EVENT_MOUSE_WHEEL) {
+                    if (ev.data.wheel.dy > 0 && cy > 0) cy--;
+                    if (ev.data.wheel.dy < 0 && cy < num_lines - 1) cy++;
+                    int len = (int)strlen(text[cy]);
+                    if (cx > len) cx = len;
+                }
                 else if (ev.type == NG_EVENT_TEXT_INPUT) {
-                    if (mode == MODE_INSERT) {
+                    if (skip_text) {
+                        skip_text = 0;
+                    } else if (mode == MODE_INSERT) {
                         unsigned char c = (unsigned char)ev.data.text[0];
                         // Allow multi-byte (c >= 128) and normal ASCII (c >= 32 && c <= 126)
                         if (c >= 32 && c != 127) {
