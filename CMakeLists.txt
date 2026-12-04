@@ -96,15 +96,11 @@ target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
 # ---------------------------------------------------------------------------
 # IRenderer (optional module, include/IRenderer.h): a separate library on top
 # of nativegui; the core library above does not change with these options.
+# Its test and examples are example groups (examples/renderer/,
+# examples/learnopengl/), built with the other examples.
 # ---------------------------------------------------------------------------
 option(NATIVEGUI_RENDERER "Build the IRenderer module (target nativegui_renderer)" ON)
 option(NATIVEGUI_RENDERER_GL1 "IRenderer: OpenGL 1.x backend (Win32/WGL only)" OFF)
-if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
-    set(NATIVEGUI_TESTS_DEFAULT ON)
-else()
-    set(NATIVEGUI_TESTS_DEFAULT OFF)
-endif()
-option(NATIVEGUI_BUILD_TESTS "Build the automated tests registered with CTest" ${NATIVEGUI_TESTS_DEFAULT})
 
 if(NATIVEGUI_RENDERER)
     add_library(nativegui_renderer STATIC
@@ -123,13 +119,6 @@ if(NATIVEGUI_RENDERER)
             message(WARNING "NATIVEGUI_RENDERER_GL1: the OpenGL 1 backend is Win32-only (no GLX yet); "
                             "GW_CreateRenderer(win, GW_RENDERER_OPENGL1) returns NULL here.")
         endif()
-    endif()
-
-    if(NATIVEGUI_BUILD_TESTS)
-        enable_testing()
-        add_executable(gw_renderer_test examples/gw_renderer_test.c)
-        target_link_libraries(gw_renderer_test PRIVATE nativegui_renderer)
-        add_test(NAME gw_renderer_test COMMAND gw_renderer_test)
     endif()
 endif()
 

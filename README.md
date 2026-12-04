@@ -70,8 +70,9 @@ default); the core `nativegui` library does not depend on it.
   fixed function (`-DNATIVEGUI_RENDERER_GL1=ON`, Win32 only for now). There
   is no Vulkan backend.
 
-The NMake Makefile builds only the core library. Tests:
-`examples/gw_renderer_test.c` (`ctest`, or run `gw_renderer_test`).
+The NMake Makefile builds only the core library. Test:
+`examples/renderer/gw_renderer_test.c`, an example group built with the other
+examples (`ctest`, or run `gw_renderer_test`).
 
 ## Linking with a Client Application
 

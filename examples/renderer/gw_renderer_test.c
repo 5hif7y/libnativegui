@@ -9,8 +9,8 @@
 // Font: $GW_TEST_FONT or the platform default (test_font); without one the
 // text checks are skipped.
 //
-// Build: CMake target gw_renderer_test (NATIVEGUI_RENDERER and
-// NATIVEGUI_BUILD_TESTS, both ON by default); `ctest` runs it.
+// Build: example group examples/renderer (CMake target gw_renderer_test,
+// registered with CTest), built with the other examples.
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
