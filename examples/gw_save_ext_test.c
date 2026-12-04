@@ -3,7 +3,7 @@
 //     as a pure function.
 //   - X11: the built-in save dialog, driven by a helper thread with its own
 //     X connection that types into it (as gw_dialog_test does). Needs a
-//     display and a font (GW_FONT or GW_TEST_FONT, or a system DejaVu...).
+//     display and a font (NUI_FONT or NUI_TEST_FONT, or a system DejaVu...).
 //   - Win32 with --native: the system dialog. A helper thread finds it by
 //     title, puts a path in its file name box and presses Save. It shows a
 //     dialog for a moment, hence opt-in.
@@ -170,7 +170,11 @@ static char* save_as(GW_Window* owner, Script* sc, const char* ext) {
 }
 
 static void dialog_tests(void) {
-    if (!getenv("GW_FONT") && getenv("GW_TEST_FONT")) setenv("GW_FONT", getenv("GW_TEST_FONT"), 1);
+    // The X11 dialogs read $NUI_FONT (or the old $GW_FONT); without either,
+    // they get the test font.
+    const char* tf = getenv("NUI_TEST_FONT");
+    if (!tf || !*tf) tf = getenv("GW_TEST_FONT");
+    if (!getenv("NUI_FONT") && !getenv("GW_FONT") && tf && *tf) setenv("NUI_FONT", tf, 1);
     GW_Window* main_w = GW_CreateWindow("gw_save_ext_test main", 200, 120);
     CHECK(main_w != NULL, "main window");
     if (!main_w) return;
