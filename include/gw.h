@@ -131,7 +131,10 @@ void GW_DrawLine(GW_Window* win, int x1, int y1, int x2, int y2, uint32_t color)
 void GW_DrawRect(GW_Window* win, int x, int y, int w, int h, uint32_t color);
 void GW_FillRect(GW_Window* win, int x, int y, int w, int h, uint32_t color);
 
-// Font rendering
+// Font rendering. font_size is ascent - descent in pixels; (x, y) is the
+// top-left of the line box. Drawn with stb_truetype, or with FreeType (+
+// HarfBuzz shaping) when the library is built with NATIVEGUI_FREETYPE: same
+// calls and metrics, see README.
 typedef struct GW_Font GW_Font;
 GW_Font* GW_LoadFont(const char* font_path, float font_size);
 void GW_FreeFont(GW_Font* font);

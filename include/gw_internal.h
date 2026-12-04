@@ -76,4 +76,16 @@ static inline void gw_blend_pixel(uint32_t* dst, uint32_t src, unsigned cov) {
     *dst = 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
+// Text backends (gw_draw.c). GW_LoadFont* use stb_truetype, or FreeType in a
+// library built with NATIVEGUI_FREETYPE (stb_truetype again for data that
+// FreeType cannot open). Lets tests compare both in one program.
+#define GW_TEXT_STB       1
+#define GW_TEXT_FREETYPE  2
+#define GW_TEXT_HARFBUZZ  4  // FreeType text shaped with HarfBuzz
+int gw_text_backends(void);           // GW_TEXT_* bits built into the library
+int gw_font_backend(GW_Font* font);   // GW_TEXT_STB, or GW_TEXT_FREETYPE [| GW_TEXT_HARFBUZZ]
+// GW_LoadFontFromMemory with backend 0 (the default, as above), GW_TEXT_STB
+// or GW_TEXT_FREETYPE (NULL if not built in or FreeType cannot open it).
+GW_Font* gw_load_font_from_memory_with(const unsigned char* data, int len, float font_size, int backend);
+
 #endif // GW_INTERNAL_H
