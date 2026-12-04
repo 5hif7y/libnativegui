@@ -93,6 +93,46 @@ target_include_directories(nativegui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # Link libraries
 target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
 
+# ---------------------------------------------------------------------------
+# IRenderer (optional module, include/IRenderer.h): a separate library on top
+# of nativegui; the core library above does not change with these options.
+# ---------------------------------------------------------------------------
+option(NATIVEGUI_RENDERER "Build the IRenderer module (target nativegui_renderer)" ON)
+option(NATIVEGUI_RENDERER_GL1 "IRenderer: OpenGL 1.x backend (Win32/WGL only)" OFF)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(NATIVEGUI_TESTS_DEFAULT ON)
+else()
+    set(NATIVEGUI_TESTS_DEFAULT OFF)
+endif()
+option(NATIVEGUI_BUILD_TESTS "Build the automated tests registered with CTest" ${NATIVEGUI_TESTS_DEFAULT})
+
+if(NATIVEGUI_RENDERER)
+    add_library(nativegui_renderer STATIC
+        src/renderer/renderer_core.c
+        src/renderer/renderer_2d.c
+        src/renderer/renderer_software.c
+    )
+    target_include_directories(nativegui_renderer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer)
+    target_link_libraries(nativegui_renderer PUBLIC nativegui)
+    if(NATIVEGUI_RENDERER_GL1)
+        if(WIN32)
+            target_sources(nativegui_renderer PRIVATE src/renderer/renderer_gl1.c)
+            target_compile_definitions(nativegui_renderer PUBLIC NATIVEGUI_RENDERER_GL1)
+            target_link_libraries(nativegui_renderer PUBLIC opengl32)
+        else()
+            message(WARNING "NATIVEGUI_RENDERER_GL1: the OpenGL 1 backend is Win32-only (no GLX yet); "
+                            "GW_CreateRenderer(win, GW_RENDERER_OPENGL1) returns NULL here.")
+        endif()
+    endif()
+
+    if(NATIVEGUI_BUILD_TESTS)
+        enable_testing()
+        add_executable(gw_renderer_test examples/gw_renderer_test.c)
+        target_link_libraries(gw_renderer_test PRIVATE nativegui_renderer)
+        add_test(NAME gw_renderer_test COMMAND gw_renderer_test)
+    endif()
+endif()
+
 # Examples: automated tests (examples/gw_*_test.c; each prints "N checks,
 # M failures" and exits non-zero on a failure; on X11 they need a display)
 # and interactive demos (the other examples/*.c), plus every examples/<group>/

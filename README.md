@@ -54,6 +54,25 @@ You can also compile directly using MSVC NMake:
    ```
    This generates the static library `libnativegui.lib`.
 
+### Optional module: IRenderer (`nativegui_renderer`)
+
+`include/IRenderer.h` is a rendering API on top of LibGW, built as a separate
+library (`nativegui_renderer`, CMake option `NATIVEGUI_RENDERER`, ON by
+default); the core `nativegui` library does not depend on it.
+
+* **Explicit API**: buffers, textures and pipelines are created up front;
+  drawing is recorded into command buffers (`Cmd_*`) and executed by
+  `Renderer_Submit`, then `Renderer_Present`.
+* **2D layer**: `Renderer_BeginFrame`, `Renderer_FillRect`,
+  `Renderer_FillPolygon`, `Renderer_DrawText`... `Renderer_EndFrame`,
+  implemented on top of the explicit API (one code path for every backend).
+* **Backends**: software (always; window or offscreen target) and OpenGL 1.x
+  fixed function (`-DNATIVEGUI_RENDERER_GL1=ON`, Win32 only for now). There
+  is no Vulkan backend.
+
+The NMake Makefile builds only the core library. Tests:
+`examples/gw_renderer_test.c` (`ctest`, or run `gw_renderer_test`).
+
 ## Linking with a Client Application
 
 To use this library in your own C application:
