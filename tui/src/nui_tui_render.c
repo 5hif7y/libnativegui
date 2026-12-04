@@ -1,4 +1,4 @@
-#include "tui_internal.h"
+#include "nui_tui_internal.h"
 #include <stdio.h>
 #include <string.h>
 

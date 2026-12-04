@@ -13,8 +13,8 @@ if(NOT TARGET nui_input)
 endif()
 
 add_library(nativetui STATIC
-    src/tui_core.c
-    src/tui_render.c
+    src/nui_tui_screen.c
+    src/nui_tui_render.c
 )
 target_include_directories(nativetui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(nativetui PUBLIC nui_input)
@@ -22,7 +22,7 @@ if(WIN32)
     target_compile_definitions(nativetui PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
-# Automated test (tests/tui_test.c: headless grid, widths and ANSI output;
+# Automated test (tests/nui_tui_test.c: headless grid, widths and ANSI output;
 # prints "N checks, M failures", non-zero exit on failure). On by default
 # when tui/ or libnativegui is the top-level project.
 get_filename_component(NATIVETUI_PARENT_DIR ${CMAKE_CURRENT_SOURCE_DIR} DIRECTORY)
@@ -34,7 +34,7 @@ endif()
 option(NATIVETUI_BUILD_TESTS "Build the libnativetui test (tui/tests)" ${NATIVETUI_TESTS_DEFAULT})
 if(NATIVETUI_BUILD_TESTS)
     enable_testing()
-    add_executable(tui_test tests/tui_test.c)
+    add_executable(tui_test tests/nui_tui_test.c)
     target_link_libraries(tui_test PRIVATE nativetui)
     add_test(NAME tui_test COMMAND tui_test)
 endif()

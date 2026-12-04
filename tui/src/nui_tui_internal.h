@@ -1,7 +1,7 @@
 #ifndef LIBNATIVETUI_INTERNAL_H
 #define LIBNATIVETUI_INTERNAL_H
 
-#include "../include/nativetui.h"
+#include "../include/nui_tui.h"
 
 // Writes to the output sink (nt_set_output; stdout by default).
 void nt__write(const char* data, size_t len);

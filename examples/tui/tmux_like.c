@@ -1,4 +1,4 @@
-#include "nativetui.h"
+#include "nui_tui.h"
 #include <stdio.h>
 
 #ifdef _WIN32
