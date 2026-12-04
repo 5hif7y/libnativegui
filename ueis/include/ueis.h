@@ -90,7 +90,7 @@ void ue_wait_for_events(void);
 void ue_wait_for_events_timeout(int timeout_ms);
 
 // An OS object that is signalled / readable while input is waiting, to wait
-// on it next to other sources (e.g. libnativegui's GW_EVENTS_WAKE_HANDLE):
+// on it next to other sources (e.g. libnativegui's NUI_EVT_BACKEND_WAKE_HANDLE):
 // Win32 TUI: the console input HANDLE; POSIX TUI: the stdin descriptor;
 // -1 when there is none (GUI mode, or stdin closed).
 intptr_t ue_get_wait_handle(void);

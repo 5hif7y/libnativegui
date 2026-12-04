@@ -10,7 +10,7 @@ OBJS = \
     gw_win32.obj \
     gw_win32_ext.obj \
     gw_draw.obj \
-    gw_events.obj \
+    nui_evt_backend.obj \
     gw_shapes.obj \
     gw_ui.obj \
     antialiasing.obj \

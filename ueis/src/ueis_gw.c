@@ -1,4 +1,4 @@
-// Bridge libnativeueis -> libnativegui (GW_SetEventBackend). See ueis_gw.h.
+// Bridge libnativeueis -> libnativegui (nui_evt_set_backend). See ueis_gw.h.
 #include "ueis_gw.h"
 #include <string.h>
 
@@ -124,17 +124,17 @@ static int bridge_wait(void* user_data, GW_Event* event, int timeout_ms) {
     }
 }
 
-void ue_gw_backend(GW_EventBackend* backend, UE_GWBridge* bridge, GW_Window* window, int flags) {
+void ue_gw_backend(NuiEventBackend* backend, UE_GWBridge* bridge, GW_Window* window, int flags) {
     memset(bridge, 0, sizeof(*bridge));
     bridge->window = window;
     memset(backend, 0, sizeof(*backend));
-    backend->PollEvent = bridge_poll;
-    backend->WaitEvent = bridge_wait;
+    backend->poll_event = bridge_poll;
+    backend->wait_event = bridge_wait;
     backend->user_data = bridge;
-    backend->flags = flags & GW_EVENTS_REPLACE;
+    backend->flags = flags & NUI_EVT_BACKEND_REPLACE;
     intptr_t h = ue_get_wait_handle();
-    if (!(flags & GW_EVENTS_REPLACE) && h != -1) {
-        backend->flags |= GW_EVENTS_WAKE_HANDLE;
+    if (!(flags & NUI_EVT_BACKEND_REPLACE) && h != -1) {
+        backend->flags |= NUI_EVT_BACKEND_WAKE_HANDLE;
         backend->wake_handle = h;
     }
 }

@@ -1,0 +1,74 @@
+#ifndef NUI_EVT_BACKEND_H
+#define NUI_EVT_BACKEND_H
+
+/* ------------------------------------------------------------------------
+ * Pluggable event backend (module evt, src/nui_evt_backend.c). An external
+ * event source (nui_input, a test injector, a gamepad or replay layer...)
+ * can feed the GW_PollEvent / GW_WaitEvent / GW_WaitEventTimeout stream, or
+ * replace the native one, without libnativegui depending on it. With no
+ * backend set (the default) nothing changes.
+ *
+ * The event type and the loop calls are still the core GW_ ones (GW_Event,
+ * GW_PollEvent...); they get their nui_ names with the rest of the core.
+ * gw.h includes this header, so including either one is enough.
+ *
+ * NUI_EVT_BACKEND_MERGE (default): the backend is polled first, then the
+ * native queue (window events, timers, GW_PostUserEvent) as usual. While
+ * waiting, libnativegui sleeps on the window system and, with
+ * NUI_EVT_BACKEND_WAKE_HANDLE, also on wake_handle; without one it re-polls
+ * the backend every NUI_EVT_BACKEND_POLL_MS.
+ * NUI_EVT_BACKEND_REPLACE: the backend is the only source. The native queue
+ * is not read or pumped (posted user events and timers wait there until the
+ * backend is removed); if the program has windows the backend must pump the
+ * OS queue itself or they stop responding. Waits use wait_event, or re-poll
+ * poll_event every NUI_EVT_BACKEND_POLL_MS when it is NULL.
+ *
+ * Inside the callbacks GW_PollEvent / GW_WaitEvent / GW_WaitEventTimeout read
+ * the native source directly, so a backend can wrap it (filter, record,
+ * translate). Modal loops inside libnativegui (dialogs, popup menus) always
+ * read the native source. Not thread-safe: set it on the event-loop thread.
+ * ---------------------------------------------------------------------- */
+
+#include <stdint.h>
+#include "gw.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define NUI_EVT_BACKEND_MERGE       0
+#define NUI_EVT_BACKEND_REPLACE     1
+#define NUI_EVT_BACKEND_WAKE_HANDLE 2   // wake_handle is valid
+#define NUI_EVT_BACKEND_POLL_MS     10
+
+typedef struct NuiEventBackend {
+    // Required. Non-blocking: returns 1 and fills *event (window may be
+    // NULL or any GW_Window) if the source has an event, else 0.
+    int (*poll_event)(void* user_data, GW_Event* event);
+    // Optional, NUI_EVT_BACKEND_REPLACE only: blocks up to timeout_ms (< 0 =
+    // no limit) for an event; 1 with one, 0 on timeout.
+    int (*wait_event)(void* user_data, GW_Event* event, int timeout_ms);
+    void* user_data;
+    // NUI_EVT_BACKEND_MERGE or NUI_EVT_BACKEND_REPLACE,
+    // | NUI_EVT_BACKEND_WAKE_HANDLE
+    int flags;
+    // NUI_EVT_BACKEND_WAKE_HANDLE, merge mode: an OS object that is
+    // signalled / readable while the source has input (Win32: a waitable
+    // HANDLE such as an event or the console input; POSIX: a file descriptor
+    // such as a pipe or stdin). poll_event must consume what signals it.
+    intptr_t wake_handle;
+} NuiEventBackend;
+
+// Installs backend (the struct is copied); NULL, or a NULL poll_event,
+// restores the native event source. Events already queued on either side
+// are kept.
+void nui_evt_set_backend(const NuiEventBackend* backend);
+// Copies the current backend into *out (if not NULL); returns 1 if one is
+// set, 0 for the native source.
+int nui_evt_get_backend(NuiEventBackend* out);
+
+#ifdef __cplusplus
+}
+#endif
+
+#endif // NUI_EVT_BACKEND_H

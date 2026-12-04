@@ -2,21 +2,21 @@
 #define LIBNATIVEUEIS_GW_H
 
 /* Bridge from libnativeueis to libnativegui's pluggable event backend
- * (GW_SetEventBackend). Built as its own library, nativeueis_gw, so neither
+ * (nui_evt_set_backend). Built as its own library, nativeueis_gw, so neither
  * nativeueis nor nativegui depends on the other.
  *
  * Typical use: a program with GW windows that also reads the terminal.
  *
  *     ue_init(UE_SUBSYS_TUI);
  *     UE_GWBridge bridge;
- *     GW_EventBackend backend;
- *     ue_gw_backend(&backend, &bridge, NULL, GW_EVENTS_MERGE);
- *     GW_SetEventBackend(&backend);
+ *     NuiEventBackend backend;
+ *     ue_gw_backend(&backend, &bridge, NULL, NUI_EVT_BACKEND_MERGE);
+ *     nui_evt_set_backend(&backend);
  *     while (GW_WaitEvent(&ev)) ...   // window and terminal events
  *
  * In merge mode use the TUI subsystem: in GUI mode on Win32 ueis pumps the
  * same window messages libnativegui does, so they would come twice. The GUI
- * subsystem fits GW_EVENTS_REPLACE (ueis then pumps the messages; GW's own
+ * subsystem fits NUI_EVT_BACKEND_REPLACE (ueis then pumps the messages; GW's own
  * events of those windows are not read). */
 
 #include "gw.h"
@@ -40,10 +40,10 @@ int ue_gw_translate(const NG_Event* in, GW_Event out[2], GW_Window* window);
 
 // Fills *backend with a GW event backend that reads libnativeueis
 // (ue_init must have been called) through bridge, which must outlive it.
-// flags: GW_EVENTS_MERGE or GW_EVENTS_REPLACE; in merge mode the ueis wait
+// flags: NUI_EVT_BACKEND_MERGE or NUI_EVT_BACKEND_REPLACE; in merge mode the ueis wait
 // handle (console input / stdin) is used as the wake handle when there is
 // one.
-void ue_gw_backend(GW_EventBackend* backend, UE_GWBridge* bridge, GW_Window* window, int flags);
+void ue_gw_backend(NuiEventBackend* backend, UE_GWBridge* bridge, GW_Window* window, int flags);
 
 #ifdef __cplusplus
 }

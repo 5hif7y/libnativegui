@@ -13,9 +13,9 @@ By mapping standard X11 drawing concepts to LibGW (via `x11_compat.h`), `libnati
   * `gw.h` / `gw_internal.h`: Core LibGW API declarations.
   * `gw_win32.c` / `gw_x11.c`: Win32 (Windows) and X11 (Unix-like) windowing and event queues.
   * `gw_draw.c`: High-performance software rasterization (lines, circles, text, SVGs).
-  * `gw_events.c`: Pluggable event backend (`GW_SetEventBackend`): an external source (libnativeueis, a test injector...) can feed or replace the native event queue.
+  * `nui_evt_backend.c` / `nui_evt_backend.h`: Pluggable event backend (`nui_evt_set_backend`, `NuiEventBackend`; included by `gw.h`): an external source (the `input` module, a test injector...) can feed or replace the native event queue.
 * **Optional input library**:
-  * `ueis/`: libnativeueis, keyboard/mouse events from windows or terminals (Win32 GUI and console, POSIX terminal), with a bridge to `GW_SetEventBackend`. CMake option `NATIVEGUI_BUILD_UEIS` (ON); see `ueis/README.md`.
+  * `ueis/`: libnativeueis, keyboard/mouse events from windows or terminals (Win32 GUI and console, POSIX terminal), with a bridge to `nui_evt_set_backend`. CMake option `NATIVEGUI_BUILD_UEIS` (ON); see `ueis/README.md`.
 * **Plotting & GUI (Wagner)**:
   * `mygraph.c` / `mygraph.h` / `menu.c` / `menu.h`: Scientific plotting and menus.
   * `analyse.c`, `contour.c`, `draw2dgraph.c`, `draw3dgraph.c`, `view3d.c`: Numerical analysis and 2D/3D projection logic.

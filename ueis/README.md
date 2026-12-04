@@ -24,9 +24,9 @@ target `nativeueis`); libnativegui does not depend on it.
   - POSIX GUI mode has no OS source (libnativegui's X11 loop reads the
     window system): only events pushed with `ue_push_event`.
 - Bridge to libnativegui (`include/ueis_gw.h`, target `nativeueis_gw`):
-  `ue_gw_backend` fills a `GW_EventBackend`, so `GW_WaitEvent` returns
-  terminal input next to window events (`GW_EVENTS_MERGE`) or ueis events
-  only (`GW_EVENTS_REPLACE`).
+  `ue_gw_backend` fills a `NuiEventBackend`, so `GW_WaitEvent` returns
+  terminal input next to window events (`NUI_EVT_BACKEND_MERGE`) or ueis events
+  only (`NUI_EVT_BACKEND_REPLACE`).
 
 ## Build Instructions
 From libnativegui (default ON):
@@ -68,9 +68,9 @@ With libnativegui windows:
 
 ue_init(UE_SUBSYS_TUI);
 UE_GWBridge bridge;
-GW_EventBackend backend;
-ue_gw_backend(&backend, &bridge, NULL, GW_EVENTS_MERGE);
-GW_SetEventBackend(&backend);
+NuiEventBackend backend;
+ue_gw_backend(&backend, &bridge, NULL, NUI_EVT_BACKEND_MERGE);
+nui_evt_set_backend(&backend);
 GW_Event ev;
 while (GW_WaitEvent(&ev)) { /* window and terminal events */ }
 ```

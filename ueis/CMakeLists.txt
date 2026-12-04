@@ -20,7 +20,7 @@ if(WIN32)
     target_compile_definitions(nativeueis PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 
-# Bridge to libnativegui's GW_SetEventBackend (include/ueis_gw.h), when
+# Bridge to libnativegui's nui_evt_set_backend (include/ueis_gw.h), when
 # built as part of libnativegui.
 if(TARGET nativegui)
     add_library(nativeueis_gw STATIC src/ueis_gw.c)

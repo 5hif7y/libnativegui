@@ -1,5 +1,5 @@
 // Automated checks for libnativeueis (ueis/) and its bridge to
-// GW_SetEventBackend, Win32 and Linux/X11: the NG_Event layout, the event
+// nui_evt_set_backend, Win32 and Linux/X11: the NG_Event layout, the event
 // queue (order, overflow, timeouts), the terminal input parser, the POSIX
 // terminal backend fed through a pipe on stdin (keys, a lone ESC, SIGINT,
 // end of input), the Win32 console backend when a console is attached
@@ -207,17 +207,17 @@ static void test_posix_tui(void) {
 
     // Through libnativegui, merged, woken by stdin (no windows here).
     UE_GWBridge bridge;
-    GW_EventBackend b;
-    ue_gw_backend(&b, &bridge, NULL, GW_EVENTS_MERGE);
-    CHECK((b.flags & GW_EVENTS_WAKE_HANDLE) && b.wake_handle == STDIN_FILENO, "bridge uses stdin as wake handle");
-    GW_SetEventBackend(&b);
+    NuiEventBackend b;
+    ue_gw_backend(&b, &bridge, NULL, NUI_EVT_BACKEND_MERGE);
+    CHECK((b.flags & NUI_EVT_BACKEND_WAKE_HANDLE) && b.wake_handle == STDIN_FILENO, "bridge uses stdin as wake handle");
+    nui_evt_set_backend(&b);
     GW_Event ge;
     if (write(fds[1], "\x1b[1;5A", 6) != 6) {}
     int found = 0;
     for (int i = 0; i < 5 && !found; i++)
         if (GW_WaitEventTimeout(&ge, 1000) && ge.type == GW_EVENT_KEY_DOWN && ge.key.keycode == GW_KEY_UP && ge.key.mod == GW_MOD_CTRL) found = 1;
     CHECK(found, "GW_WaitEventTimeout gets Ctrl+Up from the terminal");
-    GW_SetEventBackend(NULL);
+    nui_evt_set_backend(NULL);
 
     // Ctrl+C (SIGINT) is a QUIT event, not the end of the program.
     raise(SIGINT);
@@ -332,11 +332,11 @@ static void test_bridge(void) {
     // As a GW event backend (GUI subsystem: no wake handle).
     drain();
     UE_GWBridge bridge;
-    GW_EventBackend b;
+    NuiEventBackend b;
     GW_Window* tag = (GW_Window*)&bridge; // any pointer: only stored
-    ue_gw_backend(&b, &bridge, tag, GW_EVENTS_MERGE);
-    CHECK(b.PollEvent && b.WaitEvent && b.user_data == &bridge && b.flags == GW_EVENTS_MERGE, "GUI mode: merge without wake handle");
-    GW_SetEventBackend(&b);
+    ue_gw_backend(&b, &bridge, tag, NUI_EVT_BACKEND_MERGE);
+    CHECK(b.poll_event && b.wait_event && b.user_data == &bridge && b.flags == NUI_EVT_BACKEND_MERGE, "GUI mode: merge without wake handle");
+    nui_evt_set_backend(&b);
     e = make(NG_EVENT_KEY_DOWN);
     e.data.key.keycode = 'K';
     ue_push_event(&e);
@@ -357,17 +357,17 @@ static void test_bridge(void) {
     int r = GW_WaitEventTimeout(&ge, 60);
     CHECK(r == 0 && ge.type == GW_EVENT_NONE && GW_GetTicks() - t0 >= 50, "merge: times out");
 
-    ue_gw_backend(&b, &bridge, NULL, GW_EVENTS_REPLACE);
-    CHECK(b.flags == GW_EVENTS_REPLACE, "replace flags");
-    GW_SetEventBackend(&b);
+    ue_gw_backend(&b, &bridge, NULL, NUI_EVT_BACKEND_REPLACE);
+    CHECK(b.flags == NUI_EVT_BACKEND_REPLACE, "replace flags");
+    nui_evt_set_backend(&b);
     t0 = GW_GetTicks();
     r = GW_WaitEventTimeout(&ge, 60);
-    CHECK(r == 0 && GW_GetTicks() - t0 >= 50, "replace: WaitEvent times out");
+    CHECK(r == 0 && GW_GetTicks() - t0 >= 50, "replace: wait_event times out");
     e = make(NG_EVENT_MOUSE_MOVE);
     e.data.mouse_move.x = 9;
     ue_push_event(&e);
     CHECK(GW_WaitEvent(&ge) && ge.type == GW_EVENT_MOUSE_MOTION && ge.mouse_motion.x == 9, "replace: GW_WaitEvent");
-    GW_SetEventBackend(NULL);
+    nui_evt_set_backend(NULL);
 }
 
 int main(void) {
