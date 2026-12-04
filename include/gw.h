@@ -288,60 +288,12 @@ void GW_DestroyTrayIcon(GW_TrayIcon* tray);
 // returns the chosen index, or -1 (always -1 where unsupported).
 int GW_ShowPopupMenu(GW_Window* owner, const char** items, int count);
 
-/* ------------------------------------------------------------------------
- * Pluggable event backend (branch feature/event-backend). An external event
- * source (libnativeueis, a test injector, a gamepad or replay layer...) can
- * feed the GW_PollEvent / GW_WaitEvent / GW_WaitEventTimeout stream, or
- * replace the native one, without libnativegui depending on it. With no
- * backend set (the default) nothing changes.
- *
- * GW_EVENTS_MERGE (default): the backend is polled first, then the native
- * queue (window events, timers, GW_PostUserEvent) as usual. While waiting,
- * libnativegui sleeps on the window system and, with GW_EVENTS_WAKE_HANDLE,
- * also on wake_handle; without one it re-polls the backend every
- * GW_EVENTS_POLL_MS.
- * GW_EVENTS_REPLACE: the backend is the only source. The native queue is not
- * read or pumped (posted user events and timers wait there until the backend
- * is removed); if the program has windows the backend must pump the OS
- * queue itself or they stop responding. Waits use WaitEvent, or re-poll
- * PollEvent every GW_EVENTS_POLL_MS when it is NULL.
- *
- * Inside the callbacks GW_PollEvent / GW_WaitEvent / GW_WaitEventTimeout read
- * the native source directly, so a backend can wrap it (filter, record,
- * translate). Modal loops inside libnativegui (dialogs, popup menus) always
- * read the native source. Not thread-safe: set it on the event-loop thread.
- * ---------------------------------------------------------------------- */
-#define GW_EVENTS_MERGE       0
-#define GW_EVENTS_REPLACE     1
-#define GW_EVENTS_WAKE_HANDLE 2   // wake_handle is valid
-#define GW_EVENTS_POLL_MS     10
-
-typedef struct GW_EventBackend {
-    // Required. Non-blocking: returns 1 and fills *event (window may be
-    // NULL or any GW_Window) if the source has an event, else 0.
-    int (*PollEvent)(void* user_data, GW_Event* event);
-    // Optional, GW_EVENTS_REPLACE only: blocks up to timeout_ms (< 0 = no
-    // limit) for an event; 1 with one, 0 on timeout.
-    int (*WaitEvent)(void* user_data, GW_Event* event, int timeout_ms);
-    void* user_data;
-    int flags;            // GW_EVENTS_MERGE or GW_EVENTS_REPLACE, | GW_EVENTS_WAKE_HANDLE
-    // GW_EVENTS_WAKE_HANDLE, merge mode: an OS object that is signalled /
-    // readable while the source has input (Win32: a waitable HANDLE such as
-    // an event or the console input; POSIX: a file descriptor such as a pipe
-    // or stdin). PollEvent must consume what signals it.
-    intptr_t wake_handle;
-} GW_EventBackend;
-
-// Installs backend (the struct is copied); NULL, or a NULL PollEvent,
-// restores the native event source. Events already queued on either side
-// are kept.
-void GW_SetEventBackend(const GW_EventBackend* backend);
-// Copies the current backend into *out (if not NULL); returns 1 if one is
-// set, 0 for the native source.
-int GW_GetEventBackend(GW_EventBackend* out);
-
 #ifdef __cplusplus
 }
 #endif
+
+// Pluggable event backend (module evt: NuiEventBackend, nui_evt_set_backend),
+// in its own header; included here so gw.h keeps declaring everything.
+#include "nui_evt_backend.h"
 
 #endif // GW_H

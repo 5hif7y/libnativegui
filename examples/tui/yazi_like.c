@@ -43,7 +43,7 @@ void load_files(void) {
 }
 
 int main(void) {
-    ue_init(UE_SUBSYS_TUI);
+    nui_input_init(NUI_INPUT_SUBSYS_TUI);
     nt_init();
     
     int w = 80;
@@ -78,39 +78,39 @@ int main(void) {
         nt_render(screen);
         
         // Input Phase (Blocking to save CPU)
-        NG_Event ev;
-        if (ue_wait_event(&ev)) {
+        NuiInputEvent ev;
+        if (nui_input_wait_event(&ev)) {
             // Process the first event and any others in queue
             do {
-                if (ev.type == NG_EVENT_QUIT) {
+                if (ev.type == NUI_INPUT_EVENT_QUIT) {
                     running = false;
-                } else if (ev.type == NG_EVENT_WINDOW_RESIZED) {
+                } else if (ev.type == NUI_INPUT_EVENT_WINDOW_RESIZED) {
                     nt_screen_resize(screen, ev.data.window.w, ev.data.window.h);
-                } else if (ev.type == NG_EVENT_KEY_DOWN) {
+                } else if (ev.type == NUI_INPUT_EVENT_KEY_DOWN) {
                     int key = ev.data.key.keycode;
                     if (key == 27) running = false; // ESC
                     if (key == 38) { if (selected_idx > 0) selected_idx--; } // UP
                     if (key == 40) { if (selected_idx < num_files - 1) selected_idx++; } // DOWN
-                } else if (ev.type == NG_EVENT_TEXT_INPUT) {
+                } else if (ev.type == NUI_INPUT_EVENT_TEXT_INPUT) {
                     char c = ev.data.text[0];
                     if (c == 'q' || c == 'Q') running = false;
                     if (c == 'k' || c == 'K') { if (selected_idx > 0) selected_idx--; }
                     if (c == 'j' || c == 'J') { if (selected_idx < num_files - 1) selected_idx++; }
-                } else if (ev.type == NG_EVENT_MOUSE_WHEEL) {
+                } else if (ev.type == NUI_INPUT_EVENT_MOUSE_WHEEL) {
                     // Wheel up (dy > 0) moves the selection up.
                     if (ev.data.wheel.dy > 0 && selected_idx > 0) selected_idx--;
                     if (ev.data.wheel.dy < 0 && selected_idx < num_files - 1) selected_idx++;
-                } else if (ev.type == NG_EVENT_MOUSE_DOWN && ev.data.mouse_btn.button == 1) {
+                } else if (ev.type == NUI_INPUT_EVENT_MOUSE_DOWN && ev.data.mouse_btn.button == 1) {
                     int i = ev.data.mouse_btn.y - 3; // the list starts on row 3
                     if (i >= 0 && i < num_files) selected_idx = i;
                 }
-            } while (ue_poll_event(&ev));
+            } while (nui_input_poll_event(&ev));
         }
     }
     
     nt_screen_destroy(screen);
     nt_quit();
-    ue_quit();
+    nui_input_quit();
     
     return 0;
 }

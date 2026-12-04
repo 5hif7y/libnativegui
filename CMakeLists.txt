@@ -22,7 +22,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(COMMON_SOURCES
     src/antialiasing.c
     src/gw_draw.c
-    src/gw_events.c
+    src/nui_evt_backend.c
     src/gw_shapes.c
     src/gw_ui.c
 )
@@ -94,19 +94,26 @@ target_include_directories(nativegui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 # Link libraries
 target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
 
-# libnativeueis (ueis/): optional input-event library, its own target
-# (nativeueis). libnativegui does not depend on it. ON by default: it has no
-# dependencies beyond the C library and the OS, and building it keeps it
-# compiling; turn it off when embedding libnativegui alone.
-option(NATIVEGUI_BUILD_UEIS "Build the optional libnativeueis sub-library (ueis/)" ON)
-if(NATIVEGUI_BUILD_UEIS)
-    add_subdirectory(ueis)
+# Input module (input/, formerly libnativeueis in ueis/): optional
+# input-event library, its own target (nui_input; the bridge to the event
+# loop is nui_input_evt_backend). libnativegui does not depend on it. ON by
+# default: it has no dependencies beyond the C library and the OS, and
+# building it keeps it compiling; turn it off when embedding libnativegui
+# alone. NATIVEGUI_BUILD_UEIS, the option's name before the nui_ rename, is
+# still honoured when set to OFF (its only use), with a deprecation warning.
+option(NATIVEGUI_BUILD_INPUT "Build the optional input module (input/, target nui_input; formerly libnativeueis)" ON)
+if(DEFINED NATIVEGUI_BUILD_UEIS AND NOT NATIVEGUI_BUILD_UEIS)
+    message(DEPRECATION "NATIVEGUI_BUILD_UEIS is deprecated: use NATIVEGUI_BUILD_INPUT=OFF")
+    set(NATIVEGUI_BUILD_INPUT OFF)
+endif()
+if(NATIVEGUI_BUILD_INPUT)
+    add_subdirectory(input)
 endif()
 
 # libnativetui (tui/): optional terminal UI renderer, its own target
-# (nativetui), on libnativeueis (pulled in by tui/ if NATIVEGUI_BUILD_UEIS
-# is off). ON by default, like ueis/: no dependencies beyond the OS. Its
-# demos are the example group examples/tui/.
+# (nativetui), on the input module nui_input (pulled in by tui/ if
+# NATIVEGUI_BUILD_INPUT is off). ON by default, like input/: no dependencies
+# beyond the OS. Its demos are the example group examples/tui/.
 option(NATIVEGUI_BUILD_TUI "Build the optional libnativetui sub-library (tui/)" ON)
 if(NATIVEGUI_BUILD_TUI)
     add_subdirectory(tui)

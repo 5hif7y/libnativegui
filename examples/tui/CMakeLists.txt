@@ -1,4 +1,4 @@
-# Terminal UI demos on libnativetui + libnativeueis (interactive; quit with
+# Terminal UI demos on libnativetui + nui_input (interactive; quit with
 # q or Esc). Built when libnativetui is (NATIVEGUI_BUILD_TUI).
 if(TARGET nativetui)
     foreach(demo neovim_like tmux_like yazi_like)

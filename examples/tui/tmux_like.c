@@ -36,7 +36,7 @@ void draw_box(NT_VirtualScreen* screen, int x, int y, int w, int h, NT_Color bor
 }
 
 int main(void) {
-    ue_init(UE_SUBSYS_TUI);
+    nui_input_init(NUI_INPUT_SUBSYS_TUI);
     nt_init();
     
     int w = 80;
@@ -89,32 +89,32 @@ int main(void) {
         
         nt_render(screen);
         
-        NG_Event ev;
-        if (ue_wait_event(&ev)) {
+        NuiInputEvent ev;
+        if (nui_input_wait_event(&ev)) {
             do {
-                if (ev.type == NG_EVENT_QUIT) {
+                if (ev.type == NUI_INPUT_EVENT_QUIT) {
                     running = false;
-                } else if (ev.type == NG_EVENT_WINDOW_RESIZED) {
+                } else if (ev.type == NUI_INPUT_EVENT_WINDOW_RESIZED) {
                     nt_screen_resize(screen, ev.data.window.w, ev.data.window.h);
-                } else if (ev.type == NG_EVENT_KEY_DOWN) {
+                } else if (ev.type == NUI_INPUT_EVENT_KEY_DOWN) {
                     int key = ev.data.key.keycode;
                     if (key == 27) running = false; // ESC
                     if (key == 9) active_pane = (active_pane + 1) % 3; // TAB
-                } else if (ev.type == NG_EVENT_TEXT_INPUT) {
+                } else if (ev.type == NUI_INPUT_EVENT_TEXT_INPUT) {
                     char c = ev.data.text[0];
                     if (c == 'q' || c == 'Q') running = false;
-                } else if (ev.type == NG_EVENT_MOUSE_DOWN && ev.data.mouse_btn.button == 1) {
+                } else if (ev.type == NUI_INPUT_EVENT_MOUSE_DOWN && ev.data.mouse_btn.button == 1) {
                     // Click a pane to focus it.
                     int mx = ev.data.mouse_btn.x, my = ev.data.mouse_btn.y;
                     if (mx < half_w) active_pane = 0;
                     else active_pane = my < half_h ? 1 : 2;
                 }
-            } while (ue_poll_event(&ev));
+            } while (nui_input_poll_event(&ev));
         }
     }
     
     nt_screen_destroy(screen);
     nt_quit();
-    ue_quit();
+    nui_input_quit();
     return 0;
 }

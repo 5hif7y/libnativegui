@@ -4,7 +4,7 @@
 #include <stdint.h>
 #include <stddef.h>
 #include <stdbool.h>
-#include "ueis.h"
+#include "nui_input.h"
 
 #ifdef __cplusplus
 extern "C" {

@@ -444,9 +444,9 @@ void GW_SetWindowTitle(GW_Window* win, const char* title) {
 }
 
 // Native event source; the public GW_WaitEvent / GW_PollEvent /
-// GW_WaitEventTimeout (gw_events.c) call these unless an event backend is
-// installed (GW_SetEventBackend).
-int gw_native_wait_event(GW_Event* event) {
+// GW_WaitEventTimeout (nui_evt_backend.c) call these unless an event
+// backend is installed (nui_evt_set_backend).
+int nui__evt_native_wait_event(GW_Event* event) {
     if (!event) return 0;
     
     if (pop_event(event)) {
@@ -467,7 +467,7 @@ int gw_native_wait_event(GW_Event* event) {
     return 0;
 }
 
-int gw_native_poll_event(GW_Event* event) {
+int nui__evt_native_poll_event(GW_Event* event) {
     if (!event) return 0;
     
     if (pop_event(event)) {
@@ -490,13 +490,13 @@ int gw_native_poll_event(GW_Event* event) {
 // Extension: GW_WaitEvent with a timeout. Sleeps in MsgWaitForMultipleObjects,
 // so posted user events, timers and input all wake it; so does wake (an event
 // backend's HANDLE), which ends the wait with GW_EVENT_NONE.
-int gw_native_wait_event_timeout(GW_Event* event, int timeout_ms, intptr_t wake) {
+int nui__evt_native_wait_event_timeout(GW_Event* event, int timeout_ms, intptr_t wake) {
     if (!event) return 0;
-    if (timeout_ms < 0 && wake == GW_NO_WAKE) return gw_native_wait_event(event);
+    if (timeout_ms < 0 && wake == NUI__EVT_NO_WAKE) return nui__evt_native_wait_event(event);
     if (pop_event(event)) return 1;
 
     HANDLE handle = (HANDLE)wake;
-    DWORD nhandles = wake != GW_NO_WAKE ? 1 : 0;
+    DWORD nhandles = wake != NUI__EVT_NO_WAKE ? 1 : 0;
     ULONGLONG deadline = timeout_ms >= 0 ? GetTickCount64() + (ULONGLONG)timeout_ms : 0;
     for (;;) {
         MSG msg;
@@ -521,7 +521,7 @@ int gw_native_wait_event_timeout(GW_Event* event, int timeout_ms, intptr_t wake)
         if (nhandles && r == WAIT_FAILED) {
             // Bad wake handle: wait a short slice on the queue alone so the
             // caller re-polls the backend instead of spinning.
-            MsgWaitForMultipleObjectsEx(0, NULL, wait < GW_EVENTS_POLL_MS ? wait : GW_EVENTS_POLL_MS, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            MsgWaitForMultipleObjectsEx(0, NULL, wait < NUI_EVT_BACKEND_POLL_MS ? wait : NUI_EVT_BACKEND_POLL_MS, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             break;
         }
     }

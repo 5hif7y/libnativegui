@@ -19,7 +19,7 @@ VimMode mode = MODE_NORMAL;
 
 void init_text(void) {
     strcpy(text[0], "Welcome to the Neovim-like prototype!");
-    strcpy(text[1], "Built on top of libnativetui & libnativeueis.");
+    strcpy(text[1], "Built on top of libnativetui & nui_input.");
     strcpy(text[2], "");
     strcpy(text[3], "Press 'i' to enter INSERT mode.");
     strcpy(text[4], "Press 'ESC' to return to NORMAL mode.");
@@ -76,7 +76,7 @@ void enter(void) {
 }
 
 int main(void) {
-    ue_init(UE_SUBSYS_TUI);
+    nui_input_init(NUI_INPUT_SUBSYS_TUI);
     nt_init();
     
     int w = 80;
@@ -133,14 +133,14 @@ int main(void) {
         
         nt_render(screen);
         
-        NG_Event ev;
-        if (ue_wait_event(&ev)) {
+        NuiInputEvent ev;
+        if (nui_input_wait_event(&ev)) {
             do {
-                if (ev.type == NG_EVENT_QUIT) running = false;
-                else if (ev.type == NG_EVENT_WINDOW_RESIZED) {
+                if (ev.type == NUI_INPUT_EVENT_QUIT) running = false;
+                else if (ev.type == NUI_INPUT_EVENT_WINDOW_RESIZED) {
                     nt_screen_resize(screen, ev.data.window.w, ev.data.window.h);
                 }
-                else if (ev.type == NG_EVENT_KEY_DOWN) {
+                else if (ev.type == NUI_INPUT_EVENT_KEY_DOWN) {
                     int k = ev.data.key.keycode;
                     if (k != 'I') skip_text = 0;
                     if (k == 27) { // ESC
@@ -172,13 +172,13 @@ int main(void) {
                     int max_cx = (mode == MODE_NORMAL) ? (len > 0 ? len - 1 : 0) : len;
                     if (cx > max_cx) cx = max_cx;
                 }
-                else if (ev.type == NG_EVENT_MOUSE_WHEEL) {
+                else if (ev.type == NUI_INPUT_EVENT_MOUSE_WHEEL) {
                     if (ev.data.wheel.dy > 0 && cy > 0) cy--;
                     if (ev.data.wheel.dy < 0 && cy < num_lines - 1) cy++;
                     int len = (int)strlen(text[cy]);
                     if (cx > len) cx = len;
                 }
-                else if (ev.type == NG_EVENT_TEXT_INPUT) {
+                else if (ev.type == NUI_INPUT_EVENT_TEXT_INPUT) {
                     if (skip_text) {
                         skip_text = 0;
                     } else if (mode == MODE_INSERT) {
@@ -189,12 +189,12 @@ int main(void) {
                         }
                     }
                 }
-            } while (ue_poll_event(&ev));
+            } while (nui_input_poll_event(&ev));
         }
     }
     
     nt_screen_destroy(screen);
     nt_quit();
-    ue_quit();
+    nui_input_quit();
     return 0;
 }

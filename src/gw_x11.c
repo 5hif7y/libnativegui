@@ -618,13 +618,13 @@ static void pump_x(void) {
 }
 
 // Native event source; the public GW_WaitEvent / GW_PollEvent /
-// GW_WaitEventTimeout (gw_events.c) call these unless an event backend is
-// installed (GW_SetEventBackend). wake (an event backend's fd) joins the
-// select() and ends the wait with GW_EVENT_NONE when readable.
-int gw_native_wait_event_timeout(GW_Event* event, int timeout_ms, intptr_t wake) {
+// GW_WaitEventTimeout (nui_evt_backend.c) call these unless an event
+// backend is installed (nui_evt_set_backend). wake (an event backend's fd)
+// joins the select() and ends the wait with GW_EVENT_NONE when readable.
+int nui__evt_native_wait_event_timeout(GW_Event* event, int timeout_ms, intptr_t wake) {
     if (!event) return 0;
     if (pop_event(event)) return 1;
-    int wake_fd = wake != GW_NO_WAKE ? (int)wake : -1;
+    int wake_fd = wake != NUI__EVT_NO_WAKE ? (int)wake : -1;
     if (!global_dpy) {
         // No windows: nothing to wait for but the backend's fd, if any.
         if (wake_fd < 0) return 0;
@@ -684,15 +684,15 @@ int gw_native_wait_event_timeout(GW_Event* event, int timeout_ms, intptr_t wake)
     return 0;
 }
 
-int gw_native_wait_event(GW_Event* event) {
+int nui__evt_native_wait_event(GW_Event* event) {
     if (!event) return 0;
     if (pop_event(event)) return 1;
     if (!global_dpy) return 0;
     // Same loop as WaitEventTimeout, without a deadline.
-    return gw_native_wait_event_timeout(event, -1, GW_NO_WAKE);
+    return nui__evt_native_wait_event_timeout(event, -1, NUI__EVT_NO_WAKE);
 }
 
-int gw_native_poll_event(GW_Event* event) {
+int nui__evt_native_poll_event(GW_Event* event) {
     if (!event) return 0;
 
     if (pop_event(event)) {

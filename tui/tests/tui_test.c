@@ -4,7 +4,7 @@
 // a terminal (diff rendering, cursor moves, styles, OSC 8 hyperlinks).
 //
 // Build: CMake target tui_test (tui/CMakeLists.txt), or
-//   cc -Iueis/include -Itui/include tui/tests/tui_test.c build/tui/libnativetui.a build/ueis/libnativeueis.a -o build/tui_test
+//   cc -Iinput/include -Itui/include tui/tests/tui_test.c build/tui/libnativetui.a build/input/libnui_input.a -o build/tui_test
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

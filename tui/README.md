@@ -7,7 +7,7 @@ the cells that changed since the last frame are sent, as standard VT/ANSI
 sequences (on Windows through `ENABLE_VIRTUAL_TERMINAL_PROCESSING`).
 
 It is an optional part of libnativegui (CMake option `NATIVEGUI_BUILD_TUI`,
-target `nativetui`). Input comes from libnativeueis (`ueis/`), which
+target `nativetui`). Input comes from the input module `nui_input` (`input/`), which
 `nativetui.h` includes.
 
 ## Features
@@ -27,13 +27,13 @@ target `nativetui`). Input comes from libnativeueis (`ueis/`), which
 `yazi_like` (file list). Built with the examples (`tui_neovim_like`...).
 
 ## Build Instructions
-From libnativegui (default ON, together with `ueis/`):
+From libnativegui (default ON, together with `input/`):
 
 ```sh
 cmake -S . -B build && cmake --build build
 ```
 
-or on its own (pulls in `../ueis`):
+or on its own (pulls in `../input`):
 
 ```sh
 cmake -S tui -B build-tui && cmake --build build-tui
@@ -46,7 +46,7 @@ Include `nativetui.h` and link against `nativetui`.
 #include <nativetui.h>
 
 int main() {
-    ue_init(UE_SUBSYS_TUI);
+    nui_input_init(NUI_INPUT_SUBSYS_TUI);
     nt_init();
     int w = 80, h = 24;
     nt_get_terminal_size(&w, &h);
@@ -60,12 +60,12 @@ int main() {
     // Push buffer to screen efficiently
     nt_render(vs);
     
-    NG_Event ev;
-    while (ue_wait_event(&ev) && ev.type != NG_EVENT_QUIT && ev.type != NG_EVENT_KEY_DOWN) {}
+    NuiInputEvent ev;
+    while (nui_input_wait_event(&ev) && ev.type != NUI_INPUT_EVENT_QUIT && ev.type != NUI_INPUT_EVENT_KEY_DOWN) {}
     
     nt_screen_destroy(vs);
     nt_quit();
-    ue_quit();
+    nui_input_quit();
     return 0;
 }
 ```
