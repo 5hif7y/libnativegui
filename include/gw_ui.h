@@ -29,6 +29,7 @@
  */
 
 #include "gw.h"
+#include "gw_gapbuffer.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -161,9 +162,109 @@ void GWUI_Progress(GWUI* ui, float value, uint32_t color);
 // Interaction on an arbitrary rect (custom widgets): 1 if clicked; hovered
 // and held (may be NULL) report the state.
 int GWUI_Interact(GWUI* ui, GWUI_Id id, GWUI_Rect r, int* hovered, int* held);
-// Mouse position and whether r contains it (and is not covered by a popup).
+// Mouse position and whether r contains it (and is not covered by a popup
+// or, outside a modal, by an open modal).
 void GWUI_MousePos(GWUI* ui, int* x, int* y);
 int  GWUI_MouseOver(GWUI* ui, GWUI_Rect r);
+
+/* ---- Extensions (feature/ui-widgets) ---------------------------------------
+ * Ported from FTIRdex (gui_render.c / main.c), native-notes (gap buffer)
+ * and the backport design docs, rebuilt on the GWUI model above. */
+
+// Rect helpers. RectContains is the plain hit test (x in [r.x, r.x + r.w));
+// FitRect is the largest rect of aspect w:h centered in r (letterbox).
+int       GWUI_RectContains(GWUI_Rect r, int x, int y);
+GWUI_Rect GWUI_FitRect(GWUI_Rect r, int w, int h);
+
+// Theme as process-wide state. GWUI_SetGlobalTheme sets the theme every
+// GWUI starts with (GWUI_Create; also the built-in X11 dialogs) and applies
+// it to every live GWUI, asking their windows to redraw (NULL = back to
+// GWUI_DefaultTheme). GWUI_SetTheme still overrides it for one GWUI.
+GWUI_Theme GWUI_LightTheme(void);
+void       GWUI_SetGlobalTheme(const GWUI_Theme* theme);
+GWUI_Theme GWUI_GetGlobalTheme(void);
+
+// Images. DrawImageFit draws img as large as fits in r keeping its aspect
+// ratio, scaled by zoom (1 = fit) around r's center and clipped to r.
+// WheelZoom: while the pointer is over r, the wheel multiplies *zoom by 1.1
+// per notch, clamped to [min_zoom, max_zoom]; returns 1 if it changed.
+void GWUI_DrawImageFit(GWUI* ui, GWUI_Rect r, GW_Image* img, float zoom);
+int  GWUI_WheelZoom(GWUI* ui, GWUI_Rect r, float* zoom, float min_zoom, float max_zoom);
+
+// Splitter: divides r into two panes with a draggable bar. *pos is the
+// size of the first pane in pixels (left or top), clamped so the panes keep
+// min_a and min_b. a and b (may be NULL) get the panes. Returns 1 when *pos
+// changed (dragged, or clamped after r shrank).
+#define GWUI_SPLIT_LEFT_RIGHT 0
+#define GWUI_SPLIT_TOP_BOTTOM 1
+int GWUI_Splitter(GWUI* ui, const char* id, GWUI_Rect r, int dir, int* pos,
+                  int min_a, int min_b, GWUI_Rect* a, GWUI_Rect* b);
+
+// Stand-alone scrollbar in r (vertical if vertical != 0) for content px
+// of which view px are visible; *offset is the scroll position. Drag the
+// thumb, or press on the track to move a page. Returns 1 when *offset
+// changed. Draws nothing when everything is visible.
+int GWUI_Scrollbar(GWUI* ui, const char* id, GWUI_Rect r, int vertical, int content, int view, int* offset);
+
+// Drop-down menus (same popup as GWUI_Select). MenuButton is a button that
+// opens a list of actions: it returns the index chosen this frame, else -1;
+// an empty item "" is a separator. MultiSelect is a drop-down list with a
+// checkbox per item that stays open while items are toggled (checked[i] is
+// 0/1); it returns 1 when a flag changed.
+int GWUI_MenuButton(GWUI* ui, const char* label, const char** items, int count);
+int GWUI_MultiSelect(GWUI* ui, const char* id, const char** items, int count, int* checked);
+
+// Modal view: a w x h card (clamped to the window) centered over the
+// dimmed window, with a title bar. Call it last in the frame (it draws on
+// top); while it is open, widgets outside it get no mouse input. Returns 1
+// if it is open: then lay out its content and call GWUI_EndModal. With
+// open != NULL it has a close button and also closes on Esc or a click
+// outside it (*open = 0); with open == NULL only the program closes it.
+int  GWUI_BeginModal(GWUI* ui, const char* title, int w, int h, int* open);
+void GWUI_EndModal(GWUI* ui);
+
+// Table view: header, zebra rows, vertical scrolling (wheel, scrollbar) and
+// horizontal scrolling when the columns are wider than r. Only the visible
+// rows [*first, *end) are drawn by the program:
+//
+//     GWUI_BeginTable(ui, "peaks", r, cols, 3, nrows, 0, &first, &end);
+//     for (int i = first; i < end; i++) {
+//         GWUI_PushIDInt(ui, i);
+//         if (GWUI_TableRow(ui, i, i == sel)) sel = i;   // click selects
+//         GWUI_TableText(ui, 0, rows[i].name, 0);       // a text cell...
+//         GWUI_Checkbox(ui, "##on", &rows[i].on);        // ...or a widget
+//         GWUI_PopID(ui);                               // in column 1
+//     }
+//     GWUI_EndTable(ui);
+//
+// After GWUI_TableRow the layout cells are the row's columns, in order
+// (GWUI_TableText on the next one moves past it). A
+// column of width 0 shares the free width; columns with a fixed width can
+// be resized by dragging their header's right edge (cols[i].width changes).
+// row_height 0 = theme row height. The scroll position is GWUI_GetScroll /
+// GWUI_SetScroll with the table's id. Tables do not nest.
+typedef struct {
+    const char* title;
+    int width;
+    int align;            // GWUI_ALIGN_*
+} GWUI_Column;
+void GWUI_BeginTable(GWUI* ui, const char* id, GWUI_Rect r, GWUI_Column* cols, int ncols,
+                     int nrows, int row_height, int* first, int* end);
+// Starts a row: draws its background (selected / hover / zebra) and sets the
+// layout to its cells. Returns 1 when the row was clicked outside any widget
+// in it (GWUI_LastClickWasDouble tells a double click).
+int  GWUI_TableRow(GWUI* ui, int row, int selected);
+GWUI_Rect GWUI_TableCell(GWUI* ui, int col);
+// Text in a cell of the current row, aligned as its column; color 0 = theme text.
+void GWUI_TableText(GWUI* ui, int col, const char* text, uint32_t color);
+void GWUI_EndTable(GWUI* ui);
+
+// Multi-line text editor in the next cell (set its height with GWUI_Row)
+// editing buf (UTF-8; the program owns it). Click / drag / Shift+click to
+// select, arrows, Home/End (Ctrl: whole text), PageUp/PageDown, Ctrl+A/C/X/V,
+// Enter, Tab (4 spaces), wheel and scrollbar. No word wrap: long lines
+// scroll horizontally with the caret. Returns GWUI_TEXT_CHANGED when edited.
+int GWUI_TextArea(GWUI* ui, const char* id, GW_GapBuffer* buf);
 
 #ifdef __cplusplus
 }
