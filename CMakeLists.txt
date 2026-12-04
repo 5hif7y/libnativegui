@@ -108,6 +108,10 @@ option(NATIVEGUI_BUILD_EXAMPLES "Build examples/ (demos and automated tests)" ${
 if(NATIVEGUI_BUILD_EXAMPLES)
     find_package(Threads)
     enable_testing()
+    # Tests that show windows on screen (see the LABELS below). On Win32 the
+    # built-in dialogs are the system ones and only gw_save_ext_test --native
+    # (opt-in, not run by ctest) shows one; on X11 these map real windows.
+    set(NATIVEGUI_VISIBLE_TESTS gw_dialog_test gw_save_ext_test)
     file(GLOB NATIVEGUI_EXAMPLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*.c)
     foreach(src IN LISTS NATIVEGUI_EXAMPLE_SOURCES)
         get_filename_component(ex ${src} NAME_WE)
@@ -119,6 +123,15 @@ if(NATIVEGUI_BUILD_EXAMPLES)
         endif()
         if(ex MATCHES "_test$")
             add_test(NAME ${ex} COMMAND ${ex})
+            # "visible": the test maps windows on screen (dialogs, popup
+            # menus, tray), so it shows up on the desktop (on WSLg too).
+            # Every other test uses hidden windows or offscreen buffers.
+            # Silent run: ctest -LE visible
+            if(ex IN_LIST NATIVEGUI_VISIBLE_TESTS)
+                set_tests_properties(${ex} PROPERTIES LABELS visible)
+            else()
+                set_tests_properties(${ex} PROPERTIES LABELS headless)
+            endif()
         endif()
     endforeach()
     # Example groups with their own build (examples/<group>/CMakeLists.txt).
