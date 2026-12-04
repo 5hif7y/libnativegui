@@ -334,4 +334,8 @@ char* GW_ShowSaveFileDialogEx(GW_Window* parent, const char* title, const char* 
 }
 #endif
 
+// Pluggable event backend (module evt: NuiEventBackend, nui_evt_set_backend),
+// in its own header; included here so gw.h keeps declaring everything.
+#include "nui_evt_backend.h"
+
 #endif // GW_H

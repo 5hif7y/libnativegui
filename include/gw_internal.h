@@ -43,6 +43,17 @@ typedef int (*GW_X11_EventHook)(void* xevent);
 void gw_x11_add_event_hook(GW_X11_EventHook hook);
 #endif
 
+// Native event source of the platform backend (gw_win32.c / gw_x11.c),
+// bypassing nui_evt_set_backend; the public GW_*Event calls
+// (nui_evt_backend.c) dispatch to these or to the installed backend. wake is
+// an extra OS wait object (Win32 HANDLE, POSIX fd) that also ends a wait, or
+// NUI__EVT_NO_WAKE: when it fires the wait returns 0 with GW_EVENT_NONE.
+// Without windows the X11 wait returns at once unless a wake object is given.
+#define NUI__EVT_NO_WAKE ((intptr_t)-1)
+int nui__evt_native_poll_event(GW_Event* event);
+int nui__evt_native_wait_event(GW_Event* event);
+int nui__evt_native_wait_event_timeout(GW_Event* event, int timeout_ms, intptr_t wake);
+
 #ifdef _WIN32
 // Private window messages of the Win32 backend (WM_APP + n).
 #define GW_WM_USER_EVENT (0x8000 + 1)

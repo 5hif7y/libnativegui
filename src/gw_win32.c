@@ -459,7 +459,10 @@ void GW_SetWindowTitle(GW_Window* win, const char* title) {
     SetWindowTextW((HWND)win->hwnd, wtitle);
 }
 
-int GW_WaitEvent(GW_Event* event) {
+// Native event source; the public GW_WaitEvent / GW_PollEvent /
+// GW_WaitEventTimeout (nui_evt_backend.c) call these unless an event
+// backend is installed (nui_evt_set_backend).
+int nui__evt_native_wait_event(GW_Event* event) {
     if (!event) return 0;
     
     if (pop_event(event)) {
@@ -480,7 +483,7 @@ int GW_WaitEvent(GW_Event* event) {
     return 0;
 }
 
-int GW_PollEvent(GW_Event* event) {
+int nui__evt_native_poll_event(GW_Event* event) {
     if (!event) return 0;
     
     if (pop_event(event)) {
@@ -501,13 +504,16 @@ int GW_PollEvent(GW_Event* event) {
 }
 
 // Extension: GW_WaitEvent with a timeout. Sleeps in MsgWaitForMultipleObjects,
-// so posted user events, timers and input all wake it.
-int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
+// so posted user events, timers and input all wake it; so does wake (an event
+// backend's HANDLE), which ends the wait with GW_EVENT_NONE.
+int nui__evt_native_wait_event_timeout(GW_Event* event, int timeout_ms, intptr_t wake) {
     if (!event) return 0;
-    if (timeout_ms < 0) return GW_WaitEvent(event);
+    if (timeout_ms < 0 && wake == NUI__EVT_NO_WAKE) return nui__evt_native_wait_event(event);
     if (pop_event(event)) return 1;
 
-    ULONGLONG deadline = GetTickCount64() + (ULONGLONG)timeout_ms;
+    HANDLE handle = (HANDLE)wake;
+    DWORD nhandles = wake != NUI__EVT_NO_WAKE ? 1 : 0;
+    ULONGLONG deadline = timeout_ms >= 0 ? GetTickCount64() + (ULONGLONG)timeout_ms : 0;
     for (;;) {
         MSG msg;
         while (PeekMessageW(&msg, NULL, 0, 0, PM_REMOVE)) {
@@ -520,9 +526,20 @@ int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
             DispatchMessageW(&msg);
             if (pop_event(event)) return 1;
         }
-        ULONGLONG now = GetTickCount64();
-        if (now >= deadline) break;
-        MsgWaitForMultipleObjectsEx(0, NULL, (DWORD)(deadline - now), QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        DWORD wait = INFINITE;
+        if (timeout_ms >= 0) {
+            ULONGLONG now = GetTickCount64();
+            if (now >= deadline) break;
+            wait = (DWORD)(deadline - now);
+        }
+        DWORD r = MsgWaitForMultipleObjectsEx(nhandles, nhandles ? &handle : NULL, wait, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        if (nhandles && r == WAIT_OBJECT_0) break; // the event backend has input
+        if (nhandles && r == WAIT_FAILED) {
+            // Bad wake handle: wait a short slice on the queue alone so the
+            // caller re-polls the backend instead of spinning.
+            MsgWaitForMultipleObjectsEx(0, NULL, wait < NUI_EVT_BACKEND_POLL_MS ? wait : NUI_EVT_BACKEND_POLL_MS, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+            break;
+        }
     }
     memset(event, 0, sizeof(*event));
     event->type = GW_EVENT_NONE;

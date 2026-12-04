@@ -10,6 +10,7 @@ OBJS = \
     gw_win32.obj \
     gw_win32_ext.obj \
     gw_draw.obj \
+    nui_evt_backend.obj \
     gw_shapes.obj \
     gw_ui.obj \
     nui_gapbuf.obj \
