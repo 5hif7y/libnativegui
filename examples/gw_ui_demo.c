@@ -67,7 +67,7 @@ typedef struct {
     GWUI_Column cols[3];
     int table_sel;
     int show[2];             // Allowed, Blocked
-    GW_GapBuffer* notes;
+    NuiGapBuf* notes;
     float zoom;
     int light, about_open;
 } State;
@@ -89,7 +89,7 @@ static void widgets_page(GWUI* ui, State* s, GW_Image* picture, GW_Font* big) {
     GWUI_LabelEx(ui, "Widgets", big, t->text, GWUI_ALIGN_LEFT);
     static const char* actions[] = { "Clear notes", "Reset layout", "", "About..." };
     int act = GWUI_MenuButton(ui, "Actions", actions, 4);
-    if (act == 0) GW_GapBufferSetText(s->notes, "", 0);
+    if (act == 0) nui_gapbuf_set_text(s->notes, "", 0);
     if (act == 1) { s->split_main = 520; s->split_right = 220; s->zoom = 1.0f; }
     if (act == 3) s->about_open = 1;
     static const char* kinds[] = { "Allowed", "Blocked" };
@@ -301,9 +301,9 @@ int main(int argc, char** argv) {
     s.table_sel = -1;
     s.show[0] = s.show[1] = 1;
     s.zoom = 1.0f;
-    s.notes = GW_CreateGapBuffer(256);
+    s.notes = nui_gapbuf_create(256);
     const char* hello = "Type here: arrows, Shift to select, Ctrl+A/C/X/V,\nPageUp/PageDown, wheel and scrollbar.\n";
-    GW_GapBufferSetText(s.notes, hello, strlen(hello));
+    nui_gapbuf_set_text(s.notes, hello, strlen(hello));
     if (shot) {
         // Render one frame of a page without showing anything, then exit.
         // Page 4 = the widgets page in the light theme with its modal open.
@@ -352,7 +352,7 @@ int main(int argc, char** argv) {
     }
     GW_DestroyTrayIcon(tray);
     for (int i = 0; i < 5; i++) GW_FreeImage(icons[i]);
-    GW_FreeGapBuffer(s.notes);
+    nui_gapbuf_destroy(s.notes);
     GWUI_Destroy(ui);
     if (big != font) GW_FreeFont(big);
     GW_FreeFont(font); GW_FreeFont(small);

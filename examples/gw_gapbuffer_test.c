@@ -1,4 +1,4 @@
-// Automated checks for the gap buffer (include/gw_gapbuffer.h,
+// Automated checks for the gap buffer nui_gapbuf (include/nui_gapbuf.h,
 // feature/ui-widgets): inserts and deletes around a moving gap, growth,
 // clamped positions, copy, set text, version. No window, no display.
 //
@@ -10,51 +10,51 @@
 #include <stdlib.h>
 #include <string.h>
 #include "gw.h"
-#include "gw_gapbuffer.h"
+#include "nui_gapbuf.h"
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 static void test_gap_buffer(void) {
-    GW_GapBuffer* gb = GW_CreateGapBuffer(4);
-    CHECK(gb && GW_GapBufferLength(gb) == 0, "empty gap buffer");
-    unsigned v0 = GW_GapBufferVersion(gb);
-    GW_GapBufferInsert(gb, 0, "hello", 5);
-    GW_GapBufferInsert(gb, 5, " world", 6);
-    GW_GapBufferInsert(gb, 0, ">", 1);
-    char* t = GW_GapBufferGetText(gb);
+    NuiGapBuf* gb = nui_gapbuf_create(4);
+    CHECK(gb && nui_gapbuf_length(gb) == 0, "empty gap buffer");
+    unsigned v0 = nui_gapbuf_version(gb);
+    nui_gapbuf_insert(gb, 0, "hello", 5);
+    nui_gapbuf_insert(gb, 5, " world", 6);
+    nui_gapbuf_insert(gb, 0, ">", 1);
+    char* t = nui_gapbuf_get_text(gb);
     CHECK(t && strcmp(t, ">hello world") == 0, "inserts: '%s'", t ? t : "");
     GW_Free(t);
-    CHECK(GW_GapBufferVersion(gb) != v0, "version changes on edits");
-    CHECK(GW_GapBufferAt(gb, 1) == 'h' && GW_GapBufferAt(gb, 11) == 'd' && GW_GapBufferAt(gb, 12) == 0, "at");
-    GW_GapBufferDelete(gb, 0, 1);
-    GW_GapBufferDelete(gb, 5, 100); // clamped to the end
+    CHECK(nui_gapbuf_version(gb) != v0, "version changes on edits");
+    CHECK(nui_gapbuf_at(gb, 1) == 'h' && nui_gapbuf_at(gb, 11) == 'd' && nui_gapbuf_at(gb, 12) == 0, "at");
+    nui_gapbuf_delete(gb, 0, 1);
+    nui_gapbuf_delete(gb, 5, 100); // clamped to the end
     char out[8] = { 0 };
-    size_t n = GW_GapBufferCopy(gb, 1, 3, out);
-    CHECK(GW_GapBufferLength(gb) == 5 && n == 3 && memcmp(out, "ell", 3) == 0, "delete + copy: %d '%.3s'", (int)GW_GapBufferLength(gb), out);
+    size_t n = nui_gapbuf_copy(gb, 1, 3, out);
+    CHECK(nui_gapbuf_length(gb) == 5 && n == 3 && memcmp(out, "ell", 3) == 0, "delete + copy: %d '%.3s'", (int)nui_gapbuf_length(gb), out);
     // Grow past the capacity many times, with the gap in the middle.
     char* big = (char*)malloc(100000);
     memset(big, 'x', 100000);
-    CHECK(GW_GapBufferInsert(gb, 2, big, 100000), "big insert");
+    CHECK(nui_gapbuf_insert(gb, 2, big, 100000), "big insert");
     free(big);
-    CHECK(GW_GapBufferLength(gb) == 100005 && GW_GapBufferAt(gb, 2) == 'x' && GW_GapBufferAt(gb, 100002) == 'l'
-          && GW_GapBufferAt(gb, 1) == 'e', "after growing");
-    GW_GapBufferDelete(gb, 2, 100000);
-    GW_GapBufferInsert(gb, 999, "!", 1); // past the end = append
-    t = GW_GapBufferGetText(gb);
+    CHECK(nui_gapbuf_length(gb) == 100005 && nui_gapbuf_at(gb, 2) == 'x' && nui_gapbuf_at(gb, 100002) == 'l'
+          && nui_gapbuf_at(gb, 1) == 'e', "after growing");
+    nui_gapbuf_delete(gb, 2, 100000);
+    nui_gapbuf_insert(gb, 999, "!", 1); // past the end = append
+    t = nui_gapbuf_get_text(gb);
     CHECK(t && strcmp(t, "hello!") == 0, "delete back + append: '%s'", t ? t : "");
     GW_Free(t);
-    CHECK(GW_GapBufferSetText(gb, "abc", 3) && GW_GapBufferLength(gb) == 3 && GW_GapBufferAt(gb, 2) == 'c', "set text");
-    GW_GapBufferDelete(gb, 3, 1); // at the end: no-op
-    CHECK(GW_GapBufferLength(gb) == 3, "delete at the end is a no-op");
-    GW_FreeGapBuffer(gb);
-    GW_FreeGapBuffer(NULL);
+    CHECK(nui_gapbuf_set_text(gb, "abc", 3) && nui_gapbuf_length(gb) == 3 && nui_gapbuf_at(gb, 2) == 'c', "set text");
+    nui_gapbuf_delete(gb, 3, 1); // at the end: no-op
+    CHECK(nui_gapbuf_length(gb) == 3, "delete at the end is a no-op");
+    nui_gapbuf_destroy(gb);
+    nui_gapbuf_destroy(NULL);
 }
 
 int main(void) {
     test_gap_buffer();
     // Many small edits at moving positions against a plain string.
-    GW_GapBuffer* gb = GW_CreateGapBuffer(1);
+    NuiGapBuf* gb = nui_gapbuf_create(1);
     char ref[2048] = "";
     unsigned seed = 12345;
     int ok = 1;
@@ -67,19 +67,19 @@ int main(void) {
             size_t n = 1 + ((seed >> 16) & 1);
             memmove(ref + pos + n, ref + pos, len - pos + 1);
             memcpy(ref + pos, ins, n);
-            GW_GapBufferInsert(gb, pos, ins, n);
+            nui_gapbuf_insert(gb, pos, ins, n);
         } else {
             size_t n = (seed >> 24) % 4;
             if (pos + n > len) n = len - pos;
             memmove(ref + pos, ref + pos + n, len - pos - n + 1);
-            GW_GapBufferDelete(gb, pos, n);
+            nui_gapbuf_delete(gb, pos, n);
         }
-        char* t = GW_GapBufferGetText(gb);
+        char* t = nui_gapbuf_get_text(gb);
         ok = t && strcmp(t, ref) == 0;
         GW_Free(t);
     }
-    CHECK(ok && GW_GapBufferLength(gb) == strlen(ref), "3000 random edits match a plain string (%d bytes)", (int)strlen(ref));
-    GW_FreeGapBuffer(gb);
+    CHECK(ok && nui_gapbuf_length(gb) == strlen(ref), "3000 random edits match a plain string (%d bytes)", (int)strlen(ref));
+    nui_gapbuf_destroy(gb);
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

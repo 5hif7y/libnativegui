@@ -29,7 +29,7 @@
  */
 
 #include "gw.h"
-#include "gw_gapbuffer.h"
+#include "nui_gapbuf.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -264,7 +264,7 @@ void GWUI_EndTable(GWUI* ui);
 // select, arrows, Home/End (Ctrl: whole text), PageUp/PageDown, Ctrl+A/C/X/V,
 // Enter, Tab (4 spaces), wheel and scrollbar. No word wrap: long lines
 // scroll horizontally with the caret. Returns GWUI_TEXT_CHANGED when edited.
-int GWUI_TextArea(GWUI* ui, const char* id, GW_GapBuffer* buf);
+int GWUI_TextArea(GWUI* ui, const char* id, NuiGapBuf* buf);
 
 #ifdef __cplusplus
 }

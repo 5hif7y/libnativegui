@@ -54,7 +54,7 @@ typedef struct {
     GWUI_Column cols[3];
     int sel, on[100], first, end;
     // text area
-    GW_GapBuffer* gb;
+    NuiGapBuf* gb;
     int ta_result;
 } App;
 
@@ -174,7 +174,7 @@ static uint32_t px(int x, int y) {
 /* The text area's text (a static copy). */
 static const char* ta_text(App* a) {
     static char buf[4096];
-    char* t = GW_GapBufferGetText(a->gb);
+    char* t = nui_gapbuf_get_text(a->gb);
     snprintf(buf, sizeof(buf), "%s", t ? t : "(null)");
     GW_Free(t);
     return buf;
@@ -373,7 +373,7 @@ int main(void) {
     /* Text area (10, 10, 460, 200). */
     {
         a.mode = M_TEXT;
-        a.gb = GW_CreateGapBuffer(16);
+        a.gb = nui_gapbuf_create(16);
         char* saved_clip = GW_GetClipboardText(W);
         frame(ui, &a);
         click(ui, &a, 200, 30);
@@ -440,7 +440,7 @@ int main(void) {
         type_text(ui, &a, L"q");
         CHECK(!strchr(ta_text(&a), 'q') && a.ta_result == 0, "no typing while unfocused");
         if (saved_clip) { GW_SetClipboardText(W, saved_clip); GW_Free(saved_clip); }
-        GW_FreeGapBuffer(a.gb);
+        nui_gapbuf_destroy(a.gb);
     }
 
     GWUI_Destroy(ui);

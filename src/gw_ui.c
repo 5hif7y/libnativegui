@@ -121,7 +121,7 @@ struct GWUI {
     int ta_px;                // preferred caret x for Up / Down, -1 = none
     size_t* ta_lines;         // line starts of ta_buf at ta_version
     int ta_n, ta_cap;
-    const GW_GapBuffer* ta_buf;
+    const NuiGapBuf* ta_buf;
     unsigned ta_version;
     size_t ta_len;
 
@@ -1669,18 +1669,18 @@ static int ta_word(char c) {
     return u >= 0x80 || u == '_' || (u >= '0' && u <= '9') || (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z');
 }
 
-static size_t ta_next(const GW_GapBuffer* b, size_t pos) {
-    size_t len = GW_GapBufferLength(b);
+static size_t ta_next(const NuiGapBuf* b, size_t pos) {
+    size_t len = nui_gapbuf_length(b);
     if (pos >= len) return len;
     pos++;
-    while (pos < len && ta_cont(GW_GapBufferAt(b, pos))) pos++;
+    while (pos < len && ta_cont(nui_gapbuf_at(b, pos))) pos++;
     return pos;
 }
 
-static size_t ta_prev(const GW_GapBuffer* b, size_t pos) {
+static size_t ta_prev(const NuiGapBuf* b, size_t pos) {
     if (pos == 0) return 0;
     pos--;
-    while (pos > 0 && ta_cont(GW_GapBufferAt(b, pos))) pos--;
+    while (pos > 0 && ta_cont(nui_gapbuf_at(b, pos))) pos--;
     return pos;
 }
 
@@ -1696,17 +1696,17 @@ static void ta_push_line(GWUI* ui, size_t start) {
 }
 
 // Line starts of b; rebuilt only when the buffer or its contents changed.
-static void ta_index(GWUI* ui, const GW_GapBuffer* b) {
-    size_t len = GW_GapBufferLength(b);
-    if (ui->ta_buf == b && ui->ta_version == GW_GapBufferVersion(b) && ui->ta_len == len && ui->ta_n > 0) return;
+static void ta_index(GWUI* ui, const NuiGapBuf* b) {
+    size_t len = nui_gapbuf_length(b);
+    if (ui->ta_buf == b && ui->ta_version == nui_gapbuf_version(b) && ui->ta_len == len && ui->ta_n > 0) return;
     ui->ta_buf = b;
-    ui->ta_version = GW_GapBufferVersion(b);
+    ui->ta_version = nui_gapbuf_version(b);
     ui->ta_len = len;
     ui->ta_n = 0;
     ta_push_line(ui, 0);
     char chunk[4096];
     for (size_t pos = 0; pos < len;) {
-        size_t n = GW_GapBufferCopy(b, pos, sizeof(chunk), chunk);
+        size_t n = nui_gapbuf_copy(b, pos, sizeof(chunk), chunk);
         if (n == 0) break;
         for (size_t i = 0; i < n; i++)
             if (chunk[i] == '\n') ta_push_line(ui, pos + i + 1);
@@ -1729,11 +1729,11 @@ static int ta_line_of(GWUI* ui, size_t pos) {
 }
 
 // Line k's bytes (at most TA_LINE_MAX - 1), NUL-terminated; returns the count.
-static int ta_line_text(GWUI* ui, const GW_GapBuffer* b, int k, char* out) {
+static int ta_line_text(GWUI* ui, const NuiGapBuf* b, int k, char* out) {
     size_t a = ta_start(ui, k), e = ta_end(ui, k);
     size_t n = e > a ? e - a : 0;
     if (n > TA_LINE_MAX - 1) n = TA_LINE_MAX - 1;
-    n = GW_GapBufferCopy(b, a, n, out);
+    n = nui_gapbuf_copy(b, a, n, out);
     out[n] = 0;
     return (int)n;
 }
@@ -1769,7 +1769,7 @@ static int ta_hit(GW_Font* f, const char* s, int n, int x) {
 }
 
 // Text position under the point (px, py) of the text area.
-static size_t ta_pos_at(GWUI* ui, const GW_GapBuffer* b, GWUI_Rect inner, int scroll_y, int scroll_x, int px, int py) {
+static size_t ta_pos_at(GWUI* ui, const NuiGapBuf* b, GWUI_Rect inner, int scroll_y, int scroll_x, int px, int py) {
     int lh = imax(1, ui->line_h);
     int dy = py - inner.y + scroll_y;
     int k = dy < 0 ? 0 : dy / lh;
@@ -1786,34 +1786,34 @@ static void ta_sel(GWUI* ui, size_t* a, size_t* b) {
     *b = ui->ta_anchor < ui->ta_caret ? ui->ta_caret : ui->ta_anchor;
 }
 
-static int ta_delete_sel(GWUI* ui, GW_GapBuffer* b) {
+static int ta_delete_sel(GWUI* ui, NuiGapBuf* b) {
     if (!ta_has_sel(ui)) return 0;
     size_t a, e;
     ta_sel(ui, &a, &e);
-    GW_GapBufferDelete(b, a, e - a);
+    nui_gapbuf_delete(b, a, e - a);
     ui->ta_caret = ui->ta_anchor = a;
     return 1;
 }
 
-static void ta_insert(GWUI* ui, GW_GapBuffer* b, const char* s, size_t n) {
+static void ta_insert(GWUI* ui, NuiGapBuf* b, const char* s, size_t n) {
     ta_delete_sel(ui, b);
-    if (n && GW_GapBufferInsert(b, ui->ta_caret, s, n)) ui->ta_caret += n;
+    if (n && nui_gapbuf_insert(b, ui->ta_caret, s, n)) ui->ta_caret += n;
     ui->ta_anchor = ui->ta_caret;
 }
 
-static void ta_copy_sel(GWUI* ui, const GW_GapBuffer* b) {
+static void ta_copy_sel(GWUI* ui, const NuiGapBuf* b) {
     if (!ta_has_sel(ui)) return;
     size_t a, e;
     ta_sel(ui, &a, &e);
     char* s = (char*)malloc(e - a + 1);
     if (!s) return;
-    s[GW_GapBufferCopy(b, a, e - a, s)] = 0;
+    s[nui_gapbuf_copy(b, a, e - a, s)] = 0;
     GW_SetClipboardText(ui->win, s);
     free(s);
 }
 
 // Pastes the clipboard: CR LF and CR become LF, tabs 4 spaces.
-static int ta_paste(GWUI* ui, GW_GapBuffer* b) {
+static int ta_paste(GWUI* ui, NuiGapBuf* b) {
     char* clip = GW_GetClipboardText(ui->win);
     if (!clip) return 0;
     size_t n = strlen(clip);
@@ -1836,7 +1836,7 @@ static int ta_paste(GWUI* ui, GW_GapBuffer* b) {
 }
 
 // Caret moved dl lines up (< 0) or down, at the preferred x.
-static size_t ta_vertical(GWUI* ui, const GW_GapBuffer* b, int dl) {
+static size_t ta_vertical(GWUI* ui, const NuiGapBuf* b, int dl) {
     char line[TA_LINE_MAX];
     ta_index(ui, b);
     int k = ta_line_of(ui, ui->ta_caret);
@@ -1851,7 +1851,7 @@ static size_t ta_vertical(GWUI* ui, const GW_GapBuffer* b, int dl) {
     return ta_start(ui, nk) + (size_t)ta_hit(ui->font, line, n, ui->ta_px);
 }
 
-int GWUI_TextArea(GWUI* ui, const char* id_str, GW_GapBuffer* buf) {
+int GWUI_TextArea(GWUI* ui, const char* id_str, NuiGapBuf* buf) {
     GWUI_Rect r = GWUI_NextRect(ui);
     if (!buf) return 0;
     GWUI_Id id = GWUI_GetID(ui, id_str);
@@ -1901,8 +1901,8 @@ int GWUI_TextArea(GWUI* ui, const char* id_str, GW_GapBuffer* buf) {
         size_t p = ta_pos_at(ui, buf, inner, s->offset, ui->text_scroll, ui->mx, ui->my);
         if (ui->dbl) { // double click: the word (or char) under the pointer
             size_t a = p, e = p, len = ui->ta_len;
-            while (a > 0 && ta_word(GW_GapBufferAt(buf, a - 1))) a--;
-            while (e < len && ta_word(GW_GapBufferAt(buf, e))) e++;
+            while (a > 0 && ta_word(nui_gapbuf_at(buf, a - 1))) a--;
+            while (e < len && ta_word(nui_gapbuf_at(buf, e))) e++;
             if (a == e) e = ta_next(buf, p);
             ui->ta_anchor = a;
             ui->ta_caret = e;
@@ -1924,7 +1924,7 @@ int GWUI_TextArea(GWUI* ui, const char* id_str, GW_GapBuffer* buf) {
         for (int k = 0; k < ui->nkeys; k++) {
             int key = ui->keys[k] & 0xFFFF, mods = ui->keys[k] >> 16;
             int ctrl = mods & GW_MOD_CTRL, shift = mods & GW_MOD_SHIFT;
-            size_t len = GW_GapBufferLength(buf), np = ui->ta_caret;
+            size_t len = nui_gapbuf_length(buf), np = ui->ta_caret;
             int moved = 0, vertical = 0;
             ui->ta_len = len;
             if (ctrl) {
@@ -1946,14 +1946,14 @@ int GWUI_TextArea(GWUI* ui, const char* id_str, GW_GapBuffer* buf) {
                     case GW_KEY_BACKSPACE:
                         if (!ta_delete_sel(ui, buf) && ui->ta_caret > 0) {
                             size_t p = ta_prev(buf, ui->ta_caret);
-                            GW_GapBufferDelete(buf, p, ui->ta_caret - p);
+                            nui_gapbuf_delete(buf, p, ui->ta_caret - p);
                             ui->ta_caret = ui->ta_anchor = p;
                         }
                         changed = 1;
                         break;
                     case GW_KEY_DELETE:
                         if (!ta_delete_sel(ui, buf) && ui->ta_caret < len)
-                            GW_GapBufferDelete(buf, ui->ta_caret, ta_next(buf, ui->ta_caret) - ui->ta_caret);
+                            nui_gapbuf_delete(buf, ui->ta_caret, ta_next(buf, ui->ta_caret) - ui->ta_caret);
                         changed = 1;
                         break;
                     case GW_KEY_ENTER: ta_insert(ui, buf, "\n", 1); changed = 1; break;
