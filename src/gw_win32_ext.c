@@ -25,10 +25,10 @@ int GW_PostUserEvent(GW_Window* win, int code, void* data) {
 
 // A user event with a reserved code, at most one on its way per window: the
 // window procedure clears wakeup_pending when it takes the message in.
-void GW_WakeupWindow(GW_Window* win) {
+void nui_evt_wakeup(GW_Window* win) {
     if (!win || !win->hwnd) return;
     if (InterlockedExchange(&win->wakeup_pending, 1) != 0) return;
-    if (!GW_PostUserEvent(win, GW_USER_WAKEUP, NULL)) InterlockedExchange(&win->wakeup_pending, 0);
+    if (!GW_PostUserEvent(win, NUI_EVT_USER_WAKEUP, NULL)) InterlockedExchange(&win->wakeup_pending, 0);
 }
 
 int GW_SetTimer(GW_Window* win, int id, int interval_ms) {

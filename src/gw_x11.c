@@ -540,10 +540,10 @@ int GW_PostUserEvent(GW_Window* win, int code, void* data) {
 // drain_user_pipe clears wakeup_pending when it takes the record in. So a
 // reader thread calling it for every chunk never fills the pipe (whose
 // write end blocks when full).
-void GW_WakeupWindow(GW_Window* win) {
+void nui_evt_wakeup(GW_Window* win) {
     if (!win) return;
     if (__atomic_exchange_n(&win->wakeup_pending, 1, __ATOMIC_ACQ_REL) != 0) return;
-    if (!GW_PostUserEvent(win, GW_USER_WAKEUP, NULL)) __atomic_store_n(&win->wakeup_pending, 0, __ATOMIC_RELEASE);
+    if (!GW_PostUserEvent(win, NUI_EVT_USER_WAKEUP, NULL)) __atomic_store_n(&win->wakeup_pending, 0, __ATOMIC_RELEASE);
 }
 
 static void drain_user_pipe(void) {
@@ -556,7 +556,7 @@ static void drain_user_pipe(void) {
         ev.window = m.win;
         ev.user.code = m.code;
         ev.user.data = m.data;
-        if (m.code == GW_USER_WAKEUP) {
+        if (m.code == NUI_EVT_USER_WAKEUP) {
             // The window may be gone since the post: only touch a live one.
             for (int i = 0; i < GW_MAX_WINDOWS; i++)
                 if (windows[i] == m.win) { __atomic_store_n(&m.win->wakeup_pending, 0, __ATOMIC_RELEASE); break; }
