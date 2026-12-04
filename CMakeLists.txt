@@ -169,6 +169,36 @@ if(NATIVEGUI_BUILD_TUI)
     add_subdirectory(tui)
 endif()
 
+# ---------------------------------------------------------------------------
+# nui_rhi (optional module, formerly IRenderer; include/nui_rhi.h and
+# include/nui_rhi2d.h): a separate library on top of nativegui; the core
+# library above does not change with these options. Its test and examples
+# are example groups (examples/renderer/, examples/learnopengl/), built with
+# the other examples.
+# ---------------------------------------------------------------------------
+option(NATIVEGUI_RENDERER "Build the nui_rhi module (target nui_rhi)" ON)
+option(NATIVEGUI_RENDERER_GL1 "nui_rhi: OpenGL 1.x backend (Win32/WGL only)" OFF)
+
+if(NATIVEGUI_RENDERER)
+    add_library(nui_rhi STATIC
+        src/rhi/nui_rhi_core.c
+        src/rhi/nui_rhi_2d.c
+        src/rhi/nui_rhi_software.c
+    )
+    target_include_directories(nui_rhi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi)
+    target_link_libraries(nui_rhi PUBLIC nativegui)
+    if(NATIVEGUI_RENDERER_GL1)
+        if(WIN32)
+            target_sources(nui_rhi PRIVATE src/rhi/nui_rhi_gl1.c)
+            target_compile_definitions(nui_rhi PUBLIC NATIVEGUI_RENDERER_GL1)
+            target_link_libraries(nui_rhi PUBLIC opengl32)
+        else()
+            message(WARNING "NATIVEGUI_RENDERER_GL1: the OpenGL 1 backend is Win32-only (no GLX yet); "
+                            "nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1) returns NULL here.")
+        endif()
+    endif()
+endif()
+
 # Examples: automated tests (examples/gw_*_test.c; each prints "N checks,
 # M failures" and exits non-zero on a failure; on X11 they need a display)
 # and interactive demos (the other examples/*.c), plus every examples/<group>/

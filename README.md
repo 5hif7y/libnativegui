@@ -109,6 +109,30 @@ CMake projects linking the `nativegui` target get FreeType and HarfBuzz with it.
 
 The NMake Makefile builds the stb_truetype version only. A build that compiles `src/*.c` itself turns the backend on with `-DGW_USE_FREETYPE` (plus `-DGW_USE_HARFBUZZ`). It also accepts the older `-DUSE_FREETYPE`, which means both.
 
+### Optional module: nui_rhi (render hardware interface)
+
+`include/nui_rhi.h` and `include/nui_rhi2d.h` (formerly `IRenderer.h`) are a
+rendering API on top of LibGW, built as a separate library (CMake target
+`nui_rhi`, option `NATIVEGUI_RENDERER`, ON by default); the core `nativegui`
+library does not depend on it.
+
+* **Explicit API** (`nui_rhi.h`, `nui_rhi_*`): a device (`NuiRhiDevice`,
+  from `nui_rhi_create_device` or `nui_rhi_create_offscreen_device`);
+  buffers, textures and pipelines are created up front; drawing is recorded
+  into command buffers (`nui_rhi_cmd_*`) and executed by `nui_rhi_submit`,
+  then `nui_rhi_present`.
+* **2D layer** (`nui_rhi2d.h`, `nui_rhi2d_*`): `nui_rhi2d_begin_frame`,
+  `nui_rhi2d_fill_rect`, `nui_rhi2d_fill_polygon`, `nui_rhi2d_draw_text`...
+  `nui_rhi2d_end_frame`, implemented on top of the explicit API (one code
+  path for every backend).
+* **Backends**: software (always; window or offscreen target) and OpenGL 1.x
+  fixed function (`-DNATIVEGUI_RENDERER_GL1=ON`, Win32 only for now). There
+  is no Vulkan backend.
+
+The NMake Makefile builds only the core library. Test:
+`examples/renderer/gw_renderer_test.c`, an example group built with the other
+examples (`ctest`, or run `gw_renderer_test`).
+
 ## Linking with a Client Application
 
 To use this library in your own C application:
