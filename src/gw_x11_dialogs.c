@@ -113,7 +113,9 @@ static int run_modal_ex(GW_Window* w, GWUI* ui, DialogFrame frame, void* ctx, in
             dirty = 0;
             if (result != DLG_RUNNING) break;
         }
-        if (!GW_WaitEventTimeout(&ev, 500)) {
+        // Native source: an event backend (GW_SetEventBackend) never drives
+        // the dialog, as on Win32 where the dialogs run their own loops.
+        if (!gw_native_wait_event_timeout(&ev, 500, GW_NO_WAKE)) {
             if (GWUI_TextFocused(ui)) dirty = 1; // caret blink
             continue;
         }

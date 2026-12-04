@@ -22,6 +22,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(COMMON_SOURCES
     src/antialiasing.c
     src/gw_draw.c
+    src/gw_events.c
     src/gw_shapes.c
     src/gw_ui.c
 )

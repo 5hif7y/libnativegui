@@ -1,0 +1,401 @@
+// Automated checks for the pluggable event backend (GW_SetEventBackend),
+// Win32 and X11. A test injector (a locked ring buffer, optionally with a
+// wake handle: a Win32 event or a POSIX pipe) feeds the GW event loop, in
+// merge and replace mode, from the main thread and from a helper thread.
+// The native source is exercised with GW_PostUserEvent and a timer. Never
+// shows the window.
+//
+// Build (Developer prompt, from the repo root, after building the library):
+//   cl /nologo /Iinclude examples\gw_event_backend_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_event_backend_test.exe
+// Linux (X11):
+//   cc -Iinclude examples/gw_event_backend_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/gw_event_backend_test
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <pthread.h>
+#include <unistd.h>
+#include <fcntl.h>
+#include <sys/select.h>
+#endif
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "gw.h"
+
+static int fails = 0, checks = 0;
+#define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+/* ---- Test injector: a thread-safe event queue with a wake handle -------- */
+
+typedef struct {
+    GW_Event q[64];
+    int head, tail;
+    int polls, waits, last_timeout;
+#ifdef _WIN32
+    CRITICAL_SECTION lock;
+    HANDLE wake;            // manual-reset event, set while the queue is not empty
+#else
+    pthread_mutex_t lock;
+    int pipe_fd[2];         // one byte per push; drained when the queue empties
+#endif
+} Injector;
+
+static Injector inj;
+
+static void inj_init(void) {
+    memset(&inj, 0, sizeof(inj));
+#ifdef _WIN32
+    InitializeCriticalSection(&inj.lock);
+    inj.wake = CreateEventW(NULL, TRUE, FALSE, NULL);
+#else
+    pthread_mutex_init(&inj.lock, NULL);
+    if (pipe(inj.pipe_fd) == 0) {
+        fcntl(inj.pipe_fd[0], F_SETFL, fcntl(inj.pipe_fd[0], F_GETFL) | O_NONBLOCK);
+    }
+#endif
+}
+
+static void inj_lock(void) {
+#ifdef _WIN32
+    EnterCriticalSection(&inj.lock);
+#else
+    pthread_mutex_lock(&inj.lock);
+#endif
+}
+
+static void inj_unlock(void) {
+#ifdef _WIN32
+    LeaveCriticalSection(&inj.lock);
+#else
+    pthread_mutex_unlock(&inj.lock);
+#endif
+}
+
+static intptr_t inj_handle(void) {
+#ifdef _WIN32
+    return (intptr_t)inj.wake;
+#else
+    return (intptr_t)inj.pipe_fd[0];
+#endif
+}
+
+static void inj_push(GW_Event ev) {
+    inj_lock();
+    int next = (inj.head + 1) % 64;
+    if (next != inj.tail) {
+        inj.q[inj.head] = ev;
+        inj.head = next;
+    }
+#ifdef _WIN32
+    SetEvent(inj.wake);
+#else
+    char b = 1;
+    if (write(inj.pipe_fd[1], &b, 1) != 1) {}
+#endif
+    inj_unlock();
+}
+
+static int inj_poll(void* user_data, GW_Event* ev) {
+    (void)user_data;
+    inj_lock();
+    inj.polls++;
+    int got = 0;
+    if (inj.tail != inj.head) {
+        *ev = inj.q[inj.tail];
+        inj.tail = (inj.tail + 1) % 64;
+        got = 1;
+    }
+    if (inj.tail == inj.head) {
+        // Empty: consume what signals the wake handle.
+#ifdef _WIN32
+        ResetEvent(inj.wake);
+#else
+        char buf[64];
+        while (read(inj.pipe_fd[0], buf, sizeof(buf)) > 0) {}
+#endif
+    }
+    inj_unlock();
+    return got;
+}
+
+// For GW_EVENTS_REPLACE: blocks on the wake handle.
+static int inj_wait(void* user_data, GW_Event* ev, int timeout_ms) {
+    inj.waits++;
+    inj.last_timeout = timeout_ms;
+    if (inj_poll(user_data, ev)) return 1;
+#ifdef _WIN32
+    WaitForSingleObject(inj.wake, timeout_ms < 0 ? INFINITE : (DWORD)timeout_ms);
+#else
+    fd_set fds;
+    FD_ZERO(&fds);
+    FD_SET(inj.pipe_fd[0], &fds);
+    struct timeval tv, *tvp = NULL;
+    if (timeout_ms >= 0) {
+        tv.tv_sec = timeout_ms / 1000;
+        tv.tv_usec = (timeout_ms % 1000) * 1000;
+        tvp = &tv;
+    }
+    select(inj.pipe_fd[0] + 1, &fds, NULL, NULL, tvp);
+#endif
+    return inj_poll(user_data, ev);
+}
+
+static void set_injector(int flags, int with_wait) {
+    GW_EventBackend b;
+    memset(&b, 0, sizeof(b));
+    b.PollEvent = inj_poll;
+    b.WaitEvent = with_wait ? inj_wait : NULL;
+    b.user_data = &inj;
+    b.flags = flags;
+    b.wake_handle = (flags & GW_EVENTS_WAKE_HANDLE) ? inj_handle() : 0;
+    GW_SetEventBackend(&b);
+    inj.polls = inj.waits = 0;
+}
+
+static GW_Event key_event(GW_Window* w, int keycode) {
+    GW_Event ev;
+    memset(&ev, 0, sizeof(ev));
+    ev.type = GW_EVENT_KEY_DOWN;
+    ev.window = w;
+    ev.key.keycode = keycode;
+    return ev;
+}
+
+/* ---- Helper thread: pushes an injected event or posts a user event ------ */
+
+typedef struct { int delay_ms; int inject; GW_Event ev; GW_Window* win; int code; } Job;
+
+static void sleep_ms(int ms) {
+#ifdef _WIN32
+    Sleep(ms);
+#else
+    usleep(ms * 1000);
+#endif
+}
+
+#ifdef _WIN32
+static DWORD WINAPI job_thread(LPVOID p) {
+#else
+static void* job_thread(void* p) {
+#endif
+    Job* j = (Job*)p;
+    sleep_ms(j->delay_ms);
+    if (j->inject) inj_push(j->ev);
+    else GW_PostUserEvent(j->win, j->code, NULL);
+#ifdef _WIN32
+    return 0;
+#else
+    return NULL;
+#endif
+}
+
+#ifdef _WIN32
+typedef HANDLE Thread;
+static Thread start_job(Job* j) { return CreateThread(NULL, 0, job_thread, j, 0, NULL); }
+static void join(Thread t) { if (t) { WaitForSingleObject(t, INFINITE); CloseHandle(t); } }
+#else
+typedef pthread_t Thread;
+static Thread start_job(Job* j) { pthread_t t; pthread_create(&t, NULL, job_thread, j); return t; }
+static void join(Thread t) { pthread_join(t, NULL); }
+#endif
+
+// Waits for an event of this type (others are skipped).
+static int wait_for(GW_Event* ev, GW_EventType type, int timeout_ms) {
+    uint64_t end = GW_GetTicks() + timeout_ms;
+    while (GW_GetTicks() < end) {
+        int left = (int)(end - GW_GetTicks());
+        if (GW_WaitEventTimeout(ev, left > 0 ? left : 0) && ev->type == type) return 1;
+    }
+    return 0;
+}
+
+static void drain(void) {
+    GW_Event ev;
+    while (GW_PollEvent(&ev)) {}
+}
+
+/* ---- A wrapping backend: reads the native source from inside the callback */
+
+static int wrapped_calls = 0;
+static int wrap_poll(void* user_data, GW_Event* ev) {
+    (void)user_data;
+    wrapped_calls++;
+    if (!GW_PollEvent(ev)) return 0;   // native, not this backend again
+    if (ev->type == GW_EVENT_USER) ev->user.code += 100;
+    return 1;
+}
+
+static int oneshot_poll(void* user_data, GW_Event* ev) {
+    GW_SetEventBackend(NULL);          // removes itself from inside the callback
+    *ev = key_event((GW_Window*)user_data, 'Z');
+    return 1;
+}
+
+int main(void) {
+    GW_Event ev;
+    GW_EventBackend b;
+    inj_init();
+
+    // API: nothing installed by default; a NULL PollEvent installs nothing.
+    memset(&b, 0x5A, sizeof(b));
+    CHECK(GW_GetEventBackend(&b) == 0 && b.PollEvent == NULL && b.flags == 0, "no backend by default");
+    CHECK(GW_GetEventBackend(NULL) == 0, "GetEventBackend(NULL)");
+    memset(&b, 0, sizeof(b));
+    GW_SetEventBackend(&b);
+    CHECK(GW_GetEventBackend(NULL) == 0, "a NULL PollEvent installs nothing");
+
+    GW_Window* w = GW_CreateWindow("event backend test", 160, 100);
+    if (!w) { printf("FAIL: no window\n"); return 1; }
+    drain();
+
+    // ---- Merge mode, polling -------------------------------------------
+    set_injector(GW_EVENTS_MERGE, 0);
+    CHECK(GW_GetEventBackend(&b) == 1 && b.PollEvent == inj_poll && b.user_data == &inj && b.flags == GW_EVENTS_MERGE, "backend copied");
+    inj_push(key_event(w, 'A'));
+    GW_Event mv;
+    memset(&mv, 0, sizeof(mv));
+    mv.type = GW_EVENT_MOUSE_MOTION;
+    mv.mouse_motion.x = 5;
+    mv.mouse_motion.y = 6;
+    inj_push(mv);
+    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'A' && ev.window == w, "poll: injected key (%d)", ev.type);
+    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_MOUSE_MOTION && ev.mouse_motion.x == 5 && ev.mouse_motion.y == 6 && ev.window == NULL, "poll: injected motion, window kept NULL");
+    drain();
+    CHECK(GW_PollEvent(&ev) == 0, "poll: empty");
+
+    // Injected events come before native ones already waiting.
+    GW_PostUserEvent(w, 1, NULL);
+    inj_push(key_event(w, 'B'));
+    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'B', "injected first (%d)", ev.type);
+    int got_user = 0;
+    for (int i = 0; i < 20 && !got_user; i++)
+        if (GW_PollEvent(&ev) && ev.type == GW_EVENT_USER && ev.user.code == 1) got_user = 1;
+    CHECK(got_user, "merge: native user event still delivered by GW_PollEvent");
+
+    // ---- Merge mode, waiting -------------------------------------------
+    inj_push(key_event(w, 'C'));
+    uint64_t t0 = GW_GetTicks();
+    CHECK(GW_WaitEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'C', "GW_WaitEvent: pending injected event");
+    CHECK(GW_GetTicks() - t0 < 500, "pending injected event without waiting");
+
+    Job job;
+    memset(&job, 0, sizeof(job));
+    job.delay_ms = 30;
+    job.win = w;
+    job.code = 42;
+    Thread th = start_job(&job);
+    CHECK(wait_for(&ev, GW_EVENT_USER, 2000) && ev.user.code == 42 && ev.window == w, "merge wait: native user event from a thread");
+    join(th);
+
+    drain();
+    t0 = GW_GetTicks();
+    int r = GW_WaitEventTimeout(&ev, 80);
+    uint64_t dt = GW_GetTicks() - t0;
+    CHECK(r == 0 && ev.type == GW_EVENT_NONE, "merge: idle wait -> NONE (%d, %d)", r, ev.type);
+    CHECK(dt >= 70 && dt < 1000, "merge: timeout took %llu ms", (unsigned long long)dt);
+
+    // Injected from another thread, no wake handle: found by re-polling.
+    memset(&job, 0, sizeof(job));
+    job.delay_ms = 200;
+    job.inject = 1;
+    job.ev = key_event(w, 'D');
+    inj.polls = 0;
+    t0 = GW_GetTicks();
+    th = start_job(&job);
+    CHECK(wait_for(&ev, GW_EVENT_KEY_DOWN, 3000) && ev.key.keycode == 'D', "merge, no wake handle: event from a thread");
+    dt = GW_GetTicks() - t0;
+    join(th);
+    CHECK(dt >= 150 && dt < 1500, "no wake handle: took %llu ms", (unsigned long long)dt);
+    CHECK(inj.polls >= 5, "no wake handle: re-polled every slice (%d polls)", inj.polls);
+
+    // Same with a wake handle: the wait sleeps on it, no periodic polling.
+    set_injector(GW_EVENTS_MERGE | GW_EVENTS_WAKE_HANDLE, 0);
+    job.ev = key_event(w, 'E');
+    t0 = GW_GetTicks();
+    th = start_job(&job);
+    CHECK(wait_for(&ev, GW_EVENT_KEY_DOWN, 3000) && ev.key.keycode == 'E', "merge + wake handle: event from a thread");
+    dt = GW_GetTicks() - t0;
+    join(th);
+    CHECK(dt >= 150 && dt < 1500, "wake handle: took %llu ms", (unsigned long long)dt);
+    CHECK(inj.polls <= 4, "wake handle: no periodic polling (%d polls)", inj.polls);
+
+    // Timers keep working while merging.
+    CHECK(GW_SetTimer(w, 3, 20), "set timer");
+    CHECK(wait_for(&ev, GW_EVENT_TIMER, 1000) && ev.timer.id == 3, "merge: native timer");
+    GW_KillTimer(w, 3);
+    drain();
+
+    // ---- Replace mode --------------------------------------------------
+    set_injector(GW_EVENTS_REPLACE, 0);
+    GW_PostUserEvent(w, 7, NULL);
+    CHECK(GW_PollEvent(&ev) == 0, "replace: the native queue is not read (%d)", ev.type);
+    inj_push(key_event(w, 'F'));
+    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'F', "replace: injected event");
+    t0 = GW_GetTicks();
+    r = GW_WaitEventTimeout(&ev, 60);
+    dt = GW_GetTicks() - t0;
+    CHECK(r == 0 && ev.type == GW_EVENT_NONE && dt >= 50 && dt < 1000, "replace, no WaitEvent: times out (%d, %llu ms)", r, (unsigned long long)dt);
+    CHECK(inj.polls >= 3, "replace, no WaitEvent: re-polled (%d)", inj.polls);
+
+    set_injector(GW_EVENTS_REPLACE, 1);
+    r = GW_WaitEventTimeout(&ev, 70);
+    CHECK(r == 0 && inj.waits >= 1 && inj.last_timeout > 0 && inj.last_timeout <= 70, "replace: WaitEvent gets the timeout (%d, %d waits, %d ms)", r, inj.waits, inj.last_timeout);
+    job.ev = key_event(w, 'G');
+    job.delay_ms = 30;
+    th = start_job(&job);
+    CHECK(GW_WaitEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'G', "replace: GW_WaitEvent blocks in WaitEvent");
+    join(th);
+    CHECK(inj.last_timeout < 0, "replace: GW_WaitEvent waits without a limit (%d)", inj.last_timeout);
+
+    // Back to native: the user event posted meanwhile is still there.
+    GW_SetEventBackend(NULL);
+    CHECK(GW_GetEventBackend(NULL) == 0, "native restored");
+    CHECK(wait_for(&ev, GW_EVENT_USER, 1000) && ev.user.code == 7, "user event kept while replaced");
+
+    // ---- A backend wrapping the native source ---------------------------
+    memset(&b, 0, sizeof(b));
+    b.PollEvent = wrap_poll;
+    b.flags = GW_EVENTS_REPLACE;
+    GW_SetEventBackend(&b);
+    GW_PostUserEvent(w, 5, NULL);
+    CHECK(wait_for(&ev, GW_EVENT_USER, 1000) && ev.user.code == 105, "wrapping backend filters native events (%d)", ev.user.code);
+    CHECK(wrapped_calls > 0, "wrapping backend called");
+    GW_SetEventBackend(NULL);
+
+    // A backend may remove itself from inside its callback.
+    memset(&b, 0, sizeof(b));
+    b.PollEvent = oneshot_poll;
+    b.user_data = w;
+    GW_SetEventBackend(&b);
+    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'Z', "one-shot backend");
+    CHECK(GW_GetEventBackend(NULL) == 0, "one-shot backend removed itself");
+
+    GW_DestroyWindow(w);
+
+    // ---- Without windows (X11: no display connection) -------------------
+    set_injector(GW_EVENTS_MERGE, 0);
+#ifdef _WIN32
+    // Destroying the last window posts WM_QUIT: a merged wait reports it.
+    r = GW_WaitEventTimeout(&ev, 500);
+    CHECK(r == 0 && ev.type == GW_EVENT_QUIT, "merge: native quit ends the wait (%d, %d)", r, ev.type);
+#endif
+    inj.polls = 0;
+    t0 = GW_GetTicks();
+    r = GW_WaitEventTimeout(&ev, 60);
+    dt = GW_GetTicks() - t0;
+    CHECK(r == 0 && dt >= 50 && dt < 1000, "no windows: merge wait times out (%d, %llu ms)", r, (unsigned long long)dt);
+    CHECK(inj.polls >= 2 && inj.polls < 60, "no windows: no busy loop (%d polls)", inj.polls);
+    job.ev = key_event(NULL, 'H');
+    job.delay_ms = 50;
+    th = start_job(&job);
+    CHECK(wait_for(&ev, GW_EVENT_KEY_DOWN, 2000) && ev.key.keycode == 'H', "no windows: injected event from a thread");
+    join(th);
+    set_injector(GW_EVENTS_MERGE | GW_EVENTS_WAKE_HANDLE, 0);
+    th = start_job(&job);
+    CHECK(wait_for(&ev, GW_EVENT_KEY_DOWN, 2000) && ev.key.keycode == 'H', "no windows: wake handle");
+    join(th);
+    GW_SetEventBackend(NULL);
+
+    printf("gw_event_backend_test: %d checks, %d failures\n", checks, fails);
+    return fails ? 1 : 0;
+}
