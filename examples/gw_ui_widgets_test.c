@@ -4,7 +4,7 @@
 // synthetic events to GWUI_HandleEvent like gw_ui_test.c and checks what
 // the widgets return (and a few pixels). Never shows the window. The
 // user's clipboard text is saved and restored. Win32 and X11; font:
-// $GW_TEST_FONT or the platform default.
+// $NUI_TEST_FONT or the platform default.
 //
 // Build (Developer prompt, repo root, after building the library):
 //   cl /nologo /MD /Iinclude examples\gw_ui_widgets_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_ui_widgets_test.exe
@@ -18,9 +18,10 @@
 #include "gw_ui.h"
 
 static int fails = 0, checks = 0;
-/* Test font: $GW_TEST_FONT, else a platform default. */
+/* Test font: $NUI_TEST_FONT (or the old $GW_TEST_FONT), else a platform default. */
 static const char* test_font(void) {
-    const char* f = getenv("GW_TEST_FONT");
+    const char* f = getenv("NUI_TEST_FONT");
+    if (!f || !*f) f = getenv("GW_TEST_FONT"); // the name before nui_
     if (f && *f) return f;
 #ifdef _WIN32
     return "C:\\Windows\\Fonts\\segoeui.ttf";

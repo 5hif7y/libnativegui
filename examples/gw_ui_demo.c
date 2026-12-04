@@ -2,7 +2,7 @@
 // with fake data. Close the window to quit; the tray icon has a menu. The
 // fourth page shows the feature/ui-widgets extensions: splitters, table,
 // text area, image fit with wheel zoom, menu button, multi-select, modal
-// and the light / dark global theme. Font: $GW_FONT or the platform default.
+// and the light / dark global theme. Font: $NUI_FONT or the platform default.
 //
 // Build (Developer prompt, repo root, after building the library):
 //   cl /nologo /MD /Iinclude examples\gw_ui_demo.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_ui_demo.exe
@@ -73,7 +73,8 @@ typedef struct {
 } State;
 
 static const char* font_path(int bold) {
-    const char* f = getenv("GW_FONT");
+    const char* f = getenv("NUI_FONT");
+    if (!f || !*f) f = getenv("GW_FONT"); // the name before nui_
     if (f && *f) return f;
 #ifdef _WIN32
     return bold ? "C:\\Windows\\Fonts\\segoeuib.ttf" : "C:\\Windows\\Fonts\\segoeui.ttf";
@@ -278,7 +279,7 @@ int main(int argc, char** argv) {
     GW_Font* big = GW_LoadFont(font_path(1), 20.0f * scale);
     if (!big) big = font;
     GWUI* ui = GWUI_Create(win, font, small);
-    if (!ui) { printf("no font: set GW_FONT to a .ttf file\n"); return 1; }
+    if (!ui) { printf("no font: set NUI_FONT to a .ttf file\n"); return 1; }
     GW_Image* icons[5] = {
         GW_LoadSVGFromMemory(SHIELD_SVG, (int)strlen(SHIELD_SVG), 64, 64),
         GW_LoadSVGFromMemory(GLOBE_SVG, (int)strlen(GLOBE_SVG), 64, 64),
