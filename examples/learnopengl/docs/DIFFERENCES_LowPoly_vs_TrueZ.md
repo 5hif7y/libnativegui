@@ -4,8 +4,8 @@ Este documento explica las diferencias entre los dos ejecutables, `3D_03_texture
 
 > **Actualizado al portarlo a libnativegui.**
 > - Los dos ejecutables salen de un único `3D_03_textures.c`, que se compila dos veces: `LOGL_AFFINE=1` para lowpoly y sin definir para truez. Sólo cambia el modo inicial: con **P** se alterna en vivo.
-> - El flag del pipeline ahora es `IRenderPipelineDesc.affine`. Antes era `perspective_correct`, con el significado invertido.
-> - El código está en `src/renderer/renderer_software.c`.
+> - El flag del pipeline ahora es `NuiRhiPipelineDesc.affine`. Antes era `perspective_correct`, con el significado invertido.
+> - El código está en `src/rhi/nui_rhi_software.c` (antes `src/renderer/renderer_software.c`).
 > - OpenGL siempre corrige la perspectiva, así que allí `affine` no tiene efecto.
 
 ---
@@ -52,7 +52,7 @@ El mapeo con corrección de perspectiva (*perspective-correct texture mapping*) 
 
 ### Cómo funciona en nuestro motor
 
-En `3D_03_textures_truez`, el pipeline se crea con `affine = 0`, que es el valor por defecto de una `IRenderPipelineDesc` inicializada en cero. Para que la interpolación en pantalla respete la profundidad, el motor hace esto en cada píxel:
+En `3D_03_textures_truez`, el pipeline se crea con `affine = 0`, que es el valor por defecto de una `NuiRhiPipelineDesc` inicializada en cero. Para que la interpolación en pantalla respete la profundidad, el motor hace esto en cada píxel:
 
 1. **En cada vértice:** divide cada atributo por la `W` del vértice y guarda también `1/W`.
    ```c
@@ -80,7 +80,7 @@ La profundidad (z en NDC) no necesita esta corrección: ya es lineal en pantalla
 
 ## 4. Cómo se verifica
 
-`examples/gw_renderer_test.c` dibuja un quad texturizado que se aleja de la cámara, con la textura mitad negra y mitad blanca:
+`examples/renderer/gw_renderer_test.c` dibuja un quad texturizado que se aleja de la cámara, con la textura mitad negra y mitad blanca:
 
 - la línea `u = 0.5` proyecta en NDC x = 0.25;
 - el punto medio del quad en pantalla está en NDC x = 0.
@@ -91,4 +91,4 @@ Un píxel entre los dos tiene que salir negro con corrección de perspectiva y b
 
 ## Conclusión
 
-`IRenderer` expone esta decisión a propósito, como un campo del pipeline. Así se puede pasar de un homenaje retro de alto rendimiento (LowPoly/afín) a un enfoque visualmente maduro (TrueZ/perspectiva correcta) sin tocar el motor.
+`nui_rhi` (antes `IRenderer`) expone esta decisión a propósito, como un campo del pipeline. Así se puede pasar de un homenaje retro de alto rendimiento (LowPoly/afín) a un enfoque visualmente maduro (TrueZ/perspectiva correcta) sin tocar el motor.

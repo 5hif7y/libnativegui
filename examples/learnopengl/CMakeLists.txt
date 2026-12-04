@@ -1,9 +1,9 @@
-# learnopengl-style examples on IRenderer (see README.md). An example group:
+# learnopengl-style examples on nui_rhi (see README.md). An example group:
 # added by the examples build with the other examples/<group>/ directories.
 #
-# nativegui_renderer may be defined after this directory is added, so test
+# The nui_rhi target may be defined after this directory is added, so test
 # the option (set on the command line) instead of the target.
-option(NATIVEGUI_EXAMPLES_LEARNOPENGL "Build the learnopengl-style IRenderer examples" ON)
+option(NATIVEGUI_EXAMPLES_LEARNOPENGL "Build the learnopengl-style nui_rhi examples" ON)
 set(NATIVEGUI_CGLM_DIR "" CACHE PATH
     "learnopengl examples: cglm checkout or include dir; empty = bundled cglm-compatible maths")
 if(NOT NATIVEGUI_EXAMPLES_LEARNOPENGL OR (DEFINED NATIVEGUI_RENDERER AND NOT NATIVEGUI_RENDERER))
@@ -40,7 +40,7 @@ endif()
 function(logl_example target source)
     add_executable(${target} ${source})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/common)
-    target_link_libraries(${target} PRIVATE nativegui_renderer)
+    target_link_libraries(${target} PRIVATE nui_rhi)
     if(LOGL_CGLM_INCLUDE)
         target_include_directories(${target} PRIVATE ${LOGL_CGLM_INCLUDE})
         target_compile_definitions(${target} PRIVATE LOGL_USE_CGLM)

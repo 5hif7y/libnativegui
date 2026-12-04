@@ -7,12 +7,12 @@ Siguiendo la estructura de *LearnOpenGL*, ya cubrimos lo básico: la ventana, la
 
 Así es como implementaríamos y adaptaríamos los tutoriales siguientes.
 
-> **Estado tras el port a libnativegui:** nada de esto está implementado todavía. Para la iluminación (secciones 4 a 6), `IRenderer` necesita dos cosas que hoy no tiene:
+> **Estado tras el port a libnativegui:** nada de esto está implementado todavía. Para la iluminación (secciones 4 a 6), `nui_rhi` necesita dos cosas que hoy no tiene:
 >
-> - un layout con normales, por ejemplo `GW_VERTEX_LAYOUT_POS_NORMAL_UV`;
+> - un layout con normales, por ejemplo `NUI_RHI_VERTEX_LAYOUT_POS_NORMAL_UV`;
 > - una etapa de iluminación: luces fijas en el pipeline (como `glLight` en OpenGL 1) o una etapa programable (shaders en GL4/Vulkan; en software, callbacks de vértice y fragmento).
 >
-> Las dos se pueden agregar sin romper la API: campos nuevos en `IRenderPipelineDesc` o en el bloque de push constants. Mientras tanto, el Gouraud de la línea LowPoly se puede calcular en la CPU y pasar como colores de vértice (`POS_UV_COLOR`). El sombreado se multiplica por la textura gracias a la etapa fija (`tint × color × textura`).
+> Las dos se pueden agregar sin romper la API: campos nuevos en `NuiRhiPipelineDesc` o en el bloque de push constants. Mientras tanto, el Gouraud de la línea LowPoly se puede calcular en la CPU y pasar como colores de vértice (`POS_UV_COLOR`). El sombreado se multiplica por la textura gracias a la etapa fija (`tint × color × textura`).
 
 ---
 
@@ -36,7 +36,7 @@ Este tutorial combina varias texturas en un objeto (un mapa difuso y uno especul
 
 - **`3D_05_lightingmaps_lowpoly.c`:** las dos texturas se muestrean con **UV afines**, sin dividir por la profundidad.
   - Por la deformación diagonal de la PS1, los brillos especulares bailan o se distorsionan al girar la cámara: un efecto nostálgico auténtico.
-  - Requiere más de un slot de textura; hoy `Cmd_BindTexture` sólo tiene el slot 0.
+  - Requiere más de un slot de textura; hoy `nui_rhi_cmd_bind_texture` sólo tiene el slot 0.
 - **`3D_05_lightingmaps_truez.c`:** muestreo de texturas sin distorsión geométrica.
   - La luz incide en cada material (por ejemplo, el marco de madera frente al centro de acero) respetando la profundidad del modelo.
 
@@ -54,7 +54,7 @@ Este tutorial manda estructuras de datos más complejas a la GPU (o, en nuestro 
 
 ## 7. Model Loading (carga de modelos .OBJ)
 
-Pasamos de un cubo de 36 vértices a mallas de miles de triángulos cargadas desde un `.obj`. Con `Cmd_DrawIndexed` ya se pueden dibujar mallas indexadas.
+Pasamos de un cubo de 36 vértices a mallas de miles de triángulos cargadas desde un `.obj`. Con `nui_rhi_cmd_draw_indexed` ya se pueden dibujar mallas indexadas.
 
 Los modelos de ejemplo del libro no se pueden traer, porque su licencia no lo permite: hay que usar modelos propios o generados.
 

@@ -4,7 +4,7 @@
 // Shared helpers of the learnopengl examples: backend choice from the
 // command line, a frame clock with an optional FPS cap (portable: LibGW
 // ticks and GW_WaitEventTimeout), a generated cube, a procedural texture
-// and a small text overlay drawn with the IRenderer 2D layer.
+// and a small text overlay drawn with the 2D layer (nui_rhi2d).
 //
 // Command line (every example):
 //   -software        software backend (default)
@@ -18,39 +18,40 @@
 #include <stdlib.h>
 #include <string.h>
 #include "gw.h"
-#include "IRenderer.h"
+#include "nui_rhi.h"
+#include "nui_rhi2d.h"
 
 typedef struct {
-    GW_RendererBackend backend;
+    NuiRhiBackend backend;
     int max_fps;
     int vsync;
 } LoglOptions;
 
 static inline LoglOptions logl_parse_args(int argc, char** argv) {
     LoglOptions o;
-    o.backend = GW_RENDERER_SOFTWARE;
+    o.backend = NUI_RHI_BACKEND_SOFTWARE;
     o.max_fps = 60;
     o.vsync = 1;
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-opengl1") == 0) o.backend = GW_RENDERER_OPENGL1;
-        else if (strcmp(argv[i], "-software") == 0) o.backend = GW_RENDERER_SOFTWARE;
+        if (strcmp(argv[i], "-opengl1") == 0) o.backend = NUI_RHI_BACKEND_OPENGL1;
+        else if (strcmp(argv[i], "-software") == 0) o.backend = NUI_RHI_BACKEND_SOFTWARE;
         else if (strcmp(argv[i], "-fps") == 0 && i + 1 < argc) o.max_fps = atoi(argv[++i]);
         else if (strcmp(argv[i], "-vsync") == 0 && i + 1 < argc) o.vsync = atoi(argv[++i]);
     }
     return o;
 }
 
-// Creates the requested renderer, or the software one when it fails (the
-// API itself never falls back silently).
-static inline IRenderer* logl_create_renderer(GW_Window* win, const LoglOptions* o) {
-    IRenderer* r = GW_CreateRenderer(win, o->backend);
-    if (!r && o->backend != GW_RENDERER_SOFTWARE) {
+// Creates a device for the requested backend, or a software one when it
+// fails (the API itself never falls back silently).
+static inline NuiRhiDevice* logl_create_renderer(GW_Window* win, const LoglOptions* o) {
+    NuiRhiDevice* r = nui_rhi_create_device(win, o->backend);
+    if (!r && o->backend != NUI_RHI_BACKEND_SOFTWARE) {
         printf("Backend %d not available, using the software renderer.\n", (int)o->backend);
-        r = GW_CreateRenderer(win, GW_RENDERER_SOFTWARE);
+        r = nui_rhi_create_device(win, NUI_RHI_BACKEND_SOFTWARE);
     }
     if (r) {
-        printf("Renderer: %s\n", Renderer_GetBackendName(r));
-        Renderer_SetVSync(r, o->vsync);
+        printf("Renderer: %s\n", nui_rhi_get_backend_name(r));
+        nui_rhi_set_vsync(r, o->vsync);
     }
     fflush(stdout);
     return r;
@@ -104,7 +105,7 @@ static inline int logl_clock_wait(LoglClock* c, GW_Event* ev) {
 }
 
 // ---------------------------------------------------------------------------
-// Overlay text (IRenderer 2D layer over whatever the frame drew)
+// Overlay text (nui_rhi2d layer over whatever the frame drew)
 // ---------------------------------------------------------------------------
 
 static inline GW_Font* logl_load_font(float size) {
@@ -129,17 +130,17 @@ static inline GW_Font* logl_load_font(float size) {
 }
 
 // Draws one line of text with a translucent backdrop in the top-left corner,
-// on top of what was submitted already. Call before Renderer_Present.
-static inline void logl_overlay(IRenderer* r, GW_Font* font, const char* text) {
+// on top of what was submitted already. Call before nui_rhi_present.
+static inline void logl_overlay(NuiRhiDevice* r, GW_Font* font, const char* text) {
     if (!font || !text) return;
     int tw = 0, th = 0;
     GW_MeasureTextUTF8(font, text, &tw, &th);
-    RColor shade = { 0, 0, 0, 150 };
-    RColor white = { 255, 255, 255, 255 };
-    Renderer_BeginFrame(r);
-    Renderer_FillRect(r, 0, 0, (float)tw + 16, (float)th + 8, shade);
-    Renderer_DrawText(r, font, text, 8, 4, white);
-    Renderer_Flush(r);
+    NuiRhiColor shade = { 0, 0, 0, 150 };
+    NuiRhiColor white = { 255, 255, 255, 255 };
+    nui_rhi2d_begin_frame(r);
+    nui_rhi2d_fill_rect(r, 0, 0, (float)tw + 16, (float)th + 8, shade);
+    nui_rhi2d_draw_text(r, font, text, 8, 4, white);
+    nui_rhi2d_flush(r);
 }
 
 // ---------------------------------------------------------------------------

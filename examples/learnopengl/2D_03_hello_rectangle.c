@@ -2,8 +2,8 @@
 // triangles sharing an edge), the element buffer (EBO) chapter.
 //
 //  - Explicit API: a vertex buffer with the 4 corners, an index buffer with
-//    { 0, 1, 3, 1, 2, 3 } and Cmd_DrawIndexed(6).
-//  - 2D layer (Space): Renderer_FillRect, which builds the two triangles
+//    { 0, 1, 3, 1, 2, 3 } and nui_rhi_cmd_draw_indexed(6).
+//  - 2D layer (Space): nui_rhi2d_fill_rect, which builds the two triangles
 //    itself.
 //  - W toggles an outline of the two triangles, drawn with the 2D layer on
 //    top of the frame (what glPolygonMode(GL_LINE) shows in the book).
@@ -16,7 +16,7 @@ int main(int argc, char* argv[]) {
     LoglOptions opt = logl_parse_args(argc, argv);
     GW_Window* window = GW_CreateWindow("LearnOpenGL-style 2D_03 - Hello Rectangle (indexed; Space: 2D layer, W: triangles)", 800, 600);
     if (!window) return 1;
-    IRenderer* renderer = logl_create_renderer(window, &opt);
+    NuiRhiDevice* renderer = logl_create_renderer(window, &opt);
     if (!renderer) {
         GW_DestroyWindow(window);
         return 1;
@@ -30,17 +30,17 @@ int main(int argc, char* argv[]) {
         -0.5f,  0.5f, 0.0f,   1.0f, 0.5f, 0.2f, 1.0f,   // top left
     };
     const uint32_t indices[] = { 0, 1, 3, 1, 2, 3 };
-    IRenderBuffer* vbo = Renderer_CreateBuffer(renderer, vertices, sizeof(vertices), GW_BUFFER_VERTEX);
-    IRenderBuffer* ebo = Renderer_CreateBuffer(renderer, indices, sizeof(indices), GW_BUFFER_INDEX);
-    IRenderPipelineDesc desc;
+    NuiRhiBuffer* vbo = nui_rhi_create_buffer(renderer, vertices, sizeof(vertices), NUI_RHI_BUFFER_VERTEX);
+    NuiRhiBuffer* ebo = nui_rhi_create_buffer(renderer, indices, sizeof(indices), NUI_RHI_BUFFER_INDEX);
+    NuiRhiPipelineDesc desc;
     memset(&desc, 0, sizeof(desc));
-    desc.layout = GW_VERTEX_LAYOUT_POS_COLOR;
-    IRenderPipeline* pipeline = Renderer_CreatePipeline(renderer, &desc);
-    IRenderCommandBuffer* cmd = Renderer_CreateCommandBuffer(renderer);
+    desc.layout = NUI_RHI_VERTEX_LAYOUT_POS_COLOR;
+    NuiRhiPipeline* pipeline = nui_rhi_create_pipeline(renderer, &desc);
+    NuiRhiCmdBuffer* cmd = nui_rhi_create_cmd_buffer(renderer);
 
-    RColor bg = { 51, 76, 76, 255 };
-    RColor orange = { 255, 128, 51, 255 };
-    RColor line = { 255, 255, 255, 255 };
+    NuiRhiColor bg = { 51, 76, 76, 255 };
+    NuiRhiColor orange = { 255, 128, 51, 255 };
+    NuiRhiColor line = { 255, 255, 255, 255 };
     int use_2d = 0, show_triangles = 0;
 
     GW_Event ev;
@@ -52,43 +52,43 @@ int main(int argc, char* argv[]) {
         else if (ev.type != GW_EVENT_WINDOW_EXPOSE && ev.type != GW_EVENT_WINDOW_RESIZE) continue;
 
         int w, h;
-        Renderer_GetSize(renderer, &w, &h);
+        nui_rhi_get_size(renderer, &w, &h);
         // Corners in window pixels (NDC +-0.5).
         float x1 = w * 0.25f, x2 = w * 0.75f, y1 = h * 0.25f, y2 = h * 0.75f;
 
         if (use_2d) {
-            Renderer_BeginFrame(renderer);
-            Renderer_Clear(renderer, bg);
-            Renderer_FillRect(renderer, x1, y1, x2 - x1, y2 - y1, orange);
-            Renderer_Flush(renderer);
+            nui_rhi2d_begin_frame(renderer);
+            nui_rhi2d_clear(renderer, bg);
+            nui_rhi2d_fill_rect(renderer, x1, y1, x2 - x1, y2 - y1, orange);
+            nui_rhi2d_flush(renderer);
         } else {
-            Cmd_BeginRecording(cmd);
-            Cmd_BeginRenderPass(cmd, GW_CLEAR_COLOR, bg);
-            Cmd_BindPipeline(cmd, pipeline);
-            Cmd_BindVertexBuffer(cmd, vbo);
-            Cmd_BindIndexBuffer(cmd, ebo);
-            Cmd_DrawIndexed(cmd, 6, 0);   // glDrawElements(GL_TRIANGLES, 6, ...)
-            Cmd_EndRenderPass(cmd);
-            Cmd_EndRecording(cmd);
-            Renderer_Submit(renderer, cmd);
+            nui_rhi_cmd_begin_recording(cmd);
+            nui_rhi_cmd_begin_render_pass(cmd, NUI_RHI_CLEAR_COLOR, bg);
+            nui_rhi_cmd_bind_pipeline(cmd, pipeline);
+            nui_rhi_cmd_bind_vertex_buffer(cmd, vbo);
+            nui_rhi_cmd_bind_index_buffer(cmd, ebo);
+            nui_rhi_cmd_draw_indexed(cmd, 6, 0);   // glDrawElements(GL_TRIANGLES, 6, ...)
+            nui_rhi_cmd_end_render_pass(cmd);
+            nui_rhi_cmd_end_recording(cmd);
+            nui_rhi_submit(renderer, cmd);
         }
         if (show_triangles) {
             // Triangle 0-1-3 and 1-2-3: the diagonal 1-3 is shared.
-            RVec2 t0[4] = { { x2, y1 }, { x2, y2 }, { x1, y1 }, { x2, y1 } };
-            RVec2 t1[4] = { { x2, y2 }, { x1, y2 }, { x1, y1 }, { x2, y2 } };
-            Renderer_BeginFrame(renderer);
-            Renderer_DrawPolyline(renderer, t0, 4, line, 2.0f);
-            Renderer_DrawPolyline(renderer, t1, 4, line, 2.0f);
-            Renderer_Flush(renderer);
+            NuiRhiVec2 t0[4] = { { x2, y1 }, { x2, y2 }, { x1, y1 }, { x2, y1 } };
+            NuiRhiVec2 t1[4] = { { x2, y2 }, { x1, y2 }, { x1, y1 }, { x2, y2 } };
+            nui_rhi2d_begin_frame(renderer);
+            nui_rhi2d_draw_polyline(renderer, t0, 4, line, 2.0f);
+            nui_rhi2d_draw_polyline(renderer, t1, 4, line, 2.0f);
+            nui_rhi2d_flush(renderer);
         }
-        Renderer_Present(renderer);
+        nui_rhi_present(renderer);
     }
 
-    Renderer_DestroyCommandBuffer(renderer, cmd);
-    Renderer_DestroyPipeline(renderer, pipeline);
-    Renderer_DestroyBuffer(renderer, ebo);
-    Renderer_DestroyBuffer(renderer, vbo);
-    GW_DestroyRenderer(renderer);
+    nui_rhi_destroy_cmd_buffer(renderer, cmd);
+    nui_rhi_destroy_pipeline(renderer, pipeline);
+    nui_rhi_destroy_buffer(renderer, ebo);
+    nui_rhi_destroy_buffer(renderer, vbo);
+    nui_rhi_destroy_device(renderer);
     GW_DestroyWindow(window);
     return 0;
 }

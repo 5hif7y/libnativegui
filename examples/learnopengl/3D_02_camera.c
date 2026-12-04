@@ -97,7 +97,7 @@ int main(int argc, char* argv[]) {
     LoglOptions opt = logl_parse_args(argc, argv);
     GW_Window* window = GW_CreateWindow("LearnOpenGL-style 3D_02 - Camera", 800, 600);
     if (!window) return 1;
-    IRenderer* renderer = logl_create_renderer(window, &opt);
+    NuiRhiDevice* renderer = logl_create_renderer(window, &opt);
     if (!renderer) {
         GW_DestroyWindow(window);
         return 1;
@@ -108,15 +108,15 @@ int main(int argc, char* argv[]) {
 
     float cube[LOGL_CUBE_VERTICES * 7];
     logl_make_cube(cube, 0, 1);
-    IRenderBuffer* vbo = Renderer_CreateBuffer(renderer, cube, sizeof(cube), GW_BUFFER_VERTEX);
-    IRenderPipelineDesc desc;
+    NuiRhiBuffer* vbo = nui_rhi_create_buffer(renderer, cube, sizeof(cube), NUI_RHI_BUFFER_VERTEX);
+    NuiRhiPipelineDesc desc;
     memset(&desc, 0, sizeof(desc));
-    desc.layout = GW_VERTEX_LAYOUT_POS_COLOR;
+    desc.layout = NUI_RHI_VERTEX_LAYOUT_POS_COLOR;
     desc.depth_test = 1;
     desc.cull_back_faces = 1;
-    desc.front_face = GW_FRONT_FACE_CCW;
-    IRenderPipeline* pipeline = Renderer_CreatePipeline(renderer, &desc);
-    IRenderCommandBuffer* cmd = Renderer_CreateCommandBuffer(renderer);
+    desc.front_face = NUI_RHI_FRONT_FACE_CCW;
+    NuiRhiPipeline* pipeline = nui_rhi_create_pipeline(renderer, &desc);
+    NuiRhiCmdBuffer* cmd = nui_rhi_create_cmd_buffer(renderer);
 
     // Cubes on a rising spiral in front of the camera (generated).
     vec3 positions[NUM_CUBES];
@@ -136,7 +136,7 @@ int main(int argc, char* argv[]) {
     cam.up[1] = 1.0f;
     update_front(&cam);
 
-    RColor bg = { 51, 76, 76, 255 };
+    NuiRhiColor bg = { 51, 76, 76, 255 };
     float elapsed = 0.0f;
     LoglClock clock;
     logl_clock_init(&clock, opt.max_fps);
@@ -147,7 +147,7 @@ int main(int argc, char* argv[]) {
         if (!cam.running) break;
 
         int w, h;
-        Renderer_GetSize(renderer, &w, &h);
+        nui_rhi_get_size(renderer, &w, &h);
         float dt = logl_clock_tick(&clock);
         elapsed += dt;
         move(&cam, dt);
@@ -159,37 +159,37 @@ int main(int argc, char* argv[]) {
         glm_perspective(glm_rad(cam.fov), (float)w / (float)(h > 0 ? h : 1), 0.1f, 100.0f, projection);
         glm_mat4_mul(projection, view, pv);
 
-        Cmd_BeginRecording(cmd);
-        Cmd_BeginRenderPass(cmd, GW_CLEAR_COLOR | GW_CLEAR_DEPTH, bg);
-        Cmd_BindPipeline(cmd, pipeline);
-        Cmd_BindVertexBuffer(cmd, vbo);
+        nui_rhi_cmd_begin_recording(cmd);
+        nui_rhi_cmd_begin_render_pass(cmd, NUI_RHI_CLEAR_COLOR | NUI_RHI_CLEAR_DEPTH, bg);
+        nui_rhi_cmd_bind_pipeline(cmd, pipeline);
+        nui_rhi_cmd_bind_vertex_buffer(cmd, vbo);
         for (int i = 0; i < NUM_CUBES; i++) {
             mat4 model, mvp;
             glm_mat4_identity(model);
             glm_translate(model, positions[i]);
             glm_rotate(model, glm_rad(25.0f * i) + elapsed * 0.3f * (i % 3), (vec3){ 0.4f, 1.0f, 0.2f });
             glm_mat4_mul(pv, model, mvp);
-            Cmd_PushConstants(cmd, mvp, sizeof(mat4));
-            Cmd_Draw(cmd, LOGL_CUBE_VERTICES, 0);
+            nui_rhi_cmd_push_constants(cmd, mvp, sizeof(mat4));
+            nui_rhi_cmd_draw(cmd, LOGL_CUBE_VERTICES, 0);
         }
-        Cmd_EndRenderPass(cmd);
-        Cmd_EndRecording(cmd);
-        Renderer_Submit(renderer, cmd);
+        nui_rhi_cmd_end_render_pass(cmd);
+        nui_rhi_cmd_end_recording(cmd);
+        nui_rhi_submit(renderer, cmd);
 
         char info[160];
         snprintf(info, sizeof(info), "%s  %d fps  pos %.1f %.1f %.1f  fov %.0f  (WASD, drag to look, wheel)",
-                 Renderer_GetBackendName(renderer), clock.fps, cam.pos[0], cam.pos[1], cam.pos[2], cam.fov);
+                 nui_rhi_get_backend_name(renderer), clock.fps, cam.pos[0], cam.pos[1], cam.pos[2], cam.fov);
         logl_overlay(renderer, font, info);
-        Renderer_Present(renderer);
+        nui_rhi_present(renderer);
 
         if (logl_clock_wait(&clock, &ev)) handle(&cam, &ev);
     }
 
-    Renderer_DestroyCommandBuffer(renderer, cmd);
-    Renderer_DestroyPipeline(renderer, pipeline);
-    Renderer_DestroyBuffer(renderer, vbo);
+    nui_rhi_destroy_cmd_buffer(renderer, cmd);
+    nui_rhi_destroy_pipeline(renderer, pipeline);
+    nui_rhi_destroy_buffer(renderer, vbo);
     if (font) GW_FreeFont(font);
-    GW_DestroyRenderer(renderer);
+    nui_rhi_destroy_device(renderer);
     GW_DestroyWindow(window);
     return 0;
 }

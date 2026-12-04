@@ -1,16 +1,17 @@
-# learnopengl-style examples on IRenderer
+# learnopengl-style examples on nui_rhi
 
 Small programs that follow the order of the first chapters of
 [LearnOpenGL](https://learnopengl.com) (Joey de Vries), rebuilt on
-libnativegui's IRenderer (`include/IRenderer.h`) instead of GLFW + OpenGL.
-They exercise both levels of the API: the explicit one (buffers, pipelines,
-command buffers) and the 2D layer built on it.
+libnativegui's rendering module nui_rhi (formerly IRenderer) instead of
+GLFW + OpenGL. They exercise both levels of the API: the explicit one
+(`include/nui_rhi.h`: device, buffers, pipelines, command buffers) and the
+2D layer built on it (`include/nui_rhi2d.h`).
 
 | Example | Shows |
 |---|---|
-| `2D_01_hello_window` | window + renderer, clear on expose/resize |
-| `2D_02_hello_triangle` | vertex buffer + pipeline + command buffer; Space: the same with `Renderer_FillPolygon` |
-| `2D_03_hello_rectangle` | index buffer (`Cmd_DrawIndexed`); Space: `Renderer_FillRect`; W: triangle outlines |
+| `2D_01_hello_window` | window + device, clear on expose/resize |
+| `2D_02_hello_triangle` | vertex buffer + pipeline + command buffer; Space: the same with `nui_rhi2d_fill_polygon` |
+| `2D_03_hello_rectangle` | index buffer (`nui_rhi_cmd_draw_indexed`); Space: `nui_rhi2d_fill_rect`; W: triangle outlines |
 | `2D_04_breakout_level` | many rectangles batched by the 2D layer |
 | `2D_05_breakout_paddle_ball` | real-time loop with delta time and an FPS cap |
 | `3D_01_coordinate_systems` | model/view/projection, depth test (Z) and culling (C) |
@@ -52,7 +53,7 @@ The 3D examples use cglm's API (`glm_perspective`, `glm_lookat`,
 
 LearnOpenGL's text and code are licensed CC BY-NC 4.0, which is not
 compatible with this MIT repository. These examples only borrow the chapter
-structure: the code is an independent implementation on IRenderer, and no
+structure: the code is an independent implementation on nui_rhi, and no
 text, code, vertex tables or assets from the book are included. The cube is
 generated (`logl_make_cube`), the cube positions of the camera example are
 generated, and the texture is procedural (`logl_make_texture`); no image

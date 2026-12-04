@@ -59,7 +59,7 @@ int main(int argc, char* argv[]) {
     LoglOptions opt = logl_parse_args(argc, argv);
     GW_Window* window = GW_CreateWindow("LearnOpenGL-style 2D_05 - Breakout paddle and ball", 800, 600);
     if (!window) return 1;
-    IRenderer* renderer = logl_create_renderer(window, &opt);
+    NuiRhiDevice* renderer = logl_create_renderer(window, &opt);
     if (!renderer) {
         GW_DestroyWindow(window);
         return 1;
@@ -79,9 +79,9 @@ int main(int argc, char* argv[]) {
     g.ball_vx = 150.0f;
     g.ball_vy = -300.0f;
 
-    RColor bg = { 10, 10, 10, 255 };
-    RColor paddle_color = { 50, 255, 50, 255 };
-    RColor ball_color = { 255, 255, 255, 255 };
+    NuiRhiColor bg = { 10, 10, 10, 255 };
+    NuiRhiColor paddle_color = { 50, 255, 50, 255 };
+    NuiRhiColor ball_color = { 255, 255, 255, 255 };
     LoglClock clock;
     logl_clock_init(&clock, opt.max_fps);
     int running = 1;
@@ -92,25 +92,25 @@ int main(int argc, char* argv[]) {
         if (!running) break;
 
         int w, h;
-        Renderer_GetSize(renderer, &w, &h);
+        nui_rhi_get_size(renderer, &w, &h);
         float dt = logl_clock_tick(&clock);
         update(&g, dt, w, h);
 
-        Renderer_BeginFrame(renderer);
-        Renderer_Clear(renderer, bg);
-        Renderer_FillRect(renderer, g.paddle_x, h - 50.0f, g.paddle_w, g.paddle_h, paddle_color);
-        Renderer_FillEllipse(renderer, g.ball_x, g.ball_y, g.ball_r, g.ball_r, ball_color);
-        Renderer_Flush(renderer);
+        nui_rhi2d_begin_frame(renderer);
+        nui_rhi2d_clear(renderer, bg);
+        nui_rhi2d_fill_rect(renderer, g.paddle_x, h - 50.0f, g.paddle_w, g.paddle_h, paddle_color);
+        nui_rhi2d_fill_ellipse(renderer, g.ball_x, g.ball_y, g.ball_r, g.ball_r, ball_color);
+        nui_rhi2d_flush(renderer);
         char info[96];
-        snprintf(info, sizeof(info), "%s  %d fps  (Left/Right or A/D)", Renderer_GetBackendName(renderer), clock.fps);
+        snprintf(info, sizeof(info), "%s  %d fps  (Left/Right or A/D)", nui_rhi_get_backend_name(renderer), clock.fps);
         logl_overlay(renderer, font, info);
-        Renderer_Present(renderer);
+        nui_rhi_present(renderer);
 
         if (logl_clock_wait(&clock, &ev)) running = handle(&g, &ev);
     }
 
     if (font) GW_FreeFont(font);
-    GW_DestroyRenderer(renderer);
+    nui_rhi_destroy_device(renderer);
     GW_DestroyWindow(window);
     return 0;
 }

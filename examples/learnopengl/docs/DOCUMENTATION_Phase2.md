@@ -2,7 +2,7 @@
 
 Este documento detalla las decisiones de arquitectura, de normalización y de renderizado que se tomaron desde la creación de `IRenderer_Explicit.h` hasta las texturas.
 
-> **Actualizado al portarlo a libnativegui** (ramas `feature/irenderer` y `feature/examples-learnopengl`). `IRenderer_Explicit.h` y el `IRenderer.h` 2D de native-excalidraw se unificaron en `include/IRenderer.h`. Los backends están en `src/renderer/` y los ejemplos en `examples/learnopengl/`. Las notas marcadas **Hoy** describen el estado actual cuando difiere del original.
+> **Actualizado al portarlo a libnativegui** (ramas `feature/irenderer` y `feature/examples-learnopengl`). `IRenderer_Explicit.h` y el `IRenderer.h` 2D de native-excalidraw se unificaron en un módulo, `nui_rhi` (primero se llamó `IRenderer`): `include/nui_rhi.h` es la API explícita y `include/nui_rhi2d.h` la capa 2D. Los backends están en `src/rhi/` y los ejemplos en `examples/learnopengl/`. Las notas marcadas **Hoy** describen el estado actual cuando difiere del original.
 
 ## 1. Normalización del motor de renderizado
 
@@ -13,7 +13,7 @@ Uno de los principales problemas de mantener varios backends (software y OpenGL 
 En la primera versión, los colores de las caras del cubo se inventaban dentro del backend de software, iterando sobre índices estáticos. OpenGL 1.0 copiaba la misma tabla con `glColor3f` para que la CPU y la GPU se vieran igual.
 
 **Hoy:** los backends no inventan colores. El color sale de los datos:
-- de los vértices, con el layout `GW_VERTEX_LAYOUT_POS_COLOR`;
+- de los vértices, con el layout `NUI_RHI_VERTEX_LAYOUT_POS_COLOR`;
 - de la textura;
 - del `tint` de las push constants.
 
@@ -23,12 +23,12 @@ El sombreado fijo es igual en los dos backends: `tint × color de vértice × te
 
 La ventana (GDI/X11) tiene el eje Y hacia abajo y OpenGL lo tiene hacia arriba. Con las mismas matemáticas de `cglm`, eso hacía que las caras se vieran invertidas o desaparecieran por el face culling.
 
-- **Solución:** se expuso `GW_FrontFace` en la creación del pipeline. El motor decide explícitamente qué orden de vértices (horario o antihorario) es el frente.
+- **Solución:** se expuso `NuiRhiFrontFace` en la creación del pipeline. El motor decide explícitamente qué orden de vértices (horario o antihorario) es el frente.
 - **Hoy:** el frente se evalúa siempre en NDC con Y hacia arriba, como OpenGL. El rasterizador por software invierte el signo del área por su cuenta, así que el mismo `front_face` da el mismo resultado en los dos backends.
 
   El cubo generado es antihorario visto desde afuera, así que los ejemplos activan el culling (`cull_back_faces = 1`). El cubo original no tenía un orden de vértices consistente y lo tenía apagado.
 
-  Los parámetros del pipeline ahora van en una estructura, `IRenderPipelineDesc`, en vez de nueve argumentos.
+  Los parámetros del pipeline ahora van en una estructura, `NuiRhiPipelineDesc`, en vez de nueve argumentos.
 
 ## 2. Control de tiempos y rendimiento (framerate)
 
@@ -48,7 +48,7 @@ Se activa por consola con `-fps N` (por defecto 60, y 0 lo desactiva).
 
 ### Sincronización vertical (V-Sync)
 
-`Renderer_SetVSync(r, on)`:
+`nui_rhi_set_vsync(r, on)`:
 - En OpenGL 1.0 usa `wglSwapIntervalEXT`.
 - En software no hace nada: el ritmo lo marca el limitador.
 
@@ -56,24 +56,24 @@ Se activa por consola con `-fps N` (por defecto 60, y 0 lo desactiva).
 
 Al principio, el renderizador suponía que todos los buffers eran tríos de `float` (X, Y, Z).
 
-- Se agregó `GW_VertexLayout`. **Hoy** tiene cuatro layouts:
+- Se agregó `NuiRhiVertexLayout`. **Hoy** tiene cuatro layouts:
   - `POS` (3 floats);
   - `POS_UV` (5);
   - `POS_COLOR` (7);
   - `POS_UV_COLOR` (9; es el que usa la capa 2D).
-- El layout forma parte del estado del pipeline. Al ejecutar `Cmd_Draw`, el backend ajusta el stride y lee posición, UV y color de donde corresponde.
+- El layout forma parte del estado del pipeline. Al ejecutar `nui_rhi_cmd_draw`, el backend ajusta el stride y lee posición, UV y color de donde corresponde.
 
 ### Carga de recursos
 
 - **Original:** se integró `stb_image.h` para leer `container.jpg`. Si fallaba, se generaba un tablero de ajedrez.
 - **Hoy:** la textura es siempre procedural (`logl_make_texture`: un tablero con marco y una franja diagonal). No se trae ninguna imagen del libro, porque sus assets son CC BY-NC.
-- Para imágenes propias existe `Renderer_CreateTextureFromImage`, que toma un `GW_Image` de `GW_LoadImage`.
+- Para imágenes propias existe `nui_rhi_create_texture_from_image`, que toma un `GW_Image` de `GW_LoadImage`.
 
 ## 4. Mapeo de texturas en los backends
 
 ### Backend OpenGL 1.0 (hardware)
 
-- `CreateTexture` usa `glGenTextures` y `glTexImage2D`. El filtrado lo eligen los flags: `GW_TEXTURE_NEAREST` o `GW_TEXTURE_LINEAR`, y `GW_TEXTURE_CLAMP` o `GW_TEXTURE_REPEAT`.
+- `nui_rhi_create_texture` usa `glGenTextures` y `glTexImage2D`. El filtrado lo eligen los flags: `NUI_RHI_TEXTURE_NEAREST` o `NUI_RHI_TEXTURE_LINEAR`, y `NUI_RHI_TEXTURE_CLAMP` o `NUI_RHI_TEXTURE_REPEAT`.
 - En drivers anteriores a la 2.0, las texturas que no miden una potencia de dos se rellenan y se reescalan con la matriz de textura.
 - **Hoy** dibuja con vertex arrays de OpenGL 1.1 (`glDrawArrays` y `glDrawElements`), no con `glBegin`/`glEnd` por triángulo. Las coordenadas de textura y los colores salen del mismo buffer.
 
@@ -88,4 +88,4 @@ Al principio, el renderizador suponía que todos los buffers eran tríos de `flo
 
 ---
 
-**Estado actual:** la API es explícita (layouts fijos, buffers, push constants y comandos grabados). El backend de software es la referencia y tiene tests (`examples/gw_renderer_test.c`). OpenGL 1.0 interpreta los mismos command buffers. Vulkan queda pendiente: los "backends" Vulkan archivados eran stubs y no se portaron.
+**Estado actual:** la API es explícita (layouts fijos, buffers, push constants y comandos grabados). El backend de software es la referencia y tiene tests (`examples/renderer/gw_renderer_test.c`). OpenGL 1.0 interpreta los mismos command buffers. Vulkan queda pendiente: los "backends" Vulkan archivados eran stubs y no se portaron.
