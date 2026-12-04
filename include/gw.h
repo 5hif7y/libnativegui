@@ -221,6 +221,16 @@ void GW_SetWheelMode(GW_Window* win, int mode);
 // Returns 1 if queued.
 int GW_PostUserEvent(GW_Window* win, int code, void* data);
 
+// Thread-safe: wakes the thread blocked in GW_WaitEvent / GW_WaitEventTimeout
+// for win, e.g. from a reader thread that has new data for the UI. The wait
+// returns a GW_EVENT_USER for win with user.code = NUI_EVT_USER_WAKEUP and
+// user.data = NULL: it is GW_PostUserEvent with a reserved code, coalesced.
+// While one wakeup is on its way (posted, not yet taken in by the event
+// loop), further calls add nothing, so it can be called for every chunk of
+// data without filling the queue or blocking. win must outlive the call.
+#define NUI_EVT_USER_WAKEUP (-2147483647 - 1) // INT_MIN; reserved for nui_evt_wakeup
+void nui_evt_wakeup(GW_Window* win);
+
 // Like GW_WaitEvent, but gives up after timeout_ms (< 0 = forever). Returns
 // 1 with an event, 0 on timeout (event->type = GW_EVENT_NONE) and on quit.
 int GW_WaitEventTimeout(GW_Event* event, int timeout_ms);
