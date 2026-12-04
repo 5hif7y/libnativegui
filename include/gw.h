@@ -235,6 +235,18 @@ void GW_FillCircle(GW_Window* win, int cx, int cy, int radius, uint32_t color);
 void GW_DrawLineAA(GW_Window* win, float x1, float y1, float x2, float y2, float thickness, uint32_t color);
 // Even-odd, anti-aliased polygon fill; xy = n points as x0, y0, x1, y1, ...
 void GW_FillPolygon(GW_Window* win, const float* xy, int n, uint32_t color);
+// Floating panel: a rounded rect filled with fill_color, a 1 px border in
+// border_color along its inside edge (alpha 0 = no border) and a soft drop
+// shadow, all composed in one signed-distance pass so each anti-aliased
+// edge is blended once. The shadow is the same rounded rect moved by
+// (shadow_dx, shadow_dy), at full shadow_color inside and fading out with
+// a smoothstep over shadow_blur px (0 = hard edge); its alpha is the
+// strength (e.g. 0x30000000). As with CSS box-shadow it is only drawn
+// outside the rect, so a translucent fill does not show it. Honours the
+// clip rect; radius is clamped to half the smaller side.
+void GW_FillRoundRectWithShadow(GW_Window* win, int x, int y, int w, int h, int radius,
+                                uint32_t fill_color, uint32_t border_color,
+                                int shadow_blur, int shadow_dx, int shadow_dy, uint32_t shadow_color);
 // Draws an image tinted: every pixel's RGB is replaced by tint's RGB and
 // its alpha multiplied by tint's alpha (monochrome icons in any color).
 void GW_DrawImageTinted(GW_Window* win, GW_Image* img, int dx, int dy, int dw, int dh, uint32_t tint);
