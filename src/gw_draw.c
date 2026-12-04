@@ -1,6 +1,7 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
 #include "gw_internal.h"
+#include "gw_text_ft.h"
 #include "antialiasing.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -21,6 +22,9 @@ struct GW_Font {
     float scale;
     int ascent, descent, line_gap;
     GW_Glyph ascii_cache[128];
+#ifdef GW_USE_FREETYPE
+    gw_ft_font* ft; // set: FreeType draws this font (gw_text_ft.c), stb is unused
+#endif
 };
 
 // Drawing Helpers
@@ -114,14 +118,21 @@ static unsigned char* load_file(const char* path, size_t* out_size) {
     return buf;
 }
 
-static GW_Font* font_from_buffer(unsigned char* font_data, float font_size);
+static GW_Font* font_from_buffer(unsigned char* font_data, size_t len, float font_size, int backend);
 
 GW_Font* GW_LoadFontFromMemory(const unsigned char* data, int len, float font_size) {
+    return gw_load_font_from_memory_with(data, len, font_size, 0);
+}
+
+GW_Font* gw_load_font_from_memory_with(const unsigned char* data, int len, float font_size, int backend) {
     if (!data || len <= 0) return NULL;
+#ifndef GW_USE_FREETYPE
+    if (backend == GW_TEXT_FREETYPE) return NULL;
+#endif
     unsigned char* copy = (unsigned char*)malloc((size_t)len);
     if (!copy) return NULL;
     memcpy(copy, data, (size_t)len);
-    return font_from_buffer(copy, font_size);
+    return font_from_buffer(copy, (size_t)len, font_size, backend);
 }
 
 GW_Font* GW_LoadFont(const char* font_path, float font_size) {
@@ -149,11 +160,13 @@ GW_Font* GW_LoadFont(const char* font_path, float font_size) {
         return NULL;
     }
 
-    return font_from_buffer(font_data, font_size);
+    return font_from_buffer(font_data, font_size_bytes, font_size, 0);
 }
 
-// Takes ownership of font_data (malloc'ed); frees it on failure.
-static GW_Font* font_from_buffer(unsigned char* font_data, float font_size) {
+// Takes ownership of font_data (malloc'ed); frees it on failure. backend:
+// 0 = the library's default (FreeType when built with it, stb_truetype if
+// FreeType cannot open the data), or GW_TEXT_STB / GW_TEXT_FREETYPE only.
+static GW_Font* font_from_buffer(unsigned char* font_data, size_t len, float font_size, int backend) {
     GW_Font* font = (GW_Font*)malloc(sizeof(GW_Font));
     if (!font) {
         free(font_data);
@@ -163,6 +176,21 @@ static GW_Font* font_from_buffer(unsigned char* font_data, float font_size) {
     font->font_buffer = font_data;
     font->size = font_size;
     
+#ifdef GW_USE_FREETYPE
+    if (backend != GW_TEXT_STB) {
+        font->ft = gw_ft_load(font_data, len, font_size); // keeps using font_buffer
+        if (font->ft) return font;
+        if (backend == GW_TEXT_FREETYPE) {
+            free(font->font_buffer);
+            free(font);
+            return NULL;
+        }
+    }
+#else
+    (void)len;
+    (void)backend;
+#endif
+
     if (!stbtt_InitFont(&font->info, font->font_buffer, 0)) {
         fprintf(stderr, "LibGW Error: Failed to initialize font info with stb_truetype.\n");
         free(font->font_buffer);
@@ -188,6 +216,9 @@ static GW_Font* font_from_buffer(unsigned char* font_data, float font_size) {
 
 void GW_FreeFont(GW_Font* font) {
     if (!font) return;
+#ifdef GW_USE_FREETYPE
+    gw_ft_free(font->ft);
+#endif
     for (int i = 32; i < 128; i++) {
         if (font->ascii_cache[i].pixels) {
             stbtt_FreeBitmap(font->ascii_cache[i].pixels, NULL);
@@ -219,6 +250,9 @@ static GW_Glyph get_glyph(GW_Font* font, int codepoint, int* needs_free) {
 // (wchar_t on Windows) and UTF-8 both reach stb_truetype as real
 // codepoints. Tab = 4 spaces, as before.
 static void text_draw_cps(GW_Window* win, GW_Font* font, int x, int y, const uint32_t* cps, int n, uint32_t color) {
+#ifdef GW_USE_FREETYPE
+    if (font->ft) { gw_ft_draw(win, font->ft, x, y, cps, n, color); return; }
+#endif
     int cur_x = x;
     int base_y = y + (int)(font->ascent * font->scale);
 
@@ -303,6 +337,9 @@ static void text_draw_cps(GW_Window* win, GW_Font* font, int x, int y, const uin
 }
 
 static void text_measure_cps(GW_Font* font, const uint32_t* cps, int n, int* width, int* height) {
+#ifdef GW_USE_FREETYPE
+    if (font->ft) { gw_ft_measure(font->ft, cps, n, width, height); return; }
+#endif
     int cur_x = 0;
     for (int i = 0; i < n; i++) {
         int codepoint = (int)cps[i];
@@ -432,9 +469,32 @@ void GW_GetFontMetrics(GW_Font* font, int* ascent, int* descent, int* line_heigh
         if (line_height) *line_height = 0;
         return;
     }
+#ifdef GW_USE_FREETYPE
+    if (font->ft) { gw_ft_metrics(font->ft, ascent, descent, line_height); return; }
+#endif
     if (ascent) *ascent = (int)(font->ascent * font->scale + 0.5f);
     if (descent) *descent = (int)(font->descent * font->scale - 0.5f);
     if (line_height) *line_height = (int)((font->ascent - font->descent + font->line_gap) * font->scale + 0.5f);
+}
+
+// Text backends (gw_internal.h): what this build has and what a font uses.
+int gw_text_backends(void) {
+    int b = GW_TEXT_STB;
+#ifdef GW_USE_FREETYPE
+    b |= GW_TEXT_FREETYPE;
+#ifdef GW_USE_HARFBUZZ
+    b |= GW_TEXT_HARFBUZZ;
+#endif
+#endif
+    return b;
+}
+
+int gw_font_backend(GW_Font* font) {
+    if (!font) return 0;
+#ifdef GW_USE_FREETYPE
+    if (font->ft) return GW_TEXT_FREETYPE | (gw_ft_shaped(font->ft) ? GW_TEXT_HARFBUZZ : 0);
+#endif
+    return GW_TEXT_STB;
 }
 
 #define STB_IMAGE_IMPLEMENTATION

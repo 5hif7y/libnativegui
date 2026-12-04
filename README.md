@@ -19,6 +19,7 @@ By mapping standard X11 drawing concepts to LibGW (via `x11_compat.h`), `libnati
   * `x11_compat.h`: Translation layer mapping X11 types (`Display`, `Window`, `GC`) to LibGW.
 * **Third-Party Integrations**:
   * `stb_truetype.h` / `stb_image.h`: Public domain font and image loading.
+  * FreeType + HarfBuzz (optional, not bundled): see [Text rendering with FreeType](#text-rendering-with-freetype-optional).
   * `nanosvg.h` / `nanosvgrast.h`: SVG parsing and rendering.
   * `dirent.h`: Toni Ronkko's POSIX compatibility headers for directory scanning under MSVC.
 
@@ -53,6 +54,55 @@ You can also compile directly using MSVC NMake:
    nmake
    ```
    This generates the static library `libnativegui.lib`.
+
+### Text rendering with FreeType (optional)
+
+By default text is rasterized with the bundled `stb_truetype.h`: no dependencies, builds anywhere. The CMake option `NATIVEGUI_FREETYPE=ON` (OFF by default) puts **FreeType**, and **HarfBuzz** when it is found, behind the same functions: `GW_LoadFont`, `GW_LoadFontFromMemory`, `GW_DrawText` / `GW_DrawTextUTF8`, `GW_MeasureText` / `GW_MeasureTextUTF8` and `GW_GetFontMetrics`. Callers change nothing. The API, the UTF-8 and wide input, the meaning of the size (ascent − descent in pixels), the baseline at `y + ascent`, tabs as 4 spaces and the clip rect all stay the same. It was first written for a terminal emulator, for sharper glyphs at small sizes and for programming ligatures.
+
+What each backend does:
+
+| | stb_truetype (default) | FreeType | FreeType + HarfBuzz |
+|---|---|---|---|
+| Hinting | none | light hinting: stems, x-height and baseline on the pixel grid | same |
+| Shaping | one glyph per codepoint, kerning from `kern`/GPOS pairs | one glyph per codepoint, `kern` table kerning | ligatures and contextual alternates (`=>`, `!=` in Fira Code or Cascadia Code), GPOS kerning, combining marks, complex scripts |
+| Advances | each one rounded down to a whole pixel | added up in 1/64 pixel | same |
+| Fonts | TrueType, OpenType (CFF) | also font collections (first face), bitmap-only fonts (`.fon`, `.bdf`, `.pcf`, nearest size) and embedded bitmaps | same |
+
+Neither backend does:
+
+- **Font fallback.** Glyphs missing from the font draw as its `.notdef` box.
+- **Color emoji.**
+- **Bidirectional reordering.** A right-to-left run is shaped, but a mixed line is not reordered.
+- **LCD subpixel rendering.**
+
+If FreeType cannot open a font, that font uses stb_truetype. Widths and metrics are close between backends but not identical, because of hinting and rounding. `examples/gw_text_test.c` checks how close they are.
+
+Enabling it:
+
+```bash
+# Linux: FreeType and HarfBuzz development packages (e.g. libfreetype-dev libharfbuzz-dev)
+cmake -S . -B build -DNATIVEGUI_FREETYPE=ON
+cmake --build build
+```
+
+```cmd
+:: Windows with vcpkg (vcpkg install freetype harfbuzz --triplet x64-windows)
+cmake -S . -B build -G "Visual Studio 18 2026" -A x64 -DNATIVEGUI_FREETYPE=ON -DCMAKE_TOOLCHAIN_FILE=<vcpkg>/scripts/buildsystems/vcpkg.cmake
+cmake --build build --config Release
+```
+
+`NATIVEGUI_HARFBUZZ` decides the shaping:
+
+- `AUTO` (default): uses HarfBuzz if found, as the `harfbuzz::harfbuzz` CMake package or as `hb.h` plus the library.
+- `ON`: requires HarfBuzz.
+- `OFF`: uses FreeType alone.
+
+CMake projects linking the `nativegui` target get FreeType and HarfBuzz with it. Other builds must add them by hand:
+
+- **Linux:** `-lfreetype -lharfbuzz`.
+- **Windows:** `freetype.lib harfbuzz.lib`. With vcpkg's dynamic triplet, their DLLs also go next to the executable.
+
+The NMake Makefile builds the stb_truetype version only. A build that compiles `src/*.c` itself turns the backend on with `-DGW_USE_FREETYPE` (plus `-DGW_USE_HARFBUZZ`). It also accepts the older `-DUSE_FREETYPE`, which means both.
 
 ## Linking with a Client Application
 

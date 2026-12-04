@@ -10,6 +10,13 @@ option(NATIVEGUI_STATIC_CRT "MSVC: link the static C runtime (/MT)" OFF)
 # dialogs instead of the built-in ones (gw_x11_dialogs.c). They are not in
 # this repository: link them yourself when ON.
 option(NATIVEGUI_X11_DIALOGS "X11: external MessageBox-X11 + sofd dialogs" OFF)
+# Text: FreeType (hinting, bitmap fonts) instead of stb_truetype behind the
+# same GW_LoadFont / GW_DrawText* calls, plus HarfBuzz shaping (ligatures,
+# GPOS kerning, marks) when NATIVEGUI_HARFBUZZ finds it. OFF: stb_truetype
+# only, no dependencies. See README.
+option(NATIVEGUI_FREETYPE "Draw text with FreeType (+ HarfBuzz) instead of stb_truetype" OFF)
+set(NATIVEGUI_HARFBUZZ AUTO CACHE STRING "With NATIVEGUI_FREETYPE: shape text with HarfBuzz (AUTO = if found, ON, OFF)")
+set_property(CACHE NATIVEGUI_HARFBUZZ PROPERTY STRINGS AUTO ON OFF)
 if(NATIVEGUI_STATIC_CRT)
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 endif()
@@ -93,6 +100,38 @@ target_include_directories(nativegui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 # Link libraries
 target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
+
+# Optional FreeType (+ HarfBuzz) text backend (src/gw_text_ft.c).
+if(NATIVEGUI_FREETYPE)
+    find_package(Freetype REQUIRED)
+    target_sources(nativegui PRIVATE src/gw_text_ft.c)
+    target_compile_definitions(nativegui PRIVATE GW_USE_FREETYPE)
+    target_link_libraries(nativegui PUBLIC Freetype::Freetype)
+    set(_gw_hb "no")
+    if(NOT NATIVEGUI_HARFBUZZ STREQUAL "OFF")
+        # HarfBuzz ships a CMake package (harfbuzz::harfbuzz) on most
+        # systems and in vcpkg; otherwise look for the header and library.
+        find_package(harfbuzz CONFIG QUIET)
+        if(NOT TARGET harfbuzz::harfbuzz)
+            find_path(NATIVEGUI_HB_INCLUDE_DIR hb.h PATH_SUFFIXES harfbuzz)
+            find_library(NATIVEGUI_HB_LIBRARY NAMES harfbuzz)
+            if(NATIVEGUI_HB_INCLUDE_DIR AND NATIVEGUI_HB_LIBRARY)
+                add_library(harfbuzz::harfbuzz UNKNOWN IMPORTED)
+                set_target_properties(harfbuzz::harfbuzz PROPERTIES
+                    IMPORTED_LOCATION "${NATIVEGUI_HB_LIBRARY}"
+                    INTERFACE_INCLUDE_DIRECTORIES "${NATIVEGUI_HB_INCLUDE_DIR}")
+            endif()
+        endif()
+        if(TARGET harfbuzz::harfbuzz)
+            target_compile_definitions(nativegui PRIVATE GW_USE_HARFBUZZ)
+            target_link_libraries(nativegui PUBLIC harfbuzz::harfbuzz)
+            set(_gw_hb "yes")
+        elseif(NATIVEGUI_HARFBUZZ STREQUAL "ON")
+            message(FATAL_ERROR "NATIVEGUI_HARFBUZZ=ON but HarfBuzz was not found")
+        endif()
+    endif()
+    message(STATUS "libnativegui text: FreeType ${FREETYPE_VERSION_STRING}, HarfBuzz shaping: ${_gw_hb}")
+endif()
 
 # Examples: automated tests (examples/gw_*_test.c; each prints "N checks,
 # M failures" and exits non-zero on a failure; on X11 they need a display)
