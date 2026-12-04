@@ -6,7 +6,8 @@
 //   - the OpenGL 1 backend (Win32, when built with NATIVEGUI_RENDERER_GL1
 //     and an OpenGL driver answers): the same scene, read back with
 //     nui_rhi_read_pixels (interior pixels only: edge rules may differ).
-// Font: $GW_TEST_FONT or the platform default (test_font); without one the
+// Font: $NUI_TEST_FONT (or the old $GW_TEST_FONT) or the platform default
+// (test_font); without one the
 // text checks are skipped.
 //
 // Build: example group examples/renderer (CMake target gw_renderer_test,
@@ -23,7 +24,8 @@ static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 static const char* test_font(void) {
-    const char* f = getenv("GW_TEST_FONT");
+    const char* f = getenv("NUI_TEST_FONT");
+    if (!f || !*f) f = getenv("GW_TEST_FONT"); // the name before nui_
     if (f && *f) return f;
 #ifdef _WIN32
     return "C:\\Windows\\Fonts\\segoeui.ttf";
@@ -564,7 +566,7 @@ int main(void) {
 
         GW_Font* font = GW_LoadFont(test_font(), 20.0f);
         if (!font) {
-            printf("font %s not found: text checks skipped (set GW_TEST_FONT)\n", test_font());
+            printf("font %s not found: text checks skipped (set NUI_TEST_FONT)\n", test_font());
         } else {
             // nui_rhi2d_draw_text must match GW_DrawTextUTF8 pixel for pixel.
             const char* text = "Hg \xc3\xa9\xe2\x82\xac";
