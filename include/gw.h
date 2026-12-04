@@ -207,6 +207,13 @@ void GW_MeasureTextUTF8(GW_Font* font, const char* text, int* width, int* height
 #define GW_WHEEL_EVENTS  1
 void GW_SetWheelMode(GW_Window* win, int mode);
 
+// Pen / tablet input arrives as the left mouse button (BUTTON_DOWN, MOTION,
+// BUTTON_UP; no pressure), and while a button is held the window keeps
+// getting MOTION and UP outside its area. Win32: LibGW windows turn off
+// Windows Ink's press-and-hold (right click), tap / barrel feedback and
+// flicks, so a stroke starts at pen-down instead of after a delay. X11: the
+// tablet driver's core pointer events; there is nothing to turn off.
+
 // Thread-safe: queues a GW_EVENT_USER for win and wakes GW_WaitEvent.
 // Returns 1 if queued.
 int GW_PostUserEvent(GW_Window* win, int code, void* data);

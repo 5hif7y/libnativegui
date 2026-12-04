@@ -79,6 +79,12 @@ static void resize_backbuffer(GW_Window* win, int new_w, int new_h) {
 #ifndef WM_MOUSEHWHEEL
 #define WM_MOUSEHWHEEL 0x020E
 #endif
+// Pen / tablet (tpcshrd.h, not pulled in by windows.h).
+#define GW_WM_TABLET_QUERYSYSTEMGESTURESTATUS 0x02CC // WM_TABLET_DEFBASE + 12
+#define GW_TABLET_GESTURES_OFF (0x00000001   /* TABLET_DISABLE_PRESSANDHOLD */      \
+                              | 0x00000008   /* TABLET_DISABLE_PENTAPFEEDBACK */    \
+                              | 0x00000010   /* TABLET_DISABLE_PENBARRELFEEDBACK */ \
+                              | 0x00010000)  /* TABLET_DISABLE_FLICKS */
 
 static int current_mods(void) {
     int mods = 0;
@@ -248,6 +254,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
         }
 
         /* ---- Extensions (feat/portmaster-ui) ---- */
+
+        case GW_WM_TABLET_QUERYSYSTEMGESTURESTATUS:
+            // Asked on each pen-down. Without this, Windows Ink holds the
+            // stroke back while it decides whether it is a press-and-hold
+            // (right click) or a flick, so the first part of a stroke arrives
+            // late or not at all; with it, the pen is a plain left button
+            // (DOWN / MOTION / UP, with the capture above).
+            return GW_TABLET_GESTURES_OFF;
 
         case WM_TIMER: {
             GW_Event ev;
