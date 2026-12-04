@@ -103,6 +103,15 @@ if(NATIVEGUI_BUILD_UEIS)
     add_subdirectory(ueis)
 endif()
 
+# libnativetui (tui/): optional terminal UI renderer, its own target
+# (nativetui), on libnativeueis (pulled in by tui/ if NATIVEGUI_BUILD_UEIS
+# is off). ON by default, like ueis/: no dependencies beyond the OS. Its
+# demos are the example group examples/tui/.
+option(NATIVEGUI_BUILD_TUI "Build the optional libnativetui sub-library (tui/)" ON)
+if(NATIVEGUI_BUILD_TUI)
+    add_subdirectory(tui)
+endif()
+
 # Examples: automated tests (examples/gw_*_test.c; each prints "N checks,
 # M failures" and exits non-zero on a failure; on X11 they need a display)
 # and interactive demos (the other examples/*.c), plus every examples/<group>/

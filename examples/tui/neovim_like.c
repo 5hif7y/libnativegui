@@ -1,0 +1,196 @@
+#include "nativetui.h"
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+typedef enum { MODE_NORMAL, MODE_INSERT } VimMode;
+
+#define MAX_LINES 1000
+#define MAX_LINE_LEN 256
+
+char text[MAX_LINES][MAX_LINE_LEN];
+int num_lines = 1;
+int cx = 0, cy = 0;
+VimMode mode = MODE_NORMAL;
+
+void init_text(void) {
+    strcpy(text[0], "Welcome to the Neovim-like prototype!");
+    strcpy(text[1], "Built on top of libnativetui & libnativeueis.");
+    strcpy(text[2], "");
+    strcpy(text[3], "Press 'i' to enter INSERT mode.");
+    strcpy(text[4], "Press 'ESC' to return to NORMAL mode.");
+    strcpy(text[5], "Press 'q' in NORMAL mode to quit.");
+    num_lines = 6;
+}
+
+// Basic insert string
+void insert_string(const char* s) {
+    int slen = strlen(s);
+    int len = strlen(text[cy]);
+    if (len + slen < MAX_LINE_LEN - 1 && cx <= len) {
+        memmove(&text[cy][cx + slen], &text[cy][cx], len - cx + 1);
+        memcpy(&text[cy][cx], s, slen);
+        cx += slen;
+    }
+}
+
+// Basic backspace
+void backspace(void) {
+    if (cx > 0) {
+        int len = strlen(text[cy]);
+        memmove(&text[cy][cx - 1], &text[cy][cx], len - cx + 1);
+        cx--;
+    } else if (cy > 0) {
+        int old_len = strlen(text[cy-1]);
+        if (old_len + strlen(text[cy]) < MAX_LINE_LEN - 1) {
+            strcat(text[cy-1], text[cy]);
+            // Shift lines up
+            for (int i = cy; i < num_lines - 1; i++) {
+                strcpy(text[i], text[i+1]);
+            }
+            num_lines--;
+            cy--;
+            cx = old_len;
+        }
+    }
+}
+
+void enter(void) {
+    if (num_lines < MAX_LINES) {
+        // Shift lines down
+        for (int i = num_lines; i > cy; i--) {
+            strcpy(text[i], text[i-1]);
+        }
+        num_lines++;
+        
+        // Split line
+        strcpy(text[cy+1], &text[cy][cx]);
+        text[cy][cx] = '\0';
+        cy++;
+        cx = 0;
+    }
+}
+
+int main(void) {
+    ue_init(UE_SUBSYS_TUI);
+    nt_init();
+    
+    int w = 80;
+    int h = 24;
+#ifdef _WIN32
+    CONSOLE_SCREEN_BUFFER_INFO csbi;
+    if (GetConsoleScreenBufferInfo(GetStdHandle(STD_OUTPUT_HANDLE), &csbi)) {
+        w = csbi.srWindow.Right - csbi.srWindow.Left + 1;
+        h = csbi.srWindow.Bottom - csbi.srWindow.Top + 1;
+    }
+#endif
+    NT_VirtualScreen* screen = nt_screen_create(w, h);
+    init_text();
+    
+    bool running = true;
+    while (running) {
+        NT_Color bg = {30, 30, 30};
+        NT_Color fg = {220, 220, 220};
+        nt_clear(screen, bg);
+        
+        // Draw text
+        for (int i = 0; i < num_lines && i < screen->height - 1; i++) {
+            nt_draw_string(screen, 0, i, text[i], fg, bg, 0);
+        }
+        
+        // Draw vim tildes for EOF
+        for (int i = num_lines; i < screen->height - 1; i++) {
+            nt_draw_string(screen, 0, i, "~", (NT_Color){100,100,200}, bg, 0);
+        }
+        
+        // Draw cursor (by inverting the character under it)
+        char cursor_ch[5] = {' ', '\0'};
+        if (cx < strlen(text[cy])) {
+            const unsigned char* p = (const unsigned char*)&text[cy][cx];
+            int char_len = 1;
+            if ((*p & 0xE0) == 0xC0) char_len = 2;
+            else if ((*p & 0xF0) == 0xE0) char_len = 3;
+            else if ((*p & 0xF8) == 0xF0) char_len = 4;
+            
+            for (int k = 0; k < char_len && *(p + k); k++) {
+                cursor_ch[k] = (char)*(p + k);
+            }
+            cursor_ch[char_len] = '\0';
+        }
+        NT_Color cursor_bg = (mode == MODE_NORMAL) ? (NT_Color){200, 200, 200} : (NT_Color){100, 255, 100};
+        NT_Color cursor_fg = {0, 0, 0};
+        nt_draw_cell(screen, cx, cy, cursor_ch, cursor_fg, cursor_bg, 0);
+        
+        // Status bar
+        NT_Color status_bg = (mode == MODE_NORMAL) ? (NT_Color){50, 150, 255} : (NT_Color){50, 200, 50};
+        for (int i = 0; i < screen->width; i++) {
+            nt_draw_cell(screen, i, screen->height - 1, " ", fg, status_bg, 0);
+        }
+        
+        char status_txt[128];
+        snprintf(status_txt, sizeof(status_txt), " %s \xE2\x94\x82 libnativetui \xE2\x94\x82 %d:%d ", 
+            (mode == MODE_NORMAL) ? "NORMAL" : "INSERT", cy + 1, cx + 1);
+        nt_draw_string(screen, 0, screen->height - 1, status_txt, (NT_Color){0,0,0}, status_bg, NT_STYLE_BOLD);
+        
+        nt_render(screen);
+        
+        NG_Event ev;
+        if (ue_wait_event(&ev)) {
+            do {
+                if (ev.type == NG_EVENT_QUIT) running = false;
+                else if (ev.type == NG_EVENT_WINDOW_RESIZED) {
+                    nt_screen_resize(screen, ev.data.window.w, ev.data.window.h);
+                }
+                else if (ev.type == NG_EVENT_KEY_DOWN) {
+                    int k = ev.data.key.keycode;
+                    if (k == 27) { // ESC
+                        mode = MODE_NORMAL;
+                        if (cx > 0 && cx == strlen(text[cy])) cx--;
+                    }
+                    else if (mode == MODE_NORMAL) {
+                        if (k == 'H' || k == 37) { if (cx > 0) cx--; } // LEFT
+                        else if (k == 'L' || k == 39) { if (cx < strlen(text[cy])) cx++; } // RIGHT
+                        else if (k == 'K' || k == 38) { if (cy > 0) cy--; } // UP
+                        else if (k == 'J' || k == 40) { if (cy < num_lines - 1) cy++; } // DOWN
+                        else if (k == 'I') mode = MODE_INSERT;
+                        else if (k == 'Q') running = false;
+                    }
+                    else if (mode == MODE_INSERT) {
+                        if (k == 37) { if (cx > 0) cx--; } // LEFT
+                        else if (k == 39) { if (cx < strlen(text[cy])) cx++; } // RIGHT
+                        else if (k == 38) { if (cy > 0) cy--; } // UP
+                        else if (k == 40) { if (cy < num_lines - 1) cy++; } // DOWN
+                        else if (k == 8) backspace(); // Backspace
+                        else if (k == 13) enter(); // Enter
+                    }
+                    
+                    // Constrain cursor vertically
+                    if (cy >= num_lines) cy = num_lines - 1;
+                    
+                    // Constrain cursor horizontally
+                    int len = strlen(text[cy]);
+                    int max_cx = (mode == MODE_NORMAL) ? (len > 0 ? len - 1 : 0) : len;
+                    if (cx > max_cx) cx = max_cx;
+                }
+                else if (ev.type == NG_EVENT_TEXT_INPUT) {
+                    if (mode == MODE_INSERT) {
+                        unsigned char c = (unsigned char)ev.data.text[0];
+                        // Allow multi-byte (c >= 128) and normal ASCII (c >= 32 && c <= 126)
+                        if (c >= 32 && c != 127) {
+                            insert_string(ev.data.text);
+                        }
+                    }
+                }
+            } while (ue_poll_event(&ev));
+        }
+    }
+    
+    nt_screen_destroy(screen);
+    nt_quit();
+    ue_quit();
+    return 0;
+}
