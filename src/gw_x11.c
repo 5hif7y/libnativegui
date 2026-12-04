@@ -736,6 +736,10 @@ char* GW_ShowOpenFileDialog(GW_Window* parent, const char* title, const char* fi
 }
 
 char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* filter) {
+    return GW_ShowSaveFileDialogEx(parent, title, filter, NULL);
+}
+
+char* GW_ShowSaveFileDialogEx(GW_Window* parent, const char* title, const char* filter, const char* default_ext) {
     // simple open dialog can be used for saving too on basic X11, or configuring sofd for save
     if (!parent) return NULL;
     Display* dpy = (Display*)parent->dpy;
@@ -751,7 +755,17 @@ char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* fi
     }
     
     if (x_fib_status() > 0) {
-        return x_fib_filename(); // Caller must free
+        char* path = x_fib_filename(); // Caller must free
+        // sofd knows no default extension: add it to the chosen path here.
+        if (path && default_ext) {
+            size_t cap = strlen(path) + strlen(default_ext) + 2;
+            char* longer = (char*)realloc(path, cap);
+            if (longer) {
+                path = longer;
+                gw_append_default_ext(path, cap, default_ext);
+            }
+        }
+        return path;
     }
     return NULL;
 }

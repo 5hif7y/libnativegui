@@ -76,4 +76,35 @@ static inline void gw_blend_pixel(uint32_t* dst, uint32_t src, unsigned cov) {
     *dst = 0xFF000000u | (r << 16) | (g << 8) | b;
 }
 
+// GW_ShowSaveFileDialogEx where the system dialog does not do it (X11):
+// appends "." ext to path when its file name (the last component) has no
+// extension. ext may start with '.'; NULL or "" = nothing to do. As in
+// Python's splitext, leading dots of the name do not start an extension
+// (".config" has none) and a trailing dot does ("notes." keeps its name).
+// Returns 1 if appended, 0 if left as it is, -1 if the result would not fit
+// in cap bytes (path unchanged).
+static inline int gw_append_default_ext(char* path, size_t cap, const char* ext) {
+    if (!path || !ext) return 0;
+    while (*ext == '.') ext++;
+    if (!*ext) return 0;
+    size_t len = 0, name = 0;
+    for (; path[len]; len++) {
+        if (path[len] == '/') name = len + 1;
+#ifdef _WIN32
+        if (path[len] == '\\' || path[len] == ':') name = len + 1;
+#endif
+    }
+    size_t i = name;
+    while (path[i] == '.') i++;
+    if (!path[i]) return 0; // no file name: "", "dir/", ".."
+    for (; path[i]; i++)
+        if (path[i] == '.') return 0;
+    size_t ext_len = 0;
+    while (ext[ext_len]) ext_len++;
+    if (len + 1 + ext_len + 1 > cap) return -1;
+    path[len] = '.';
+    for (size_t k = 0; k <= ext_len; k++) path[len + 1 + k] = ext[k];
+    return 1;
+}
+
 #endif // GW_INTERNAL_H

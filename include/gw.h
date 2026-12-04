@@ -288,6 +288,16 @@ void GW_DestroyTrayIcon(GW_TrayIcon* tray);
 // returns the chosen index, or -1 (always -1 where unsupported).
 int GW_ShowPopupMenu(GW_Window* owner, const char** items, int count);
 
+// GW_ShowSaveFileDialog that adds default_ext ("png" or ".png"; NULL or ""
+// = none, as GW_ShowSaveFileDialog) to a chosen name without an extension,
+// before the overwrite question, which is then about the final name.
+// Win32: the system dialog's own rule (OPENFILENAME.lpstrDefExt), which
+// also adds it after an extension Windows does not know ("v1.2" ->
+// "v1.2.png"; "notes.txt" is kept). X11: added when the file name has no
+// '.' after its leading dots ("notes" and ".notes" get it; "notes.txt",
+// "v1.2" and "notes." are kept as typed).
+char* GW_ShowSaveFileDialogEx(GW_Window* parent, const char* title, const char* filter, const char* default_ext);
+
 #ifdef __cplusplus
 }
 #endif
