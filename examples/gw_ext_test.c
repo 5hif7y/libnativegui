@@ -2,7 +2,7 @@
 // and X11. It synthesizes window messages (Win32) or puts X events back on
 // the queue (X11) to test the event paths. Never shows the window. The
 // user's clipboard text is saved and restored. --tray also adds a tray icon
-// for a moment. Font: $GW_TEST_FONT or the platform default (test_font).
+// for a moment. Font: $NUI_TEST_FONT or the platform default (test_font).
 //
 // Build (Developer prompt, from the repo root, after building the library):
 //   cl /nologo /Iinclude examples\gw_ext_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_ext_test.exe
@@ -24,9 +24,10 @@
 #include "gw_internal.h"
 
 static int fails = 0, checks = 0;
-/* Test font: $GW_TEST_FONT, else a platform default. */
+/* Test font: $NUI_TEST_FONT (or the old $GW_TEST_FONT), else a platform default. */
 static const char* test_font(void) {
-    const char* f = getenv("GW_TEST_FONT");
+    const char* f = getenv("NUI_TEST_FONT");
+    if (!f || !*f) f = getenv("GW_TEST_FONT"); // the name before nui_
     if (f && *f) return f;
 #ifdef _WIN32
     return "C:\\Windows\\Fonts\\segoeui.ttf";

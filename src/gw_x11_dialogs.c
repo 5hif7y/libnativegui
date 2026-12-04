@@ -12,8 +12,9 @@
 //   GW_ShowOpenFileDialog / GW_ShowSaveFileDialog: a malloc'd UTF-8 path
 //     (free with GW_Free or free), or NULL if cancelled. filter uses the
 //     Win32 form "Images|*.png;*.jpg|All files|*.*"; NULL = all files.
-// Font: $GW_FONT (a .ttf path) or DejaVu / Noto / Liberation in the usual
-// places; with none, the dialogs print to stderr and return "cancelled".
+// Font: $NUI_FONT (a .ttf path; the old name $GW_FONT also works) or
+// DejaVu / Noto / Liberation in the usual places; with none, the dialogs
+// print to stderr and return "cancelled".
 #if !defined(_WIN32)
 
 #ifndef _GNU_SOURCE
@@ -58,7 +59,8 @@ static const char* FONT_CANDIDATES[] = {
 };
 
 static GW_Font* dialog_font(float size) {
-    const char* env = getenv("GW_FONT");
+    const char* env = getenv("NUI_FONT");
+    if (!env || !*env) env = getenv("GW_FONT"); // the name before nui_
     if (env && *env && access(env, R_OK) == 0) {
         GW_Font* f = GW_LoadFont(env, size);
         if (f) return f;
@@ -208,7 +210,7 @@ int GW_ShowPopupMenu(GW_Window* owner, const char** items, int count) {
     (void)owner;
     if (!items || count <= 0) return -1;
     GW_Font* font = dialog_font(15.0f);
-    if (!font) { fprintf(stderr, "GW_ShowPopupMenu: no font (set GW_FONT)\n"); return -1; }
+    if (!font) { fprintf(stderr, "GW_ShowPopupMenu: no font (set NUI_FONT)\n"); return -1; }
     int width = 120, height = 2 * MENU_PAD;
     for (int i = 0; i < count; i++) {
         if (!items[i] || !items[i][0]) { height += MENU_SEP_H; continue; }
@@ -308,7 +310,7 @@ int GW_ShowMessageBox(GW_Window* parent, const char* title, const wchar_t* text,
     int result = cancel;
     GW_Font* font = dialog_font(15.0f);
     if (!font || !m.labels) {
-        fprintf(stderr, "[%s] %s\n(no font for the X11 message box: set GW_FONT)\n", title ? title : "", m.text);
+        fprintf(stderr, "[%s] %s\n(no font for the X11 message box: set NUI_FONT)\n", title ? title : "", m.text);
         result = -1;
         goto done;
     }
@@ -603,7 +605,7 @@ static char* file_dialog(GW_Window* parent, const char* title, const char* filte
     char* result = NULL;
     GW_Font* font = dialog_font(15.0f);
     if (!font) {
-        fprintf(stderr, "GW_Show%sFileDialog: no font for the X11 dialog (set GW_FONT)\n", save ? "Save" : "Open");
+        fprintf(stderr, "GW_Show%sFileDialog: no font for the X11 dialog (set NUI_FONT)\n", save ? "Save" : "Open");
         goto done;
     }
     f->win = GW_CreateWindow(title ? title : (save ? "Save" : "Open"), 640, 460);
