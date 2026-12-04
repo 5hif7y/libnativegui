@@ -2,8 +2,15 @@
 // menu (gw_x11_dialogs.c), clipboard and tray icon (gw_x11_ext.c). A
 // helper thread with its own X connection waits for each dialog window (by
 // title) and sends it key presses with XSendEvent, like a user typing.
-// Needs a display (WSLg, Xvfb...) and a font (GW_FONT or GW_TEST_FONT, or a
-// system DejaVu / Noto / Liberation). X11 only.
+// Needs a display (WSLg, Xvfb...) and a font (NUI_FONT or NUI_TEST_FONT, or a
+// system DejaVu / Noto / Liberation). X11 only. The dialogs are mapped, so
+// run it under Xvfb to keep them off a real desktop.
+//
+// A dialog the helper never closes would leave the main thread in its modal
+// loop for good; a watchdog per step (STEP_TIMEOUT_S) ends the test instead
+// with "TIMEOUT: stuck for N s in step: <name>" and exit code 3.
+// NUI_TEST_VERBOSE=1 prints the time of each step and each window found.
+// The old names GW_FONT, GW_TEST_FONT and GW_TEST_VERBOSE also work.
 //
 //   cc -Iinclude -Isrc examples/gw_dialog_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/gw_dialog_test
 #ifdef _WIN32
@@ -17,7 +24,9 @@ int main(void) { printf("X11 only\n"); return 0; }
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <signal.h>
 #include <sys/stat.h>
+#include <time.h>
 #include <unistd.h>
 #include "gw.h"
 #include "gw_internal.h" // the X window id of a GW_Window
@@ -25,26 +34,76 @@ int main(void) { printf("X11 only\n"); return 0; }
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
+/* ---- watchdog: a stuck step is named instead of waiting for ctest's timeout */
+
+#ifndef STEP_TIMEOUT_S
+#define STEP_TIMEOUT_S 60 // > two window waits (WAIT_WINDOW_MS) plus the typing
+#endif
+#define STR_(x) #x
+#define STR(x) STR_(x)
+static const char* volatile g_step = "start";
+static int g_verbose; // NUI_TEST_VERBOSE=1: timestamps of each step on stderr
+static struct timespec g_t0;
+
+static long elapsed_ms(void) {
+    struct timespec t;
+    clock_gettime(CLOCK_MONOTONIC, &t);
+    return (long)(t.tv_sec - g_t0.tv_sec) * 1000 + (t.tv_nsec - g_t0.tv_nsec) / 1000000;
+}
+
+static void on_alarm(int sig) {
+    (void)sig;
+    static const char pre[] = "TIMEOUT: stuck for " STR(STEP_TIMEOUT_S) " s in step: ";
+    const char* s = (const char*)g_step;
+    ssize_t r = write(2, pre, sizeof(pre) - 1);
+    r = write(2, s, strlen(s));
+    r = write(2, "\n", 1);
+    (void)r;
+    _exit(3);
+}
+
+static void step(const char* name) {
+    g_step = name;
+    alarm(STEP_TIMEOUT_S);
+    if (g_verbose) fprintf(stderr, "[%6ld ms] %s\n", elapsed_ms(), name);
+}
+
 /* ---- the "user": finds a window by title and types into it -------------- */
 
-static Window find_by_name(Display* d, Window w, const char* name) {
+// The last viewable window with that title in tree order: hidden ones are
+// skipped (the message box measures its text in a hidden window with the
+// same title), and if a window manager gives the frame the same name, the
+// client inside it wins.
+static void find_by_name_in(Display* d, Window w, const char* name, Window* best) {
     char* wn = NULL;
     if (XFetchName(d, w, &wn) && wn) {
-        int eq = strcmp(wn, name) == 0;
+        if (strcmp(wn, name) == 0) {
+            XWindowAttributes a;
+            if (XGetWindowAttributes(d, w, &a) && a.map_state == IsViewable) *best = w;
+        }
         XFree(wn);
-        if (eq) return w;
     }
     Window root, parent, *kids = NULL;
     unsigned n = 0;
-    if (!XQueryTree(d, w, &root, &parent, &kids, &n)) return 0;
-    Window found = 0;
-    for (unsigned i = 0; i < n && !found; i++) found = find_by_name(d, kids[i], name);
+    if (!XQueryTree(d, w, &root, &parent, &kids, &n)) return;
+    for (unsigned i = 0; i < n; i++) find_by_name_in(d, kids[i], name, best);
     if (kids) XFree(kids);
-    return found;
 }
 
+static Window find_by_name(Display* d, Window w, const char* name) {
+    Window best = 0;
+    find_by_name_in(d, w, name, &best);
+    return best;
+}
+
+// Waits for a viewable window with that title. A dialog the "user" gives up
+// on stays open and the main thread never leaves its modal loop, so the wait
+// is generous (it was 5 s); the step watchdog ends that case with its name.
+#ifndef WAIT_WINDOW_MS
+#define WAIT_WINDOW_MS 20000
+#endif
 static Window wait_window(Display* d, const char* name) {
-    for (int i = 0; i < 100; i++) { // 5 s
+    for (int i = 0; i < WAIT_WINDOW_MS / 50; i++) {
         Window w = find_by_name(d, DefaultRootWindow(d), name);
         if (w) {
             XWindowAttributes a;
@@ -55,6 +114,7 @@ static Window wait_window(Display* d, const char* name) {
         }
         usleep(50 * 1000);
     }
+    fprintf(stderr, "[%6ld ms] user: no viewable window \"%s\" after %d ms\n", elapsed_ms(), name, WAIT_WINDOW_MS);
     return 0;
 }
 
@@ -112,8 +172,9 @@ static void send_click(Display* d, Window w, int x, int y) {
 static void* user(void* p) {
     Script* sc = (Script*)p;
     Display* d = XOpenDisplay(NULL);
-    if (!d) return NULL;
+    if (!d) { fprintf(stderr, "user \"%s\": XOpenDisplay failed\n", sc->title); return NULL; }
     Window w = wait_window(d, sc->title);
+    if (g_verbose) fprintf(stderr, "[%6ld ms]   user: \"%s\" -> 0x%lx\n", elapsed_ms(), sc->title, (unsigned long)w);
     if (w) {
         if (sc->text) type_text(d, w, sc->text);
         for (int i = 0; i < 8 && sc->keys[i]; i++) { send_key(d, w, sc->keys[i], 0); usleep(90 * 1000); }
@@ -160,7 +221,7 @@ typedef struct { const char* text; size_t len; int incr; int served; int ready; 
 static void* clip_owner(void* p) {
     ClipOwner* co = (ClipOwner*)p;
     Display* d = XOpenDisplay(NULL);
-    if (!d) return NULL;
+    if (!d) { fprintf(stderr, "clip_owner: XOpenDisplay failed\n"); co->ready = 1; return NULL; }
     Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 1, 1, 0, 0, 0);
     Atom clip = atom(d, "CLIPBOARD"), utf8 = atom(d, "UTF8_STRING"), incr = atom(d, "INCR");
     XSetSelectionOwner(d, clip, w, CurrentTime);
@@ -218,7 +279,7 @@ typedef struct { char got[256]; int ok; } ClipReader;
 static void* clip_reader(void* p) {
     ClipReader* cr = (ClipReader*)p;
     Display* d = XOpenDisplay(NULL);
-    if (!d) return NULL;
+    if (!d) { fprintf(stderr, "clip_reader: XOpenDisplay failed\n"); return NULL; }
     Window w = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 1, 1, 0, 0, 0);
     Atom clip = atom(d, "CLIPBOARD"), utf8 = atom(d, "UTF8_STRING"), prop = atom(d, "READER_PROP");
     XConvertSelection(d, clip, utf8, prop, w, CurrentTime);
@@ -244,7 +305,7 @@ typedef struct { int docked; Window icon; int stop; int ready; } FakeTray;
 static void* fake_tray(void* p) {
     FakeTray* ft = (FakeTray*)p;
     Display* d = XOpenDisplay(NULL);
-    if (!d) return NULL;
+    if (!d) { fprintf(stderr, "fake_tray: XOpenDisplay failed\n"); ft->ready = 1; return NULL; }
     char sel[64];
     snprintf(sel, sizeof(sel), "_NET_SYSTEM_TRAY_S%d", DefaultScreen(d));
     Window m = XCreateSimpleWindow(d, DefaultRootWindow(d), 0, 0, 64, 32, 0, 0, 0);
@@ -291,6 +352,7 @@ static void desktop_tests(GW_Window* main_w) {
     /* popup menu: keyboard and mouse */
     static const char* items[] = { "Open", "", "Pause", "Quit" };
     {
+        step("popup menu: Down, Down, Enter");
         Script k = { "gw-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0 };
         pthread_t tk = start_user(&k);
         int r = GW_ShowPopupMenu(main_w, items, 4);
@@ -299,6 +361,7 @@ static void desktop_tests(GW_Window* main_w) {
     }
     {
         // Click on "Quit": pad 4 + item 28 + separator 9 + item 28 + half an item.
+        step("popup menu: click");
         Script c = { "gw-popup-menu", NULL, 0, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14 };
         pthread_t tc = start_user(&c);
         int r = GW_ShowPopupMenu(main_w, items, 4);
@@ -307,6 +370,7 @@ static void desktop_tests(GW_Window* main_w) {
     }
     pthread_t t;
     {
+        step("popup menu: Escape");
         Script esc = { "gw-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 0, 0 };
         t = start_user(&esc);
         int r = GW_ShowPopupMenu(main_w, items, 4);
@@ -314,6 +378,7 @@ static void desktop_tests(GW_Window* main_w) {
         CHECK(esc.ok && r == -1, "popup: Escape -> -1 (%d)", r);
     }
 
+    step("clipboard: another app reads ours");
     /* clipboard: we own it, another client reads it */
     while (GW_PollEvent(&ev)) {}
     CHECK(GW_SetClipboardText(main_w, "h\xc3\xa9llo clipboard \xe2\x9c\x93"), "set clipboard");
@@ -329,6 +394,7 @@ static void desktop_tests(GW_Window* main_w) {
     pthread_join(t, NULL);
     CHECK(cr.ok && strcmp(cr.got, "h\xc3\xa9llo clipboard \xe2\x9c\x93") == 0, "another app reads our clipboard: %s", cr.got);
 
+    step("clipboard: read another app's");
     /* clipboard: another client owns it (plain, then INCR) */
     ClipOwner co = { "from another app \xc3\xb1", strlen("from another app \xc3\xb1"), 0, 0, 0, (Window)main_w->win };
     pthread_create(&t, NULL, clip_owner, &co);
@@ -338,6 +404,7 @@ static void desktop_tests(GW_Window* main_w) {
     CHECK(got && strcmp(got, co.text) == 0, "read another app's clipboard: %s", got ? got : "(null)");
     free(got);
 
+    step("clipboard: INCR transfer");
     size_t big_n = 50000;
     char* big = (char*)malloc(big_n + 1);
     for (size_t i = 0; i < big_n; i++) big[i] = (char)('a' + i % 26);
@@ -351,6 +418,7 @@ static void desktop_tests(GW_Window* main_w) {
     free(got);
     free(big);
 
+    step("tray icon");
     /* tray icon: none without a tray manager; docked and clicked with one */
     uint32_t px[16 * 16];
     for (int i = 0; i < 256; i++) px[i] = 0xFF3366CC;
@@ -386,24 +454,44 @@ static void desktop_tests(GW_Window* main_w) {
 static void touch(const char* path) { FILE* f = fopen(path, "w"); if (f) { fputs("x", f); fclose(f); } }
 
 int main(void) {
-    if (!getenv("GW_FONT") && getenv("GW_TEST_FONT")) setenv("GW_FONT", getenv("GW_TEST_FONT"), 1);
+    // The X11 dialogs read $NUI_FONT (or the old $GW_FONT); without either,
+    // they get the test font.
+    const char* tf = getenv("NUI_TEST_FONT");
+    if (!tf || !*tf) tf = getenv("GW_TEST_FONT");
+    if (!getenv("NUI_FONT") && !getenv("GW_FONT") && tf && *tf) setenv("NUI_FONT", tf, 1);
+    setvbuf(stdout, NULL, _IOLBF, 0);
+    const char* v = getenv("NUI_TEST_VERBOSE");
+    if (!v || !*v) v = getenv("GW_TEST_VERBOSE");
+    g_verbose = v && *v && *v != '0';
+    clock_gettime(CLOCK_MONOTONIC, &g_t0);
+    signal(SIGALRM, on_alarm);
+    step("main window");
     GW_Window* main_w = GW_CreateWindow("gw_dialog_test main", 200, 120);
     CHECK(main_w != NULL, "main window");
+    if (!main_w) { // no X server: every step would fail and the clipboard ones crash
+        const char* disp = getenv("DISPLAY");
+        printf("no X display (DISPLAY=%s): stopping here\n", disp ? disp : "");
+        printf("%d checks, %d failures\n", checks, fails);
+        return 1;
+    }
 
     /* message box: Enter = first button, Escape = last */
     static const wchar_t* three[] = { L"Save", L"Don't save", L"Cancel" };
+    step("message box: Enter");
     Script s1 = { "Dlg A", NULL, XK_Return, NULL, 0, 0 };
     pthread_t t = start_user(&s1);
     int r = GW_ShowMessageBox(main_w, "Dlg A", L"Save the changes to \x201cnotes\x201d before closing?", three, 3);
     pthread_join(t, NULL);
     CHECK(s1.ok && r == 0, "message box: Enter -> first button (%d, found %d)", r, s1.ok);
 
+    step("message box: Escape");
     Script s2 = { "Dlg B", NULL, XK_Escape, NULL, 0, 0 };
     t = start_user(&s2);
     r = GW_ShowMessageBox(main_w, "Dlg B", L"Escape closes it", three, 3);
     pthread_join(t, NULL);
     CHECK(s2.ok && r == 2, "message box: Escape -> last button (%d)", r);
 
+    step("message box: events kept");
     /* events of other windows that arrive during a dialog are kept */
     GW_Event ev;
     while (GW_PollEvent(&ev)) {}
@@ -429,6 +517,7 @@ int main(void) {
     char real[512];
     if (!realpath(dir, real)) snprintf(real, sizeof(real), "%s", dir);
 
+    step("open dialog: typed name");
     Script s4 = { "Open test", "b.png", XK_Return, NULL, 0, 0 };
     t = start_user(&s4);
     char* got_path = GW_ShowOpenFileDialog(main_w, "Open test", "Images|*.png|All files|*.*");
@@ -438,6 +527,7 @@ int main(void) {
     free(got_path);
 
     // Enter on a missing file keeps the dialog open; then Escape cancels.
+    step("open dialog: missing file, then Escape");
     Script s5 = { "Open missing", "zzz.txt", XK_Return, NULL, 0, 0, XK_Escape };
     t = start_user(&s5);
     got_path = GW_ShowOpenFileDialog(main_w, "Open missing", NULL);
@@ -445,6 +535,7 @@ int main(void) {
     CHECK(got_path == NULL, "open: Escape cancels (got %s)", got_path ? got_path : "(null)");
     free(got_path);
 
+    step("save dialog: new name");
     Script s6 = { "Save test", "new_file.txt", XK_Return, NULL, 0, 0 };
     t = start_user(&s6);
     got_path = GW_ShowSaveFileDialog(main_w, "Save test", NULL);
@@ -453,6 +544,7 @@ int main(void) {
     CHECK(got_path && strcmp(got_path, want) == 0, "save: new name -> %s (got %s)", want, got_path ? got_path : "(null)");
     free(got_path);
 
+    step("save dialog: replace, confirm");
     Script s7 = { "Save over", "a.txt", XK_Return, "Confirm", XK_Return, 0 };
     t = start_user(&s7);
     got_path = GW_ShowSaveFileDialog(main_w, "Save over", NULL);
@@ -463,7 +555,9 @@ int main(void) {
 
     desktop_tests(main_w);
 
+    step("destroy");
     GW_DestroyWindow(main_w);
+    alarm(0);
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }
