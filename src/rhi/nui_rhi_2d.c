@@ -1,11 +1,13 @@
-// IRenderer 2D immediate layer: the canvas-style API of native-excalidraw's
-// IRenderer.h, written against the explicit API only (buffers, pipeline,
-// command buffer). Shapes are tessellated into screen-space triangles on
-// the CPU and appended to one vertex stream per frame; consecutive shapes
-// that use the same texture share one draw. EndFrame uploads the stream,
-// submits the command buffer and presents.
+// nui_rhi2d (nui_rhi2d.h): the 2D immediate layer, the canvas-style API of
+// native-excalidraw's IRenderer.h, written against the explicit API only
+// (buffers, pipeline, command buffer). Shapes are tessellated into
+// screen-space triangles on the CPU and appended to one vertex stream per
+// frame; consecutive shapes that use the same texture share one draw.
+// nui_rhi2d_flush uploads the stream and submits the command buffer;
+// nui_rhi2d_end_frame also presents.
 
-#include "renderer_internal.h"
+#include "nui_rhi_internal.h"
+#include "nui_rhi2d.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,41 +16,41 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-#define V2D_FLOATS 9   // GW_VERTEX_LAYOUT_POS_UV_COLOR
+#define V2D_FLOATS 9   // NUI_RHI_VERTEX_LAYOUT_POS_UV_COLOR
 
 typedef struct {
-    IRenderCommandBuffer* cmd;
-    IRenderPipeline* pipe;
-    IRenderBuffer* vb;
+    NuiRhiCmdBuffer* cmd;
+    NuiRhiPipeline* pipe;
+    NuiRhiBuffer* vb;
     float* verts;
     size_t nverts, cap;
     int batch_open;
     uint32_t batch_first;
-    IRenderTexture* batch_tex;
+    NuiRhiTexture* batch_tex;
     float ox, oy, zoom;
     int clip_set, clip_x, clip_y, clip_w, clip_h;
     int in_frame;
-    IRenderTexture** transient;   // text textures, freed after the submit
+    NuiRhiTexture** transient;   // text textures, freed after the submit
     int ntransient, cap_transient;
 } R2D;
 
-static R2D* get_2d(IRenderer* r) {
+static R2D* get_2d(NuiRhiDevice* r) {
     if (!r) return NULL;
     if (r->r2d) return (R2D*)r->r2d;
     R2D* d = (R2D*)calloc(1, sizeof(R2D));
     if (!d) return NULL;
-    IRenderPipelineDesc pd;
+    NuiRhiPipelineDesc pd;
     memset(&pd, 0, sizeof(pd));
-    pd.layout = GW_VERTEX_LAYOUT_POS_UV_COLOR;
+    pd.layout = NUI_RHI_VERTEX_LAYOUT_POS_UV_COLOR;
     pd.blend = 1;
-    d->cmd = Renderer_CreateCommandBuffer(r);
-    d->pipe = Renderer_CreatePipeline(r, &pd);
-    d->vb = Renderer_CreateBuffer(r, NULL, 0, GW_BUFFER_VERTEX);
+    d->cmd = nui_rhi_create_cmd_buffer(r);
+    d->pipe = nui_rhi_create_pipeline(r, &pd);
+    d->vb = nui_rhi_create_buffer(r, NULL, 0, NUI_RHI_BUFFER_VERTEX);
     d->zoom = 1.0f;
     if (!d->cmd || !d->pipe || !d->vb) {
-        Renderer_DestroyCommandBuffer(r, d->cmd);
-        Renderer_DestroyPipeline(r, d->pipe);
-        Renderer_DestroyBuffer(r, d->vb);
+        nui_rhi_destroy_cmd_buffer(r, d->cmd);
+        nui_rhi_destroy_pipeline(r, d->pipe);
+        nui_rhi_destroy_buffer(r, d->vb);
         free(d);
         return NULL;
     }
@@ -56,19 +58,19 @@ static R2D* get_2d(IRenderer* r) {
     return d;
 }
 
-static void free_transients(IRenderer* r, R2D* d) {
-    for (int i = 0; i < d->ntransient; i++) Renderer_DestroyTexture(r, d->transient[i]);
+static void free_transients(NuiRhiDevice* r, R2D* d) {
+    for (int i = 0; i < d->ntransient; i++) nui_rhi_destroy_texture(r, d->transient[i]);
     d->ntransient = 0;
 }
 
-void ir_2d_destroy(IRenderer* r) {
+void nui__rhi2d_destroy(NuiRhiDevice* r) {
     R2D* d = (R2D*)r->r2d;
     if (!d) return;
     free_transients(r, d);
     free(d->transient);
-    Renderer_DestroyCommandBuffer(r, d->cmd);
-    Renderer_DestroyPipeline(r, d->pipe);
-    Renderer_DestroyBuffer(r, d->vb);
+    nui_rhi_destroy_cmd_buffer(r, d->cmd);
+    nui_rhi_destroy_pipeline(r, d->pipe);
+    nui_rhi_destroy_buffer(r, d->vb);
     free(d->verts);
     free(d);
     r->r2d = NULL;
@@ -78,22 +80,22 @@ void ir_2d_destroy(IRenderer* r) {
 // Frame and batching
 // ---------------------------------------------------------------------------
 
-static R2D* frame_2d(IRenderer* r) {
+static R2D* frame_2d(NuiRhiDevice* r) {
     R2D* d = r ? (R2D*)r->r2d : NULL;
     return (d && d->in_frame) ? d : NULL;
 }
 
 static void close_batch(R2D* d) {
     if (d->batch_open && d->nverts > d->batch_first) {
-        Cmd_Draw(d->cmd, (uint32_t)(d->nverts - d->batch_first), d->batch_first);
+        nui_rhi_cmd_draw(d->cmd, (uint32_t)(d->nverts - d->batch_first), d->batch_first);
     }
     d->batch_open = 0;
 }
 
-static void use_texture(R2D* d, IRenderTexture* tex) {
+static void use_texture(R2D* d, NuiRhiTexture* tex) {
     if (d->batch_open && d->batch_tex == tex) return;
     close_batch(d);
-    Cmd_BindTexture(d->cmd, tex, 0);
+    nui_rhi_cmd_bind_texture(d->cmd, tex, 0);
     d->batch_open = 1;
     d->batch_tex = tex;
     d->batch_first = (uint32_t)d->nverts;
@@ -119,7 +121,7 @@ static inline void put_vertex(float* v, float x, float y, float u, float t, cons
     v[5] = c[0]; v[6] = c[1]; v[7] = c[2]; v[8] = c[3];
 }
 
-static void color4(RColor c, float out[4]) {
+static void color4(NuiRhiColor c, float out[4]) {
     out[0] = c.r / 255.0f;
     out[1] = c.g / 255.0f;
     out[2] = c.b / 255.0f;
@@ -189,14 +191,14 @@ static void line_px(R2D* d, float x1, float y1, float x2, float y2, float t, con
     quad(d, x1 + nx, y1 + ny, x2 + nx, y2 + ny, x2 - nx, y2 - ny, x1 - nx, y1 - ny, c);
 }
 
-void Renderer_BeginFrame(IRenderer* r) {
+void nui_rhi2d_begin_frame(NuiRhiDevice* r) {
     R2D* d = get_2d(r);
     if (!d || d->in_frame) return;
     int w = 0, h = 0;
-    Renderer_GetSize(r, &w, &h);
+    nui_rhi_get_size(r, &w, &h);
     if (w <= 0) w = 1;
     if (h <= 0) h = 1;
-    IRenderPushConstants pc;
+    NuiRhiPushConstants pc;
     memset(&pc, 0, sizeof(pc));
     // Window pixels (y down) to NDC (y up).
     pc.mvp[0] = 2.0f / w;
@@ -206,44 +208,44 @@ void Renderer_BeginFrame(IRenderer* r) {
     pc.mvp[13] = 1.0f;
     pc.mvp[15] = 1.0f;
     pc.tint[0] = pc.tint[1] = pc.tint[2] = pc.tint[3] = 1.0f;
-    RColor none = { 0, 0, 0, 0 };
-    Cmd_BeginRecording(d->cmd);
-    Cmd_BeginRenderPass(d->cmd, 0, none);
-    Cmd_BindPipeline(d->cmd, d->pipe);
-    Cmd_BindVertexBuffer(d->cmd, d->vb);
-    Cmd_PushConstants(d->cmd, &pc, sizeof(pc));
-    if (d->clip_set) Cmd_SetScissor(d->cmd, d->clip_x, d->clip_y, d->clip_w, d->clip_h);
+    NuiRhiColor none = { 0, 0, 0, 0 };
+    nui_rhi_cmd_begin_recording(d->cmd);
+    nui_rhi_cmd_begin_render_pass(d->cmd, 0, none);
+    nui_rhi_cmd_bind_pipeline(d->cmd, d->pipe);
+    nui_rhi_cmd_bind_vertex_buffer(d->cmd, d->vb);
+    nui_rhi_cmd_push_constants(d->cmd, &pc, sizeof(pc));
+    if (d->clip_set) nui_rhi_cmd_set_scissor(d->cmd, d->clip_x, d->clip_y, d->clip_w, d->clip_h);
     d->nverts = 0;
     d->batch_open = 0;
     d->in_frame = 1;
 }
 
-void Renderer_Flush(IRenderer* r) {
+void nui_rhi2d_flush(NuiRhiDevice* r) {
     R2D* d = frame_2d(r);
     if (!d) return;
     close_batch(d);
-    Cmd_EndRenderPass(d->cmd);
-    Cmd_EndRecording(d->cmd);
-    Renderer_UpdateBuffer(r, d->vb, d->verts, d->nverts * V2D_FLOATS * sizeof(float));
-    Renderer_Submit(r, d->cmd);
+    nui_rhi_cmd_end_render_pass(d->cmd);
+    nui_rhi_cmd_end_recording(d->cmd);
+    nui_rhi_update_buffer(r, d->vb, d->verts, d->nverts * V2D_FLOATS * sizeof(float));
+    nui_rhi_submit(r, d->cmd);
     free_transients(r, d);
     d->in_frame = 0;
 }
 
-void Renderer_EndFrame(IRenderer* r) {
+void nui_rhi2d_end_frame(NuiRhiDevice* r) {
     if (!r) return;
-    Renderer_Flush(r);
-    Renderer_Present(r);
+    nui_rhi2d_flush(r);
+    nui_rhi_present(r);
 }
 
-void Renderer_Clear(IRenderer* r, RColor color) {
+void nui_rhi2d_clear(NuiRhiDevice* r, NuiRhiColor color) {
     R2D* d = frame_2d(r);
     if (!d) return;
     close_batch(d);
-    Cmd_Clear(d->cmd, GW_CLEAR_COLOR | GW_CLEAR_DEPTH, color);
+    nui_rhi_cmd_clear(d->cmd, NUI_RHI_CLEAR_COLOR | NUI_RHI_CLEAR_DEPTH, color);
 }
 
-void Renderer_SetTransform(IRenderer* r, float offset_x, float offset_y, float zoom) {
+void nui_rhi2d_set_transform(NuiRhiDevice* r, float offset_x, float offset_y, float zoom) {
     R2D* d = get_2d(r);
     if (!d) return;
     d->ox = offset_x;
@@ -251,14 +253,14 @@ void Renderer_SetTransform(IRenderer* r, float offset_x, float offset_y, float z
     d->zoom = zoom <= 0.05f ? 0.05f : zoom;
 }
 
-void Renderer_GetTransform(IRenderer* r, float* offset_x, float* offset_y, float* zoom) {
+void nui_rhi2d_get_transform(NuiRhiDevice* r, float* offset_x, float* offset_y, float* zoom) {
     R2D* d = get_2d(r);
     if (offset_x) *offset_x = d ? d->ox : 0.0f;
     if (offset_y) *offset_y = d ? d->oy : 0.0f;
     if (zoom) *zoom = d ? d->zoom : 1.0f;
 }
 
-void Renderer_SetClipRect(IRenderer* r, int x, int y, int w, int h) {
+void nui_rhi2d_set_clip_rect(NuiRhiDevice* r, int x, int y, int w, int h) {
     R2D* d = get_2d(r);
     if (!d) return;
     d->clip_set = 1;
@@ -268,17 +270,17 @@ void Renderer_SetClipRect(IRenderer* r, int x, int y, int w, int h) {
     d->clip_h = h;
     if (d->in_frame) {
         close_batch(d);
-        Cmd_SetScissor(d->cmd, x, y, w, h);
+        nui_rhi_cmd_set_scissor(d->cmd, x, y, w, h);
     }
 }
 
-void Renderer_ResetClipRect(IRenderer* r) {
+void nui_rhi2d_reset_clip_rect(NuiRhiDevice* r) {
     R2D* d = get_2d(r);
     if (!d) return;
     d->clip_set = 0;
     if (d->in_frame) {
         close_batch(d);
-        Cmd_ResetScissor(d->cmd);
+        nui_rhi_cmd_reset_scissor(d->cmd);
     }
 }
 
@@ -286,7 +288,7 @@ void Renderer_ResetClipRect(IRenderer* r) {
 // Shapes
 // ---------------------------------------------------------------------------
 
-void Renderer_FillRect(IRenderer* r, float x, float y, float w, float h, RColor color) {
+void nui_rhi2d_fill_rect(NuiRhiDevice* r, float x, float y, float w, float h, NuiRhiColor color) {
     R2D* d = frame_2d(r);
     if (!d) return;
     float c[4], x1, y1, x2, y2;
@@ -296,7 +298,7 @@ void Renderer_FillRect(IRenderer* r, float x, float y, float w, float h, RColor 
     rect(d, fminf(x1, x2), fminf(y1, y2), fmaxf(x1, x2), fmaxf(y1, y2), c);
 }
 
-void Renderer_DrawRect(IRenderer* r, float x, float y, float w, float h, RColor color, float stroke_width) {
+void nui_rhi2d_draw_rect(NuiRhiDevice* r, float x, float y, float w, float h, NuiRhiColor color, float stroke_width) {
     R2D* d = frame_2d(r);
     if (!d) return;
     float c[4], ax, ay, bx, by;
@@ -316,7 +318,7 @@ void Renderer_DrawRect(IRenderer* r, float x, float y, float w, float h, RColor 
     rect(d, x2 - t, y1 + t, x2, y2 - t, c);
 }
 
-void Renderer_DrawLine(IRenderer* r, RVec2 p1, RVec2 p2, RColor color, float stroke_width) {
+void nui_rhi2d_draw_line(NuiRhiDevice* r, NuiRhiVec2 p1, NuiRhiVec2 p2, NuiRhiColor color, float stroke_width) {
     R2D* d = frame_2d(r);
     if (!d) return;
     float c[4], x1, y1, x2, y2;
@@ -326,7 +328,7 @@ void Renderer_DrawLine(IRenderer* r, RVec2 p1, RVec2 p2, RColor color, float str
     line_px(d, x1, y1, x2, y2, stroke_px(d, stroke_width), c);
 }
 
-void Renderer_DrawPolyline(IRenderer* r, const RVec2* points, size_t count, RColor color, float stroke_width) {
+void nui_rhi2d_draw_polyline(NuiRhiDevice* r, const NuiRhiVec2* points, size_t count, NuiRhiColor color, float stroke_width) {
     R2D* d = frame_2d(r);
     if (!d || !points || count < 2) return;
     float c[4];
@@ -345,7 +347,7 @@ void Renderer_DrawPolyline(IRenderer* r, const RVec2* points, size_t count, RCol
     }
 }
 
-void Renderer_FillEllipse(IRenderer* r, float cx, float cy, float rx, float ry, RColor color) {
+void nui_rhi2d_fill_ellipse(NuiRhiDevice* r, float cx, float cy, float rx, float ry, NuiRhiColor color) {
     R2D* d = frame_2d(r);
     if (!d) return;
     float c[4], sx, sy;
@@ -354,7 +356,7 @@ void Renderer_FillEllipse(IRenderer* r, float cx, float cy, float rx, float ry, 
     fill_ellipse_px(d, sx, sy, fabsf(rx) * d->zoom, fabsf(ry) * d->zoom, c);
 }
 
-void Renderer_DrawEllipse(IRenderer* r, float cx, float cy, float rx, float ry, RColor color, float stroke_width) {
+void nui_rhi2d_draw_ellipse(NuiRhiDevice* r, float cx, float cy, float rx, float ry, NuiRhiColor color, float stroke_width) {
     R2D* d = frame_2d(r);
     if (!d) return;
     float c[4], sx, sy;
@@ -419,14 +421,14 @@ static int cmp_crossing(const void* a, const void* b) {
 }
 
 // Non-zero winding fill as one-pixel-high spans, sampled at the row centre.
-static void fill_spans(IRenderer* r, R2D* d, const float* xy, size_t n, const float c[4]) {
+static void fill_spans(NuiRhiDevice* r, R2D* d, const float* xy, size_t n, const float c[4]) {
     float miny = xy[1], maxy = xy[1];
     for (size_t i = 1; i < n; i++) {
         if (xy[2 * i + 1] < miny) miny = xy[2 * i + 1];
         if (xy[2 * i + 1] > maxy) maxy = xy[2 * i + 1];
     }
     int tw = 0, th = 0;
-    Renderer_GetSize(r, &tw, &th);
+    nui_rhi_get_size(r, &tw, &th);
     int y0 = (int)floorf(miny), y1 = (int)ceilf(maxy);
     if (y0 < 0) y0 = 0;
     if (y1 > th) y1 = th;
@@ -460,7 +462,7 @@ static void fill_spans(IRenderer* r, R2D* d, const float* xy, size_t n, const fl
     free(cr);
 }
 
-void Renderer_FillPolygon(IRenderer* r, const RVec2* points, size_t count, RColor color) {
+void nui_rhi2d_fill_polygon(NuiRhiDevice* r, const NuiRhiVec2* points, size_t count, NuiRhiColor color) {
     R2D* d = frame_2d(r);
     if (!d || !points || count < 3) return;
     float c[4];
@@ -494,7 +496,7 @@ void Renderer_FillPolygon(IRenderer* r, const RVec2* points, size_t count, RColo
 // Textures and text
 // ---------------------------------------------------------------------------
 
-static void textured_quad(R2D* d, IRenderTexture* tex, float x1, float y1, float x2, float y2, const float c[4]) {
+static void textured_quad(R2D* d, NuiRhiTexture* tex, float x1, float y1, float x2, float y2, const float c[4]) {
     use_texture(d, tex);
     float* v = reserve(d, 6);
     if (!v) return;
@@ -506,7 +508,7 @@ static void textured_quad(R2D* d, IRenderTexture* tex, float x1, float y1, float
     put_vertex(v + 5 * V2D_FLOATS, x1, y2, 0, 1, c);
 }
 
-void Renderer_DrawTexture(IRenderer* r, IRenderTexture* tex, float x, float y, float w, float h, RColor tint) {
+void nui_rhi2d_draw_texture(NuiRhiDevice* r, NuiRhiTexture* tex, float x, float y, float w, float h, NuiRhiColor tint) {
     R2D* d = frame_2d(r);
     if (!d || !tex) return;
     float c[4], x1, y1, x2, y2;
@@ -516,17 +518,17 @@ void Renderer_DrawTexture(IRenderer* r, IRenderTexture* tex, float x, float y, f
     textured_quad(d, tex, x1, y1, x2, y2, c);
 }
 
-void Renderer_DrawText(IRenderer* r, GW_Font* font, const char* utf8, float x, float y, RColor color) {
+void nui_rhi2d_draw_text(NuiRhiDevice* r, GW_Font* font, const char* utf8, float x, float y, NuiRhiColor color) {
     R2D* d = frame_2d(r);
     if (!d || !font || !utf8 || !*utf8) return;
     int tw = 0, th = 0;
-    IRenderTexture* tex = Renderer_CreateTextTexture(r, font, utf8, &tw, &th);
+    NuiRhiTexture* tex = nui_rhi_create_text_texture(r, font, utf8, &tw, &th);
     if (!tex) return;
     if (d->ntransient == d->cap_transient) {
         int cap = d->cap_transient ? d->cap_transient * 2 : 16;
-        IRenderTexture** p = (IRenderTexture**)realloc(d->transient, (size_t)cap * sizeof(IRenderTexture*));
+        NuiRhiTexture** p = (NuiRhiTexture**)realloc(d->transient, (size_t)cap * sizeof(NuiRhiTexture*));
         if (!p) {
-            Renderer_DestroyTexture(r, tex);
+            nui_rhi_destroy_texture(r, tex);
             return;
         }
         d->transient = p;
@@ -536,6 +538,6 @@ void Renderer_DrawText(IRenderer* r, GW_Font* font, const char* utf8, float x, f
     float c[4], sx, sy;
     color4(color, c);
     xf(d, x, y, &sx, &sy);
-    sx -= IR_TEXT_PAD * d->zoom;
+    sx -= NUI__RHI_TEXT_PAD * d->zoom;
     textured_quad(d, tex, sx, sy, sx + tw * d->zoom, sy + th * d->zoom, c);
 }

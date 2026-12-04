@@ -1,10 +1,10 @@
-// IRenderer OpenGL 1.x backend (fixed function, no shaders): interprets the
+// nui_rhi OpenGL 1.x backend (fixed function, no shaders): interprets the
 // recorded commands with client-side vertex arrays (OpenGL 1.1), so the
 // same command buffers as the software backend draw on any OpenGL driver.
 //
 // Win32 only (WGL on the GW_Window's HWND). Built with
 // -DNATIVEGUI_RENDERER_GL1=ON. On X11 this file is not compiled and
-// GW_CreateRenderer(win, GW_RENDERER_OPENGL1) returns NULL.
+// nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1) returns NULL.
 //
 // Mapping of the fixed-function pipeline:
 //   push constants -> GL_PROJECTION = mvp, GL_MODELVIEW = identity;
@@ -13,21 +13,21 @@
 //   pipeline       -> depth test LESS, back-face culling, blending
 // Textures whose size is not a power of two are padded on drivers without
 // non-power-of-two support (OpenGL < 2.0); the texture matrix rescales the
-// coordinates (GW_TEXTURE_REPEAT then wraps at the padded size).
+// coordinates (NUI_RHI_TEXTURE_REPEAT then wraps at the padded size).
 //
 // Caveat: LibGW repaints its GDI backbuffer on WM_PAINT; with OpenGL on the
 // same window that paint shows the backbuffer until the next Present.
 // Render loops that redraw on GW_EVENT_WINDOW_EXPOSE are unaffected.
 //
 // Ported from recreating-learnopengl-book/renderer_explicit_gl1.c (WGL
-// setup, GW_FrontFace mapping, swap interval), with draws turned from
+// setup, NuiRhiFrontFace mapping, swap interval), with draws turned from
 // glBegin/glEnd per triangle into vertex arrays and without its per-face
 // demo colours.
 
 #ifdef NATIVEGUI_RENDERER_GL1
 #ifdef _WIN32
 
-#include "renderer_internal.h"
+#include "nui_rhi_internal.h"
 #include "gw_internal.h"
 #include <windows.h>
 #include <GL/gl.h>
@@ -55,12 +55,12 @@ typedef struct {
     size_t scratch_cap;
 } GL1State;
 
-static int make_current(IRenderer* r) {
+static int make_current(NuiRhiDevice* r) {
     GL1State* s = (GL1State*)r->state;
     return wglMakeCurrent(s->hdc, s->rc) ? 1 : 0;
 }
 
-static void gl1_get_size(IRenderer* r, int* w, int* h) {
+static void gl1_get_size(NuiRhiDevice* r, int* w, int* h) {
     GW_GetWindowSize(r->window, w, h);
 }
 
@@ -74,15 +74,15 @@ static int next_pot(int v) {
     return p;
 }
 
-static int gl1_texture_created(IRenderer* r, IRenderTexture* t) {
+static int gl1_texture_created(NuiRhiDevice* r, NuiRhiTexture* t) {
     GL1State* s = (GL1State*)r->state;
     if (!make_current(r)) return 0;
     GLuint name = 0;
     glGenTextures(1, &name);
     if (!name) return 0;
     glBindTexture(GL_TEXTURE_2D, name);
-    GLint filter = (t->flags & GW_TEXTURE_LINEAR) ? GL_LINEAR : GL_NEAREST;
-    GLint wrap = (t->flags & GW_TEXTURE_REPEAT) ? GL_REPEAT : (s->clamp_to_edge ? GL_CLAMP_TO_EDGE : GL_CLAMP);
+    GLint filter = (t->flags & NUI_RHI_TEXTURE_LINEAR) ? GL_LINEAR : GL_NEAREST;
+    GLint wrap = (t->flags & NUI_RHI_TEXTURE_REPEAT) ? GL_REPEAT : (s->clamp_to_edge ? GL_CLAMP_TO_EDGE : GL_CLAMP);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, wrap);
@@ -114,7 +114,7 @@ static int gl1_texture_created(IRenderer* r, IRenderTexture* t) {
     return glGetError() == GL_NO_ERROR;
 }
 
-static void gl1_texture_destroyed(IRenderer* r, IRenderTexture* t) {
+static void gl1_texture_destroyed(NuiRhiDevice* r, NuiRhiTexture* t) {
     if (!t->backend_handle || !make_current(r)) return;
     GLuint name = (GLuint)t->backend_handle;
     glDeleteTextures(1, &name);
@@ -122,21 +122,21 @@ static void gl1_texture_destroyed(IRenderer* r, IRenderTexture* t) {
 }
 
 typedef struct {
-    const IRenderPipelineDesc* pd;
-    const IRenderBuffer* vb;
-    const IRenderBuffer* ib;
-    const IRenderTexture* tex;
-    IRenderPushConstants pc;
+    const NuiRhiPipelineDesc* pd;
+    const NuiRhiBuffer* vb;
+    const NuiRhiBuffer* ib;
+    const NuiRhiTexture* tex;
+    NuiRhiPushConstants pc;
     int w, h;
     int scissor;
     int sx, sy, sw, sh;
 } GLCtx;
 
-static const IRenderPipelineDesc k_default_pipeline = {
-    GW_VERTEX_LAYOUT_POS, 0, 0, 0, GW_FRONT_FACE_CCW, 0, NULL, NULL
+static const NuiRhiPipelineDesc k_default_pipeline = {
+    NUI_RHI_VERTEX_LAYOUT_POS, 0, 0, 0, NUI_RHI_FRONT_FACE_CCW, 0, NULL, NULL
 };
 
-static void apply_pipeline(const IRenderPipelineDesc* pd) {
+static void apply_pipeline(const NuiRhiPipelineDesc* pd) {
     if (pd->depth_test) {
         glEnable(GL_DEPTH_TEST);
         glDepthFunc(GL_LESS);
@@ -147,7 +147,7 @@ static void apply_pipeline(const IRenderPipelineDesc* pd) {
     if (pd->cull_back_faces) {
         glEnable(GL_CULL_FACE);
         glCullFace(GL_BACK);
-        glFrontFace(pd->front_face == GW_FRONT_FACE_CCW ? GL_CCW : GL_CW);
+        glFrontFace(pd->front_face == NUI_RHI_FRONT_FACE_CCW ? GL_CCW : GL_CW);
     } else {
         glDisable(GL_CULL_FACE);
     }
@@ -168,10 +168,10 @@ static void apply_scissor(const GLCtx* c) {
     }
 }
 
-static void do_clear(const GLCtx* c, unsigned flags, RColor col) {
+static void do_clear(const GLCtx* c, unsigned flags, NuiRhiColor col) {
     GLbitfield bits = 0;
-    if (flags & GW_CLEAR_COLOR) bits |= GL_COLOR_BUFFER_BIT;
-    if (flags & GW_CLEAR_DEPTH) bits |= GL_DEPTH_BUFFER_BIT;
+    if (flags & NUI_RHI_CLEAR_COLOR) bits |= GL_COLOR_BUFFER_BIT;
+    if (flags & NUI_RHI_CLEAR_DEPTH) bits |= GL_DEPTH_BUFFER_BIT;
     if (!bits) return;
     glDisable(GL_SCISSOR_TEST);   // clears cover the whole target
     glDepthMask(GL_TRUE);
@@ -181,15 +181,15 @@ static void do_clear(const GLCtx* c, unsigned flags, RColor col) {
     apply_scissor(c);
 }
 
-static void do_draw(IRenderer* r, GLCtx* c, int indexed, uint32_t count, uint32_t first) {
+static void do_draw(NuiRhiDevice* r, GLCtx* c, int indexed, uint32_t count, uint32_t first) {
     GL1State* s = (GL1State*)r->state;
-    GW_VertexLayout layout = c->pd->layout;
-    int stride_f = ir_layout_floats(layout);
-    if (!ir_draw_in_range(c->vb, c->ib, stride_f, indexed, count, first)) return;
+    NuiRhiVertexLayout layout = c->pd->layout;
+    int stride_f = nui__rhi_layout_floats(layout);
+    if (!nui__rhi_draw_in_range(c->vb, c->ib, stride_f, indexed, count, first)) return;
     count -= count % 3;
     const float* base = (const float*)c->vb->data;
     GLsizei stride = (GLsizei)(stride_f * sizeof(float));
-    int uv = ir_layout_uv(layout), col = ir_layout_color(layout);
+    int uv = nui__rhi_layout_uv(layout), col = nui__rhi_layout_color(layout);
     const float* tint = c->pc.tint;
 
     glEnableClientState(GL_VERTEX_ARRAY);
@@ -241,20 +241,20 @@ static void do_draw(IRenderer* r, GLCtx* c, int indexed, uint32_t count, uint32_
     }
 }
 
-static void reset_push(IRenderPushConstants* pc) {
+static void reset_push(NuiRhiPushConstants* pc) {
     memset(pc, 0, sizeof(*pc));
     pc->mvp[0] = pc->mvp[5] = pc->mvp[10] = pc->mvp[15] = 1.0f;
     pc->tint[0] = pc->tint[1] = pc->tint[2] = pc->tint[3] = 1.0f;
 }
 
-static void load_matrices(const IRenderPushConstants* pc) {
+static void load_matrices(const NuiRhiPushConstants* pc) {
     glMatrixMode(GL_PROJECTION);
     glLoadMatrixf(pc->mvp);   // column-major, as OpenGL expects
     glMatrixMode(GL_MODELVIEW);
     glLoadIdentity();
 }
 
-static void gl1_submit(IRenderer* r, const IRenderCommandBuffer* cmd) {
+static void gl1_submit(NuiRhiDevice* r, const NuiRhiCmdBuffer* cmd) {
     if (!make_current(r)) return;
     GLCtx c;
     memset(&c, 0, sizeof(c));
@@ -273,36 +273,36 @@ static void gl1_submit(IRenderer* r, const IRenderCommandBuffer* cmd) {
     load_matrices(&c.pc);
 
     for (int i = 0; i < cmd->count; i++) {
-        const IRCommand* k = &cmd->cmds[i];
+        const NuiRhiCmd* k = &cmd->cmds[i];
         switch (k->type) {
-            case IRCMD_BEGIN_PASS:
+            case NUI__RHI_CMD_BEGIN_PASS:
                 c.scissor = 0;
                 apply_scissor(&c);
                 do_clear(&c, k->u.clear.flags, k->u.clear.color);
                 break;
-            case IRCMD_END_PASS:
+            case NUI__RHI_CMD_END_PASS:
                 break;
-            case IRCMD_CLEAR:
+            case NUI__RHI_CMD_CLEAR:
                 do_clear(&c, k->u.clear.flags, k->u.clear.color);
                 break;
-            case IRCMD_BIND_PIPELINE:
+            case NUI__RHI_CMD_BIND_PIPELINE:
                 c.pd = k->u.pipeline ? &k->u.pipeline->desc : &k_default_pipeline;
                 apply_pipeline(c.pd);
                 break;
-            case IRCMD_BIND_VERTEX_BUFFER:
+            case NUI__RHI_CMD_BIND_VERTEX_BUFFER:
                 c.vb = k->u.buffer;
                 break;
-            case IRCMD_BIND_INDEX_BUFFER:
+            case NUI__RHI_CMD_BIND_INDEX_BUFFER:
                 c.ib = k->u.buffer;
                 break;
-            case IRCMD_BIND_TEXTURE:
+            case NUI__RHI_CMD_BIND_TEXTURE:
                 c.tex = k->u.texture;
                 break;
-            case IRCMD_PUSH_CONSTANTS:
+            case NUI__RHI_CMD_PUSH_CONSTANTS:
                 memcpy(&c.pc, k->u.push.data, k->u.push.size);
                 load_matrices(&c.pc);
                 break;
-            case IRCMD_SET_SCISSOR:
+            case NUI__RHI_CMD_SET_SCISSOR:
                 c.scissor = 1;
                 c.sx = k->u.scissor.x;
                 c.sy = k->u.scissor.y;
@@ -310,14 +310,14 @@ static void gl1_submit(IRenderer* r, const IRenderCommandBuffer* cmd) {
                 c.sh = k->u.scissor.h;
                 apply_scissor(&c);
                 break;
-            case IRCMD_RESET_SCISSOR:
+            case NUI__RHI_CMD_RESET_SCISSOR:
                 c.scissor = 0;
                 apply_scissor(&c);
                 break;
-            case IRCMD_DRAW:
+            case NUI__RHI_CMD_DRAW:
                 do_draw(r, &c, 0, k->u.draw.count, k->u.draw.first);
                 break;
-            case IRCMD_DRAW_INDEXED:
+            case NUI__RHI_CMD_DRAW_INDEXED:
                 do_draw(r, &c, 1, k->u.draw.count, k->u.draw.first);
                 break;
         }
@@ -328,12 +328,12 @@ static void gl1_submit(IRenderer* r, const IRenderCommandBuffer* cmd) {
     glFlush();
 }
 
-static void gl1_present(IRenderer* r) {
+static void gl1_present(NuiRhiDevice* r) {
     GL1State* s = (GL1State*)r->state;
     SwapBuffers(s->hdc);
 }
 
-static int gl1_read_pixels(IRenderer* r, uint32_t* dst) {
+static int gl1_read_pixels(NuiRhiDevice* r, uint32_t* dst) {
     int w = 0, h = 0;
     gl1_get_size(r, &w, &h);
     if (w <= 0 || h <= 0 || !make_current(r)) return 0;
@@ -354,12 +354,12 @@ static int gl1_read_pixels(IRenderer* r, uint32_t* dst) {
     return ok;
 }
 
-static void gl1_set_vsync(IRenderer* r, int on) {
+static void gl1_set_vsync(NuiRhiDevice* r, int on) {
     GL1State* s = (GL1State*)r->state;
     if (s->swap_interval && make_current(r)) s->swap_interval(on ? 1 : 0);
 }
 
-static void gl1_destroy(IRenderer* r) {
+static void gl1_destroy(NuiRhiDevice* r) {
     GL1State* s = (GL1State*)r->state;
     if (!s) return;
     if (wglGetCurrentContext() == s->rc) wglMakeCurrent(NULL, NULL);
@@ -370,7 +370,7 @@ static void gl1_destroy(IRenderer* r) {
     r->state = NULL;
 }
 
-static const IRendererOps k_gl1_ops = {
+static const NuiRhiBackendOps k_gl1_ops = {
     "opengl1",
     gl1_destroy,
     gl1_get_size,
@@ -383,7 +383,7 @@ static const IRendererOps k_gl1_ops = {
     gl1_set_vsync
 };
 
-int ir_gl1_init_window(IRenderer* r, GW_Window* win) {
+int nui__rhi_gl1_init_window(NuiRhiDevice* r, GW_Window* win) {
     GL1State* s = (GL1State*)calloc(1, sizeof(GL1State));
     if (!s) return 0;
     s->hwnd = (HWND)win->hwnd;
@@ -393,7 +393,7 @@ int ir_gl1_init_window(IRenderer* r, GW_Window* win) {
         return 0;
     }
     // A window's pixel format can be set only once: reuse it if a previous
-    // OpenGL renderer already chose one.
+    // OpenGL device already chose one.
     if (GetPixelFormat(s->hdc) == 0) {
         PIXELFORMATDESCRIPTOR pfd;
         memset(&pfd, 0, sizeof(pfd));
@@ -407,7 +407,7 @@ int ir_gl1_init_window(IRenderer* r, GW_Window* win) {
         pfd.iLayerType = PFD_MAIN_PLANE;
         int format = ChoosePixelFormat(s->hdc, &pfd);
         if (format == 0 || !SetPixelFormat(s->hdc, format, &pfd)) {
-            fprintf(stderr, "IRenderer/OpenGL1: no suitable pixel format\n");
+            fprintf(stderr, "nui_rhi/OpenGL1: no suitable pixel format\n");
             ReleaseDC(s->hwnd, s->hdc);
             free(s);
             return 0;
@@ -415,7 +415,7 @@ int ir_gl1_init_window(IRenderer* r, GW_Window* win) {
     }
     s->rc = wglCreateContext(s->hdc);
     if (!s->rc || !wglMakeCurrent(s->hdc, s->rc)) {
-        fprintf(stderr, "IRenderer/OpenGL1: cannot create the WGL context\n");
+        fprintf(stderr, "nui_rhi/OpenGL1: cannot create the WGL context\n");
         if (s->rc) wglDeleteContext(s->rc);
         ReleaseDC(s->hwnd, s->hdc);
         free(s);

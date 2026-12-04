@@ -94,30 +94,31 @@ target_include_directories(nativegui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
 
 # ---------------------------------------------------------------------------
-# IRenderer (optional module, include/IRenderer.h): a separate library on top
-# of nativegui; the core library above does not change with these options.
-# Its test and examples are example groups (examples/renderer/,
-# examples/learnopengl/), built with the other examples.
+# nui_rhi (optional module, formerly IRenderer; include/nui_rhi.h and
+# include/nui_rhi2d.h): a separate library on top of nativegui; the core
+# library above does not change with these options. Its test and examples
+# are example groups (examples/renderer/, examples/learnopengl/), built with
+# the other examples.
 # ---------------------------------------------------------------------------
-option(NATIVEGUI_RENDERER "Build the IRenderer module (target nativegui_renderer)" ON)
-option(NATIVEGUI_RENDERER_GL1 "IRenderer: OpenGL 1.x backend (Win32/WGL only)" OFF)
+option(NATIVEGUI_RENDERER "Build the nui_rhi module (target nui_rhi)" ON)
+option(NATIVEGUI_RENDERER_GL1 "nui_rhi: OpenGL 1.x backend (Win32/WGL only)" OFF)
 
 if(NATIVEGUI_RENDERER)
-    add_library(nativegui_renderer STATIC
-        src/renderer/renderer_core.c
-        src/renderer/renderer_2d.c
-        src/renderer/renderer_software.c
+    add_library(nui_rhi STATIC
+        src/rhi/nui_rhi_core.c
+        src/rhi/nui_rhi_2d.c
+        src/rhi/nui_rhi_software.c
     )
-    target_include_directories(nativegui_renderer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/renderer)
-    target_link_libraries(nativegui_renderer PUBLIC nativegui)
+    target_include_directories(nui_rhi PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src/rhi)
+    target_link_libraries(nui_rhi PUBLIC nativegui)
     if(NATIVEGUI_RENDERER_GL1)
         if(WIN32)
-            target_sources(nativegui_renderer PRIVATE src/renderer/renderer_gl1.c)
-            target_compile_definitions(nativegui_renderer PUBLIC NATIVEGUI_RENDERER_GL1)
-            target_link_libraries(nativegui_renderer PUBLIC opengl32)
+            target_sources(nui_rhi PRIVATE src/rhi/nui_rhi_gl1.c)
+            target_compile_definitions(nui_rhi PUBLIC NATIVEGUI_RENDERER_GL1)
+            target_link_libraries(nui_rhi PUBLIC opengl32)
         else()
             message(WARNING "NATIVEGUI_RENDERER_GL1: the OpenGL 1 backend is Win32-only (no GLX yet); "
-                            "GW_CreateRenderer(win, GW_RENDERER_OPENGL1) returns NULL here.")
+                            "nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1) returns NULL here.")
         endif()
     endif()
 endif()
