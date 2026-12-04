@@ -1,6 +1,6 @@
 # LibGW ports of small X11 programs
 
-Ports written while LibGW was being designed (the GUI-WIN32X11 work). Each one runs a classic X11 tool, or a clone of one, on `gw.h`.
+Ports written while LibGW was being designed (the GUI-WIN32X11 work). Each one runs a classic X11 tool, or a clone of one, on `nui.h`.
 
 | Program | Folder | After | Win32 | X11 | License |
 |---|---|---|---|---|---|
@@ -18,7 +18,7 @@ Only the `*_gw.c` files are here. None of them needs the upstream sources (`drw.
   - X11: an override-redirect window that grabs the keyboard, as dmenu does.
 
   Examples: `dir /b | dmenu_gw -l 10` or `ls | dmenu_gw -c -l 10`.
-- **`st_gw`** is a 100×30 terminal with an ANSI subset: cursor moves, erase, 8 colors. The shell is `$NUI_SHELL` (or the old `$GW_SHELL`), else `%COMSPEC%` or `$SHELL`. It runs through `GW_SpawnProcess`:
+- **`st_gw`** is a 100×30 terminal with an ANSI subset: cursor moves, erase, 8 colors. The shell is `$NUI_SHELL` (or the old `$GW_SHELL`), else `%COMSPEC%` or `$SHELL`. It runs through `nui_wsi_spawn_process`:
   - Win32: pipes, not a ConPTY, so full-screen console programs do not work;
   - X11: `forkpty`.
 - **`tabbed_gw`** starts two `notepad.exe` and one `cmd.exe` and embeds their windows as tabs with `SetParent`. Click a tab to switch, or its "x" to close it.
@@ -26,7 +26,7 @@ Only the `*_gw.c` files are here. None of them needs the upstream sources (`drw.
   - On Windows 11, Notepad is a packaged app whose window does not belong to the process it starts, so it may not be found.
 - **`notepad_gw`** is a small editor for UTF-8 files. It has an "Archivo" menu (Spanish UI) and Ctrl+N/O/S. It uses the native dialogs on Win32 and the built-in LibGW ones on X11.
 
-Fonts come from `port_font.h`: the path given (`-fn` in dmenu), else `$NUI_FONT` (or the old `$GW_FONT`), else a system font (Consolas or Segoe UI; DejaVu, Noto or Liberation), else `GW_LoadFont`'s own fallback list.
+Fonts come from `port_font.h`: the path given (`-fn` in dmenu), else `$NUI_FONT` (or the old `$GW_FONT`), else a system font (Consolas or Segoe UI; DejaVu, Noto or Liberation), else `nui_gfx_load_font`'s own fallback list.
 
 ## Building
 
@@ -40,7 +40,7 @@ cmake --build build
 The files were first committed verbatim. The changes to build them on today's libnativegui are in the commit after that:
 
 - **All:**
-  - include paths: `gw_internal.h` now lives in `include/`;
+  - include paths: `nui_internal.h` now lives in `include/`;
   - fonts through `port_font.h`;
   - `/utf-8` on MSVC, because the Spanish strings are in wide literals.
 - **`dmenu_gw`:**
@@ -50,9 +50,9 @@ The files were first committed verbatim. The changes to build them on today's li
   - the CRT function pointers are set at run time, because with `/MD` they are not constant initializers.
 - **`st_gw`:** the error message uses `%ls`, since `%hs` is MSVC-only.
 - **`notepad_gw`:**
-  - `GW_UTF8ToWide` and `GW_WideToUTF8` no longer accept a `NULL` buffer to query a size. With that, opening a file gave empty lines and saving wrote nothing; it now sizes the buffers itself.
+  - `nui_wsi_utf8_to_wide` and `nui_wsi_wide_to_utf8` no longer accept a `NULL` buffer to query a size. With that, opening a file gave empty lines and saving wrote nothing; it now sizes the buffers itself.
   - Paging and clicks use the real window height instead of a fixed 600.
-  - Dialog results are freed with `GW_Free`.
+  - Dialog results are freed with `nui_wsi_free`.
 - **`tabbed_gw`:** an X11 stub.
 
 ## Not included: sxiv

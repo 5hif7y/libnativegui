@@ -2,7 +2,7 @@
 // (buffers, pipelines, command buffers) and the dispatch to the backend.
 
 #include "nui_rhi_internal.h"
-#include "gw_internal.h"
+#include "nui_internal.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +11,7 @@
 // Device lifetime
 // ---------------------------------------------------------------------------
 
-static NuiRhiDevice* alloc_device(NuiRhiBackend backend, GW_Window* win) {
+static NuiRhiDevice* alloc_device(NuiRhiBackend backend, NuiWindow* win) {
     NuiRhiDevice* r = (NuiRhiDevice*)calloc(1, sizeof(NuiRhiDevice));
     if (r) {
         r->backend = backend;
@@ -20,7 +20,7 @@ static NuiRhiDevice* alloc_device(NuiRhiBackend backend, GW_Window* win) {
     return r;
 }
 
-NuiRhiDevice* nui_rhi_create_device(GW_Window* win, NuiRhiBackend backend) {
+NuiRhiDevice* nui_rhi_create_device(NuiWindow* win, NuiRhiBackend backend) {
     if (!win) return NULL;
     NuiRhiDevice* r = alloc_device(backend, win);
     if (!r) return NULL;
@@ -203,7 +203,7 @@ NuiRhiTexture* nui_rhi_create_texture(NuiRhiDevice* r, const void* pixels, int w
     return texture_register(r, t);
 }
 
-NuiRhiTexture* nui_rhi_create_texture_from_image(NuiRhiDevice* r, const GW_Image* img, unsigned flags) {
+NuiRhiTexture* nui_rhi_create_texture_from_image(NuiRhiDevice* r, const NuiImage* img, unsigned flags) {
     if (!r || !img) return NULL;
     const uint32_t* src = img->pixels;
     if (img->frames && img->current_frame >= 0 && img->current_frame < img->frame_count) {
@@ -216,7 +216,7 @@ NuiRhiTexture* nui_rhi_create_texture_from_image(NuiRhiDevice* r, const GW_Image
     return texture_register(r, t);
 }
 
-NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, GW_Font* font, const char* utf8, int* width, int* height) {
+NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, NuiFont* font, const char* utf8, int* width, int* height) {
     if (width) *width = 0;
     if (height) *height = 0;
     if (!r || !font || !utf8 || !*utf8) return NULL;
@@ -225,19 +225,19 @@ NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, GW_Font* font, const
     // is the glyph coverage.
     const int pad = NUI__RHI_TEXT_PAD;
     int tw = 0, th = 0, line_h = 0;
-    GW_MeasureTextUTF8(font, utf8, &tw, &th);
-    GW_GetFontMetrics(font, NULL, NULL, &line_h);
+    nui_gfx_measure_text_utf8(font, utf8, &tw, &th);
+    nui_gfx_get_font_metrics(font, NULL, NULL, &line_h);
     if (line_h > th) th = line_h;
     tw += 2 * pad;
     th += 1;
     if (tw <= 2 * pad || th <= 1) return NULL;
-    GW_Window mem;
+    NuiWindow mem;
     memset(&mem, 0, sizeof(mem));
     mem.width = tw;
     mem.height = th;
     mem.backbuffer = (uint32_t*)calloc((size_t)tw * th, sizeof(uint32_t));
     if (!mem.backbuffer) return NULL;
-    GW_DrawTextUTF8(&mem, font, pad, 0, utf8, 0xFFFFFFFFu);
+    nui_gfx_draw_text_utf8(&mem, font, pad, 0, utf8, 0xFFFFFFFFu);
     NuiRhiTexture* t = texture_alloc(tw, th, NUI_RHI_TEXTURE_NEAREST | NUI_RHI_TEXTURE_CLAMP);
     if (t) {
         for (size_t i = 0; i < (size_t)tw * th; i++) {

@@ -6,7 +6,7 @@ Para enriquecer `libnativegui`, se recomienda extraer y generalizar los siguient
 
 ## 1. Funciones Auxiliares de Dibujo de Texto y Layout
 Se ha observado en `FTIRdex`, `native-mail` y otros que se repiten las mismas lógicas para el manejo y truncamiento de texto. Éstas deben pasar a ser primitivas de `libnativegui`:
-*   `GW_DrawTextUTF8`: Conversión automática de UTF-8 a Wide-char y dibujado, evitando buffers locales (`wchar_t wbuf[1024];`) en cada aplicación.
+*   `nui_gfx_draw_text_utf8`: Conversión automática de UTF-8 a Wide-char y dibujado, evitando buffers locales (`wchar_t wbuf[1024];`) en cada aplicación.
 *   `GW_DrawTextCentered`: Dado un rectángulo límite (x, y, w, h), medir el texto y dibujarlo centrado. Fundamental para botones.
 *   `GW_DrawTextTruncated`: Medir texto y, si excede un límite de ancho, truncarlo añadiendo `"..."`.
 *   `GW_DrawImageFit`: Escalado aspect-ratio preservado de imágenes dentro de un rectángulo definido.
@@ -18,7 +18,7 @@ Actualmente, las aplicaciones construyen sus interfaces dibujando rectángulos d
 *   **Checkbox y Toggles:** `FTIRdex` dibuja manualmente los recuadros con color verde/rojo. 
 *   **Dropdowns (Menús Desplegables):** Lógica embebida en `draw_dropdowns` de `FTIRdex` que puede encapsularse.
 *   **Botones con estados (Hover/Active):** En `FTIRdex` se gestionan comprobando si se está en proceso (`is_processing`) para cambiar colores.
-*   **Barra de Título/Header:** Prácticamente todos usan un `GW_FillRect(win, 0, 0, ww, 42, HEADER_COLOR)` en la parte superior.
+*   **Barra de Título/Header:** Prácticamente todos usan un `nui_gfx_fill_rect(win, 0, 0, ww, 42, HEADER_COLOR)` en la parte superior.
 
 ## 3. Entidades Gráficas Específicas Avanzadas
 *   **Zoom Viewer (Visor de Imágenes):** En `FTIRdex` hay un visor de imágenes robusto.

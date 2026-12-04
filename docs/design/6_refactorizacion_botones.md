@@ -9,7 +9,7 @@ Actualmente, no existe una entidad "Botón" en el código. En su lugar, el conce
 1.  **Fase de Dibujado (`gui_render.c`)**: Se invoca un rectángulo y luego se superpone texto.
     ```c
     // Ejemplo: Botón "Procesar Espectro"
-    GW_FillRect(win, x_process, 8, header_btn_w, 26, COLOR_UI_GREEN_BTN);
+    nui_gfx_fill_rect(win, x_process, 8, header_btn_w, 26, COLOR_UI_GREEN_BTN);
     draw_text_button_centered(win, ui_font, x_process, 8, header_btn_w, 26, "Procesar Espectro", COLOR_WHITE);
     ```
 
@@ -51,7 +51,7 @@ En lugar de separar el evento del dibujo, la función recibe las coordenadas act
 
 ```c
 // Retorna 1 (true) si el botón fue clickeado en este frame, 0 en caso contrario.
-int GW_DrawAndHandleButton(GW_Window* win, GW_Button* btn, GW_Font* font, int mouse_x, int mouse_y, int mouse_clicked) {
+int GW_DrawAndHandleButton(NuiWindow* win, GW_Button* btn, NuiFont* font, int mouse_x, int mouse_y, int mouse_clicked) {
     // 1. Detección de colisión (Hover)
     int is_hover = (mouse_x >= btn->x && mouse_x <= btn->x + btn->w &&
                     mouse_y >= btn->y && mouse_y <= btn->y + btn->h);
@@ -60,7 +60,7 @@ int GW_DrawAndHandleButton(GW_Window* win, GW_Button* btn, GW_Font* font, int mo
     uint32_t current_bg = is_hover ? btn->hover_color : btn->bg_color;
     
     // 3. Dibujado (usando tus primitivas)
-    GW_FillRect(win, btn->x, btn->y, btn->w, btn->h, current_bg);
+    nui_gfx_fill_rect(win, btn->x, btn->y, btn->w, btn->h, current_bg);
     
     // Asumiendo que GW_DrawTextCentered ya existe (como se sugirió en backports.md)
     draw_text_button_centered(win, font, btn->x, btn->y, btn->w, btn->h, btn->label, btn->text_color);

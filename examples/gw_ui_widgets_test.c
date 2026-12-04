@@ -1,7 +1,7 @@
-// Automated checks for the gw_ui extensions (feature/ui-widgets): rect
+// Automated checks for the nui_ui extensions (feature/ui-widgets): rect
 // helpers, global theme, image fit + wheel zoom, splitter,
 // scrollbar, menu button, multi-select, modal, table and text area. Feeds
-// synthetic events to GWUI_HandleEvent like gw_ui_test.c and checks what
+// synthetic events to nui_ui_handle_event like gw_ui_test.c and checks what
 // the widgets return (and a few pixels). Never shows the window. The
 // user's clipboard text is saved and restored. Win32 and X11; font:
 // $NUI_TEST_FONT or the platform default.
@@ -14,8 +14,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw.h"
-#include "gw_ui.h"
+#include "nui.h"
+#include "nui_ui.h"
 
 static int fails = 0, checks = 0;
 /* Test font: $NUI_TEST_FONT (or the old $GW_TEST_FONT), else a platform default. */
@@ -40,11 +40,11 @@ static const char* MULTI[] = { "A", "B", "C" };
 typedef struct {
     int mode;
     // image
-    GW_Image* img;
+    NuiImage* img;
     float zoom;
     // splitter
     int split, split_w, split_changed;
-    GWUI_Rect pa, pb;
+    NuiUiRect pa, pb;
     // scrollbar
     int sb_off;
     // menus
@@ -52,123 +52,123 @@ typedef struct {
     // modal
     int modal_open, modal_fixed, behind_clicks, inside_clicks, modal_shown;
     // table
-    GWUI_Column cols[3];
+    NuiUiColumn cols[3];
     int sel, on[100], first, end;
     // text area
     NuiGapBuf* gb;
     int ta_result;
 } App;
 
-static void frame(GWUI* ui, App* a) {
+static void frame(NuiUiContext* ui, App* a) {
     do {
-        GWUI_Begin(ui);
+        nui_ui_begin(ui);
         switch (a->mode) {
             case M_IMAGE: {
-                GWUI_Rect r = { 10, 10, 100, 100 };
-                GWUI_DrawImageFit(ui, r, a->img, a->zoom);
-                GWUI_WheelZoom(ui, r, &a->zoom, 0.5f, 4.0f);
+                NuiUiRect r = { 10, 10, 100, 100 };
+                nui_ui_draw_image_fit(ui, r, a->img, a->zoom);
+                nui_ui_wheel_zoom(ui, r, &a->zoom, 0.5f, 4.0f);
                 break;
             }
             case M_SPLIT: {
-                GWUI_Rect r = { 0, 0, a->split_w, 300 };
-                if (GWUI_Splitter(ui, "split", r, GWUI_SPLIT_LEFT_RIGHT, &a->split, 100, 100, &a->pa, &a->pb)) a->split_changed++;
+                NuiUiRect r = { 0, 0, a->split_w, 300 };
+                if (nui_ui_splitter(ui, "split", r, NUI_UI_SPLIT_LEFT_RIGHT, &a->split, 100, 100, &a->pa, &a->pb)) a->split_changed++;
                 break;
             }
             case M_SCROLLBAR: {
-                GWUI_Rect r = { 460, 0, 10, 300 };
-                GWUI_Scrollbar(ui, "sb", r, 1, 1000, 300, &a->sb_off);
+                NuiUiRect r = { 460, 0, 10, 300 };
+                nui_ui_scrollbar(ui, "sb", r, 1, 1000, 300, &a->sb_off);
                 break;
             }
             case M_MENU: {
-                int c = GWUI_MenuButton(ui, "File", MENU, 4);
+                int c = nui_ui_menu_button(ui, "File", MENU, 4);
                 if (c >= 0) { a->menu_choice = c; a->menu_hits++; }
-                if (GWUI_MultiSelect(ui, "multi", MULTI, 3, a->multi)) a->multi_changed++;
-                if (GWUI_Button(ui, "Below")) a->below_clicks++;
+                if (nui_ui_multi_select(ui, "multi", MULTI, 3, a->multi)) a->multi_changed++;
+                if (nui_ui_button(ui, "Below")) a->below_clicks++;
                 break;
             }
             case M_MODAL: {
-                if (GWUI_Button(ui, "Behind")) a->behind_clicks++;
+                if (nui_ui_button(ui, "Behind")) a->behind_clicks++;
                 if (a->modal_fixed) {
-                    if (GWUI_BeginModal(ui, "Fixed", 300, 200, NULL)) { a->modal_shown++; GWUI_EndModal(ui); }
-                } else if (GWUI_BeginModal(ui, "Dialog", 300, 200, &a->modal_open)) {
-                    if (GWUI_Button(ui, "Inside")) a->inside_clicks++;
-                    GWUI_EndModal(ui);
+                    if (nui_ui_begin_modal(ui, "Fixed", 300, 200, NULL)) { a->modal_shown++; nui_ui_end_modal(ui); }
+                } else if (nui_ui_begin_modal(ui, "Dialog", 300, 200, &a->modal_open)) {
+                    if (nui_ui_button(ui, "Inside")) a->inside_clicks++;
+                    nui_ui_end_modal(ui);
                 }
                 break;
             }
             case M_TABLE: {
-                GWUI_BeginTable(ui, "tbl", (GWUI_Rect){ 10, 10, 400, 200 }, a->cols, 3, 100, 0, &a->first, &a->end);
+                nui_ui_begin_table(ui, "tbl", (NuiUiRect){ 10, 10, 400, 200 }, a->cols, 3, 100, 0, &a->first, &a->end);
                 for (int i = a->first; i < a->end; i++) {
                     char name[32], value[32];
                     sprintf(name, "Item %d", i);
                     sprintf(value, "%d", i * 7);
-                    GWUI_PushIDInt(ui, i);
-                    if (GWUI_TableRow(ui, i, i == a->sel)) a->sel = i;
-                    GWUI_TableText(ui, 0, name, 0);
-                    GWUI_TableText(ui, 1, value, 0);
-                    GWUI_Checkbox(ui, "##on", &a->on[i]); // column 2
-                    GWUI_PopID(ui);
+                    nui_ui_push_id_int(ui, i);
+                    if (nui_ui_table_row(ui, i, i == a->sel)) a->sel = i;
+                    nui_ui_table_text(ui, 0, name, 0);
+                    nui_ui_table_text(ui, 1, value, 0);
+                    nui_ui_checkbox(ui, "##on", &a->on[i]); // column 2
+                    nui_ui_pop_id(ui);
                 }
-                GWUI_EndTable(ui);
+                nui_ui_end_table(ui);
                 break;
             }
             case M_TEXT: {
-                GWUI_Row(ui, 1, NULL, 200);
-                a->ta_result |= GWUI_TextArea(ui, "ta", a->gb);
+                nui_ui_row(ui, 1, NULL, 200);
+                a->ta_result |= nui_ui_text_area(ui, "ta", a->gb);
                 break;
             }
         }
-    } while (GWUI_End(ui));
+    } while (nui_ui_end(ui));
 }
 
-static void ev_move(GWUI* ui, int x, int y) {
-    GW_Event e; memset(&e, 0, sizeof(e));
-    e.type = GW_EVENT_MOUSE_MOTION; e.mouse_motion.x = x; e.mouse_motion.y = y;
-    GWUI_HandleEvent(ui, &e);
+static void ev_move(NuiUiContext* ui, int x, int y) {
+    NuiEvent e; memset(&e, 0, sizeof(e));
+    e.type = NUI_EVT_TYPE_MOUSE_MOTION; e.mouse_motion.x = x; e.mouse_motion.y = y;
+    nui_ui_handle_event(ui, &e);
 }
-static void ev_button(GWUI* ui, int down, int x, int y, int clicks) {
-    GW_Event e; memset(&e, 0, sizeof(e));
-    e.type = down ? GW_EVENT_MOUSE_BUTTON_DOWN : GW_EVENT_MOUSE_BUTTON_UP;
+static void ev_button(NuiUiContext* ui, int down, int x, int y, int clicks) {
+    NuiEvent e; memset(&e, 0, sizeof(e));
+    e.type = down ? NUI_EVT_TYPE_MOUSE_BUTTON_DOWN : NUI_EVT_TYPE_MOUSE_BUTTON_UP;
     e.mouse_button.x = x; e.mouse_button.y = y; e.mouse_button.button = 1; e.mouse_button.clicks = clicks;
-    GWUI_HandleEvent(ui, &e);
+    nui_ui_handle_event(ui, &e);
 }
-static void click_n(GWUI* ui, App* a, int x, int y, int clicks) {
+static void click_n(NuiUiContext* ui, App* a, int x, int y, int clicks) {
     ev_move(ui, x, y); frame(ui, a);
     ev_button(ui, 1, x, y, clicks); frame(ui, a);
     ev_button(ui, 0, x, y, clicks); frame(ui, a);
 }
-static void click(GWUI* ui, App* a, int x, int y) { click_n(ui, a, x, y, 1); }
-static void drag(GWUI* ui, App* a, int x0, int y0, int x1, int y1) {
+static void click(NuiUiContext* ui, App* a, int x, int y) { click_n(ui, a, x, y, 1); }
+static void drag(NuiUiContext* ui, App* a, int x0, int y0, int x1, int y1) {
     ev_move(ui, x0, y0); frame(ui, a);
     ev_button(ui, 1, x0, y0, 1); frame(ui, a);
     ev_move(ui, x1, y1); frame(ui, a);
     ev_button(ui, 0, x1, y1, 1); frame(ui, a);
 }
-static void type_text(GWUI* ui, App* a, const wchar_t* s) {
+static void type_text(NuiUiContext* ui, App* a, const wchar_t* s) {
     for (; *s; s++) {
-        GW_Event e; memset(&e, 0, sizeof(e));
-        e.type = GW_EVENT_TEXT_INPUT; e.text.character = *s;
-        GWUI_HandleEvent(ui, &e);
+        NuiEvent e; memset(&e, 0, sizeof(e));
+        e.type = NUI_EVT_TYPE_TEXT_INPUT; e.text.character = *s;
+        nui_ui_handle_event(ui, &e);
     }
     frame(ui, a);
 }
-static void key(GWUI* ui, App* a, int code, int mod) {
-    GW_Event e; memset(&e, 0, sizeof(e));
-    e.type = GW_EVENT_KEY_DOWN; e.key.keycode = code; e.key.mod = mod;
-    GWUI_HandleEvent(ui, &e);
+static void key(NuiUiContext* ui, App* a, int code, int mod) {
+    NuiEvent e; memset(&e, 0, sizeof(e));
+    e.type = NUI_EVT_TYPE_KEY_DOWN; e.key.keycode = code; e.key.mod = mod;
+    nui_ui_handle_event(ui, &e);
     frame(ui, a);
 }
-static void wheel(GWUI* ui, App* a, int x, int y, int delta) {
-    GW_Event e; memset(&e, 0, sizeof(e));
-    e.type = GW_EVENT_MOUSE_WHEEL; e.wheel.x = x; e.wheel.y = y; e.wheel.delta = delta;
-    GWUI_HandleEvent(ui, &e);
+static void wheel(NuiUiContext* ui, App* a, int x, int y, int delta) {
+    NuiEvent e; memset(&e, 0, sizeof(e));
+    e.type = NUI_EVT_TYPE_MOUSE_WHEEL; e.wheel.x = x; e.wheel.y = y; e.wheel.delta = delta;
+    nui_ui_handle_event(ui, &e);
     frame(ui, a);
 }
 
-static GW_Window* W;
+static NuiWindow* W;
 static uint32_t px(int x, int y) {
     int bw, bh;
-    uint32_t* bb = GW_GetBackbuffer(W, &bw, &bh);
+    uint32_t* bb = nui_wsi_get_backbuffer(W, &bw, &bh);
     return bb[y * bw + x] & 0x00FFFFFF;
 }
 
@@ -177,26 +177,26 @@ static const char* ta_text(App* a) {
     static char buf[4096];
     char* t = nui_gapbuf_get_text(a->gb);
     snprintf(buf, sizeof(buf), "%s", t ? t : "(null)");
-    GW_Free(t);
+    nui_wsi_free(t);
     return buf;
 }
 
 static void test_rects(void) {
-    GWUI_Rect r = { 10, 20, 30, 40 };
-    CHECK(GWUI_RectContains(r, 10, 20) && GWUI_RectContains(r, 39, 59), "contains corners");
-    CHECK(!GWUI_RectContains(r, 40, 30) && !GWUI_RectContains(r, 20, 60) && !GWUI_RectContains(r, 9, 30), "exclusive at x+w / y+h");
-    GWUI_Rect f = GWUI_FitRect((GWUI_Rect){ 0, 0, 100, 100 }, 4, 2);
+    NuiUiRect r = { 10, 20, 30, 40 };
+    CHECK(nui_ui_rect_contains(r, 10, 20) && nui_ui_rect_contains(r, 39, 59), "contains corners");
+    CHECK(!nui_ui_rect_contains(r, 40, 30) && !nui_ui_rect_contains(r, 20, 60) && !nui_ui_rect_contains(r, 9, 30), "exclusive at x+w / y+h");
+    NuiUiRect f = nui_ui_fit_rect((NuiUiRect){ 0, 0, 100, 100 }, 4, 2);
     CHECK(f.x == 0 && f.y == 25 && f.w == 100 && f.h == 50, "fit wide: %d,%d %dx%d", f.x, f.y, f.w, f.h);
-    f = GWUI_FitRect((GWUI_Rect){ 0, 0, 100, 50 }, 1, 1);
+    f = nui_ui_fit_rect((NuiUiRect){ 0, 0, 100, 50 }, 1, 1);
     CHECK(f.x == 25 && f.y == 0 && f.w == 50 && f.h == 50, "fit tall: %d,%d %dx%d", f.x, f.y, f.w, f.h);
-    f = GWUI_FitRect((GWUI_Rect){ 0, 0, 100, 50 }, 0, 10);
+    f = nui_ui_fit_rect((NuiUiRect){ 0, 0, 100, 50 }, 0, 10);
     CHECK(f.w == 0 && f.h == 0, "fit of an empty image is empty");
 }
 
 int main(void) {
-    W = GW_CreateWindow("gw_ui_widgets_test", 480, 400);
-    GW_Font* font = GW_LoadFont(test_font(), 15.0f);
-    GWUI* ui = GWUI_Create(W, font, NULL);
+    W = nui_wsi_create_window("gw_ui_widgets_test", 480, 400);
+    NuiFont* font = nui_gfx_load_font(test_font(), 15.0f);
+    NuiUiContext* ui = nui_ui_create(W, font, NULL);
     CHECK(W && font && ui, "setup");
     if (!W || !font || !ui) { printf("%d checks, %d failures\n", checks, fails); return 1; }
     App a;
@@ -205,32 +205,32 @@ int main(void) {
 
     test_rects();
 
-    /* Global theme: applied to live GWUIs and to new ones; per-ui override. */
+    /* Global theme: applied to live NuiUiContexts and to new ones; per-ui override. */
     {
-        GWUI_Theme light = GWUI_LightTheme();
-        GWUI_SetGlobalTheme(&light);
-        CHECK(GWUI_GetTheme(ui)->bg == light.bg, "global theme reaches a live GWUI");
+        NuiUiTheme light = nui_ui_light_theme();
+        nui_ui_set_global_theme(&light);
+        CHECK(nui_ui_get_theme(ui)->bg == light.bg, "global theme reaches a live NuiUiContext");
         frame(ui, &a);
         CHECK(px(470, 390) == (light.bg & 0xFFFFFF), "frame drawn with it: %06x", px(470, 390));
-        GWUI* ui2 = GWUI_Create(W, font, NULL);
-        CHECK(ui2 && GWUI_GetTheme(ui2)->bg == light.bg, "new GWUI starts with the global theme");
-        GWUI_Theme dark = GWUI_DefaultTheme();
-        GWUI_SetTheme(ui2, &dark);
-        CHECK(GWUI_GetTheme(ui2)->bg == dark.bg && GWUI_GetTheme(ui)->bg == light.bg, "GWUI_SetTheme overrides one GWUI");
-        GWUI_Destroy(ui2); // unregistered: the next global change must not touch it
-        GWUI_SetGlobalTheme(NULL);
-        CHECK(GWUI_GetTheme(ui)->bg == dark.bg && GWUI_GetGlobalTheme().bg == dark.bg, "NULL restores the default");
+        NuiUiContext* ui2 = nui_ui_create(W, font, NULL);
+        CHECK(ui2 && nui_ui_get_theme(ui2)->bg == light.bg, "new NuiUiContext starts with the global theme");
+        NuiUiTheme dark = nui_ui_default_theme();
+        nui_ui_set_theme(ui2, &dark);
+        CHECK(nui_ui_get_theme(ui2)->bg == dark.bg && nui_ui_get_theme(ui)->bg == light.bg, "nui_ui_set_theme overrides one NuiUiContext");
+        nui_ui_destroy(ui2); // unregistered: the next global change must not touch it
+        nui_ui_set_global_theme(NULL);
+        CHECK(nui_ui_get_theme(ui)->bg == dark.bg && nui_ui_get_global_theme().bg == dark.bg, "NULL restores the default");
     }
 
     /* Image fit and wheel zoom: a 4x2 red image in a 100x100 rect. */
     {
         uint32_t red[8];
         for (int i = 0; i < 8; i++) red[i] = 0xFFFF0000;
-        a.img = GW_CreateImage(4, 2, red);
+        a.img = nui_gfx_create_image(4, 2, red);
         a.zoom = 1.0f;
         a.mode = M_IMAGE;
         frame(ui, &a);
-        uint32_t bg = GWUI_GetTheme(ui)->bg & 0xFFFFFF;
+        uint32_t bg = nui_ui_get_theme(ui)->bg & 0xFFFFFF;
         CHECK(px(60, 60) == 0xFF0000 && px(60, 20) == bg && px(60, 86) == bg, "letterboxed: %06x %06x %06x", px(60, 60), px(60, 20), px(60, 86));
         wheel(ui, &a, 60, 60, 120);
         CHECK(a.zoom > 1.09f && a.zoom < 1.11f, "one notch: x1.1 (%f)", a.zoom);
@@ -241,7 +241,7 @@ int main(void) {
         CHECK(px(12, 12) == 0xFF0000 && px(5, 60) != 0xFF0000 && px(115, 60) != 0xFF0000, "zoomed image clipped to the rect");
         wheel(ui, &a, 60, 60, -120 * 60);
         CHECK(a.zoom == 0.5f, "clamped to the min: %f", a.zoom);
-        GW_FreeImage(a.img);
+        nui_gfx_free_image(a.img);
     }
 
     /* Splitter in (0, 0, 480, 300): bar 6 px at x = pos. */
@@ -327,7 +327,7 @@ int main(void) {
         CHECK(a.behind_clicks == 1, "closed: the button behind works again: %d", a.behind_clicks);
         a.modal_open = 1;
         frame(ui, &a);
-        key(ui, &a, GW_KEY_ESCAPE, 0);
+        key(ui, &a, NUI_EVT_KEY_ESCAPE, 0);
         CHECK(!a.modal_open, "Esc closes it");
         a.modal_open = 1;
         frame(ui, &a);
@@ -336,7 +336,7 @@ int main(void) {
         a.modal_fixed = 1;
         frame(ui, &a);
         click(ui, &a, 200, 25);
-        key(ui, &a, GW_KEY_ESCAPE, 0);
+        key(ui, &a, NUI_EVT_KEY_ESCAPE, 0);
         int shown = a.modal_shown;
         frame(ui, &a);
         CHECK(a.modal_shown > shown && a.behind_clicks == 1, "open == NULL: stays, still blocks: %d", a.behind_clicks);
@@ -349,9 +349,9 @@ int main(void) {
     {
         a.mode = M_TABLE;
         a.sel = -1;
-        a.cols[0] = (GWUI_Column){ "Name", 120, GWUI_ALIGN_LEFT };
-        a.cols[1] = (GWUI_Column){ "Value", 0, GWUI_ALIGN_RIGHT };
-        a.cols[2] = (GWUI_Column){ "On", 60, GWUI_ALIGN_CENTER };
+        a.cols[0] = (NuiUiColumn){ "Name", 120, NUI_UI_ALIGN_LEFT };
+        a.cols[1] = (NuiUiColumn){ "Value", 0, NUI_UI_ALIGN_RIGHT };
+        a.cols[2] = (NuiUiColumn){ "On", 60, NUI_UI_ALIGN_CENTER };
         frame(ui, &a);
         CHECK(a.first == 0 && a.end == 6, "visible rows: %d..%d", a.first, a.end);
         click(ui, &a, 60, 85);
@@ -359,14 +359,14 @@ int main(void) {
         click(ui, &a, 360, 55);
         CHECK(a.on[0] == 1 && a.sel == 1, "checkbox in a cell toggles without selecting: %d sel %d", a.on[0], a.sel);
         wheel(ui, &a, 100, 100, -120);
-        CHECK(GWUI_GetScroll(ui, "tbl") == 90 && a.first == 3, "wheel: 3 rows: %d first %d", GWUI_GetScroll(ui, "tbl"), a.first);
+        CHECK(nui_ui_get_scroll(ui, "tbl") == 90 && a.first == 3, "wheel: 3 rows: %d first %d", nui_ui_get_scroll(ui, "tbl"), a.first);
         click(ui, &a, 60, 85);
         CHECK(a.sel == 4, "click after scrolling: row 4: %d", a.sel);
         drag(ui, &a, 131, 25, 161, 25);
         CHECK(a.cols[0].width == 150 && a.cols[1].width == 0, "column resized by its header edge: %d", a.cols[0].width);
-        GWUI_SetScroll(ui, "tbl", 100000);
+        nui_ui_set_scroll(ui, "tbl", 100000);
         frame(ui, &a);
-        CHECK(GWUI_GetScroll(ui, "tbl") == 3000 - 169 && a.end == 100, "scroll to the end: %d, end %d", GWUI_GetScroll(ui, "tbl"), a.end);
+        CHECK(nui_ui_get_scroll(ui, "tbl") == 3000 - 169 && a.end == 100, "scroll to the end: %d, end %d", nui_ui_get_scroll(ui, "tbl"), a.end);
         click(ui, &a, 60, 205); // the last row, at the bottom
         CHECK(a.sel == 99, "last row: %d", a.sel);
     }
@@ -375,37 +375,37 @@ int main(void) {
     {
         a.mode = M_TEXT;
         a.gb = nui_gapbuf_create(16);
-        char* saved_clip = GW_GetClipboardText(W);
+        char* saved_clip = nui_wsi_get_clipboard_text(W);
         frame(ui, &a);
         click(ui, &a, 200, 30);
-        CHECK(GWUI_TextFocused(ui), "text area focused");
+        CHECK(nui_ui_text_focused(ui), "text area focused");
         type_text(ui, &a, L"hello");
-        key(ui, &a, GW_KEY_ENTER, 0);
+        key(ui, &a, NUI_EVT_KEY_ENTER, 0);
         type_text(ui, &a, L"w\xF6rld");
         CHECK(strcmp(ta_text(&a), "hello\nw\xC3\xB6rld") == 0, "typed two lines: '%s'", ta_text(&a));
-        CHECK(a.ta_result & GWUI_TEXT_CHANGED, "changed flag");
-        key(ui, &a, GW_KEY_UP, 0);
-        key(ui, &a, GW_KEY_HOME, 0);
+        CHECK(a.ta_result & NUI_UI_TEXT_CHANGED, "changed flag");
+        key(ui, &a, NUI_EVT_KEY_UP, 0);
+        key(ui, &a, NUI_EVT_KEY_HOME, 0);
         type_text(ui, &a, L">");
         CHECK(strcmp(ta_text(&a), ">hello\nw\xC3\xB6rld") == 0, "up + home + insert: '%s'", ta_text(&a));
-        key(ui, &a, GW_KEY_END, 0);
-        key(ui, &a, GW_KEY_HOME, GW_MOD_SHIFT);
+        key(ui, &a, NUI_EVT_KEY_END, 0);
+        key(ui, &a, NUI_EVT_KEY_HOME, NUI_EVT_MOD_SHIFT);
         type_text(ui, &a, L"X");
         CHECK(strcmp(ta_text(&a), "X\nw\xC3\xB6rld") == 0, "shift+home selects the line, typing replaces it: '%s'", ta_text(&a));
-        key(ui, &a, GW_KEY_END, GW_MOD_CTRL);
-        key(ui, &a, GW_KEY_LEFT, 0);
-        key(ui, &a, GW_KEY_LEFT, 0);
-        key(ui, &a, GW_KEY_LEFT, 0);
-        key(ui, &a, GW_KEY_BACKSPACE, 0);
+        key(ui, &a, NUI_EVT_KEY_END, NUI_EVT_MOD_CTRL);
+        key(ui, &a, NUI_EVT_KEY_LEFT, 0);
+        key(ui, &a, NUI_EVT_KEY_LEFT, 0);
+        key(ui, &a, NUI_EVT_KEY_LEFT, 0);
+        key(ui, &a, NUI_EVT_KEY_BACKSPACE, 0);
         CHECK(strcmp(ta_text(&a), "X\nwrld") == 0, "backspace removes the whole 2-byte char: '%s'", ta_text(&a));
-        key(ui, &a, 'A', GW_MOD_CTRL);
-        key(ui, &a, 'C', GW_MOD_CTRL);
-        key(ui, &a, GW_KEY_END, GW_MOD_CTRL);
-        key(ui, &a, 'V', GW_MOD_CTRL);
+        key(ui, &a, 'A', NUI_EVT_MOD_CTRL);
+        key(ui, &a, 'C', NUI_EVT_MOD_CTRL);
+        key(ui, &a, NUI_EVT_KEY_END, NUI_EVT_MOD_CTRL);
+        key(ui, &a, 'V', NUI_EVT_MOD_CTRL);
         CHECK(strcmp(ta_text(&a), "X\nwrldX\nwrld") == 0, "copy all + paste at the end: '%s'", ta_text(&a));
         // Click at the right end of the second line.
         int lh = 0, as, ds;
-        GW_GetFontMetrics(font, &as, &ds, &lh);
+        nui_gfx_get_font_metrics(font, &as, &ds, &lh);
         click(ui, &a, 400, 16 + lh + lh / 2);
         type_text(ui, &a, L"!");
         CHECK(strcmp(ta_text(&a), "X\nwrldX!\nwrld") == 0, "click places the caret: '%s'", ta_text(&a));
@@ -416,17 +416,17 @@ int main(void) {
         // Shift+click extends; Delete removes the selection.
         click(ui, &a, 20, 16 + lh / 2);
         ev_move(ui, 400, 16 + lh + lh / 2); frame(ui, &a);
-        { GW_Event e; memset(&e, 0, sizeof(e)); e.type = GW_EVENT_MOUSE_BUTTON_DOWN; e.mouse_button.x = 400; e.mouse_button.y = 16 + lh + lh / 2;
-          e.mouse_button.button = 1; e.mouse_button.clicks = 1; e.mouse_button.mod = GW_MOD_SHIFT; GWUI_HandleEvent(ui, &e); frame(ui, &a); }
+        { NuiEvent e; memset(&e, 0, sizeof(e)); e.type = NUI_EVT_TYPE_MOUSE_BUTTON_DOWN; e.mouse_button.x = 400; e.mouse_button.y = 16 + lh + lh / 2;
+          e.mouse_button.button = 1; e.mouse_button.clicks = 1; e.mouse_button.mod = NUI_EVT_MOD_SHIFT; nui_ui_handle_event(ui, &e); frame(ui, &a); }
         ev_button(ui, 0, 400, 16 + lh + lh / 2, 1); frame(ui, &a);
-        key(ui, &a, GW_KEY_DELETE, 0);
+        key(ui, &a, NUI_EVT_KEY_DELETE, 0);
         CHECK(strcmp(ta_text(&a), "\nZ") == 0, "shift+click selection deleted: '%s'", ta_text(&a));
         // Many lines: the caret's line stays in view.
-        for (int i = 0; i < 40; i++) key(ui, &a, GW_KEY_ENTER, 0);
-        CHECK(GWUI_GetScroll(ui, "ta") > 0, "scrolled to the caret: %d", GWUI_GetScroll(ui, "ta"));
-        key(ui, &a, GW_KEY_HOME, GW_MOD_CTRL);
-        CHECK(GWUI_GetScroll(ui, "ta") == 0, "ctrl+home: back to the top: %d", GWUI_GetScroll(ui, "ta"));
-        key(ui, &a, GW_KEY_PAGEDOWN, 0);
+        for (int i = 0; i < 40; i++) key(ui, &a, NUI_EVT_KEY_ENTER, 0);
+        CHECK(nui_ui_get_scroll(ui, "ta") > 0, "scrolled to the caret: %d", nui_ui_get_scroll(ui, "ta"));
+        key(ui, &a, NUI_EVT_KEY_HOME, NUI_EVT_MOD_CTRL);
+        CHECK(nui_ui_get_scroll(ui, "ta") == 0, "ctrl+home: back to the top: %d", nui_ui_get_scroll(ui, "ta"));
+        key(ui, &a, NUI_EVT_KEY_PAGEDOWN, 0);
         type_text(ui, &a, L"p");
         {
             int line = 0;
@@ -435,18 +435,18 @@ int main(void) {
             for (const char* q = t; p && q < p; q++) line += *q == '\n';
             CHECK(p && line >= 5 && line <= 20, "page down moves by a page: line %d", line);
         }
-        key(ui, &a, GW_KEY_ESCAPE, 0);
-        CHECK(!GWUI_TextFocused(ui), "Esc leaves the text area");
+        key(ui, &a, NUI_EVT_KEY_ESCAPE, 0);
+        CHECK(!nui_ui_text_focused(ui), "Esc leaves the text area");
         a.ta_result = 0;
         type_text(ui, &a, L"q");
         CHECK(!strchr(ta_text(&a), 'q') && a.ta_result == 0, "no typing while unfocused");
-        if (saved_clip) { GW_SetClipboardText(W, saved_clip); GW_Free(saved_clip); }
+        if (saved_clip) { nui_wsi_set_clipboard_text(W, saved_clip); nui_wsi_free(saved_clip); }
         nui_gapbuf_destroy(a.gb);
     }
 
-    GWUI_Destroy(ui);
-    GW_FreeFont(font);
-    GW_DestroyWindow(W);
+    nui_ui_destroy(ui);
+    nui_gfx_free_font(font);
+    nui_wsi_destroy_window(W);
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

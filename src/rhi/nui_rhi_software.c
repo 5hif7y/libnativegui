@@ -1,5 +1,5 @@
 // nui_rhi software backend: interprets the recorded commands with a CPU
-// rasterizer. Target: a GW_Window's backbuffer (Present = GW_Present) or an
+// rasterizer. Target: a NuiWindow's backbuffer (Present = nui_wsi_present) or an
 // own pixel buffer (offscreen).
 //
 // Pipeline per triangle: vertex fetch -> clip = mvp * pos -> clipping
@@ -15,13 +15,13 @@
 // shading and wireframe overlay.
 
 #include "nui_rhi_internal.h"
-#include "gw_internal.h"
+#include "nui_internal.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
 typedef struct {
-    GW_Window* win;      // window target, or NULL
+    NuiWindow* win;      // window target, or NULL
     uint32_t* own;       // offscreen colour buffer
     int own_w, own_h;
     float* depth;
@@ -34,7 +34,7 @@ typedef struct {
 
 static uint32_t* sw_color(NuiRhiDevice* r, int* w, int* h) {
     SwState* s = (SwState*)r->state;
-    if (s->win) return GW_GetBackbuffer(s->win, w, h);
+    if (s->win) return nui_wsi_get_backbuffer(s->win, w, h);
     *w = s->own_w;
     *h = s->own_h;
     return s->own;
@@ -71,7 +71,7 @@ static int sw_resize(NuiRhiDevice* r, int w, int h) {
 
 static void sw_present(NuiRhiDevice* r) {
     SwState* s = (SwState*)r->state;
-    if (s->win) GW_Present(s->win);
+    if (s->win) nui_wsi_present(s->win);
 }
 
 static int sw_read_pixels(NuiRhiDevice* r, uint32_t* dst) {
@@ -185,7 +185,7 @@ static void sample(const NuiRhiTexture* t, float u, float v, float out[4]) {
 static inline void put_pixel(SwCtx* c, uint32_t* dst, const float rgba[4]) {
     uint32_t rgb = ((uint32_t)to_u8(rgba[0]) << 16) | ((uint32_t)to_u8(rgba[1]) << 8) | to_u8(rgba[2]);
     if (c->pd->blend) {
-        gw_blend_pixel(dst, ((uint32_t)to_u8(rgba[3]) << 24) | rgb, 255);
+        nui__gfx_blend_pixel(dst, ((uint32_t)to_u8(rgba[3]) << 24) | rgb, 255);
     } else {
         *dst = 0xFF000000u | rgb;
     }
@@ -503,7 +503,7 @@ static const NuiRhiBackendOps k_sw_ops = {
     NULL            // no vsync
 };
 
-int nui__rhi_software_init_window(NuiRhiDevice* r, GW_Window* win) {
+int nui__rhi_software_init_window(NuiRhiDevice* r, NuiWindow* win) {
     SwState* s = (SwState*)calloc(1, sizeof(SwState));
     if (!s) return 0;
     s->win = win;

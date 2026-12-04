@@ -1,5 +1,5 @@
 // Automated checks for the X11 desktop parts: built-in dialogs and popup
-// menu (gw_x11_dialogs.c), clipboard and tray icon (gw_x11_ext.c). A
+// menu (nui_wsi_x11_dialogs.c), clipboard and tray icon (nui_wsi_x11_ext.c). A
 // helper thread with its own X connection waits for each dialog window (by
 // title) and sends it key presses with XSendEvent, like a user typing.
 // Needs a display (WSLg, Xvfb...) and a font (NUI_FONT or NUI_TEST_FONT, or a
@@ -28,8 +28,8 @@ int main(void) { printf("X11 only\n"); return 0; }
 #include <sys/stat.h>
 #include <time.h>
 #include <unistd.h>
-#include "gw.h"
-#include "gw_internal.h" // the X window id of a GW_Window
+#include "nui.h"
+#include "nui_internal.h" // the X window id of a NuiWindow
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -346,8 +346,8 @@ static void* fake_tray(void* p) {
     return NULL;
 }
 
-static void desktop_tests(GW_Window* main_w) {
-    GW_Event ev;
+static void desktop_tests(NuiWindow* main_w) {
+    NuiEvent ev;
 
     /* popup menu: keyboard and mouse */
     static const char* items[] = { "Open", "", "Pause", "Quit" };
@@ -355,7 +355,7 @@ static void desktop_tests(GW_Window* main_w) {
         step("popup menu: Down, Down, Enter");
         Script k = { "gw-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0 };
         pthread_t tk = start_user(&k);
-        int r = GW_ShowPopupMenu(main_w, items, 4);
+        int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(tk, NULL);
         CHECK(k.ok && r == 2, "popup: Down, Down (skips the separator), Enter -> 2 (%d)", r);
     }
@@ -364,7 +364,7 @@ static void desktop_tests(GW_Window* main_w) {
         step("popup menu: click");
         Script c = { "gw-popup-menu", NULL, 0, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14 };
         pthread_t tc = start_user(&c);
-        int r = GW_ShowPopupMenu(main_w, items, 4);
+        int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(tc, NULL);
         CHECK(c.ok && r == 3, "popup: click on the 4th item -> 3 (%d)", r);
     }
@@ -373,24 +373,24 @@ static void desktop_tests(GW_Window* main_w) {
         step("popup menu: Escape");
         Script esc = { "gw-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 0, 0 };
         t = start_user(&esc);
-        int r = GW_ShowPopupMenu(main_w, items, 4);
+        int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(t, NULL);
         CHECK(esc.ok && r == -1, "popup: Escape -> -1 (%d)", r);
     }
 
     step("clipboard: another app reads ours");
     /* clipboard: we own it, another client reads it */
-    while (GW_PollEvent(&ev)) {}
-    CHECK(GW_SetClipboardText(main_w, "h\xc3\xa9llo clipboard \xe2\x9c\x93"), "set clipboard");
-    char* own = GW_GetClipboardText(main_w);
+    while (nui_evt_poll(&ev)) {}
+    CHECK(nui_wsi_set_clipboard_text(main_w, "h\xc3\xa9llo clipboard \xe2\x9c\x93"), "set clipboard");
+    char* own = nui_wsi_get_clipboard_text(main_w);
     CHECK(own && strcmp(own, "h\xc3\xa9llo clipboard \xe2\x9c\x93") == 0, "own clipboard text: %s", own ? own : "(null)");
     free(own);
     ClipReader cr;
     memset(&cr, 0, sizeof(cr));
     pthread_create(&t, NULL, clip_reader, &cr);
     // Serve its request from our event loop.
-    uint64_t end = GW_GetTicks() + 3000;
-    while (GW_GetTicks() < end && !cr.ok) GW_WaitEventTimeout(&ev, 20);
+    uint64_t end = nui_wsi_get_ticks() + 3000;
+    while (nui_wsi_get_ticks() < end && !cr.ok) nui_evt_wait_timeout(&ev, 20);
     pthread_join(t, NULL);
     CHECK(cr.ok && strcmp(cr.got, "h\xc3\xa9llo clipboard \xe2\x9c\x93") == 0, "another app reads our clipboard: %s", cr.got);
 
@@ -399,7 +399,7 @@ static void desktop_tests(GW_Window* main_w) {
     ClipOwner co = { "from another app \xc3\xb1", strlen("from another app \xc3\xb1"), 0, 0, 0, (Window)main_w->win };
     pthread_create(&t, NULL, clip_owner, &co);
     while (!co.ready) usleep(5 * 1000);
-    char* got = GW_GetClipboardText(main_w);
+    char* got = nui_wsi_get_clipboard_text(main_w);
     pthread_join(t, NULL);
     CHECK(got && strcmp(got, co.text) == 0, "read another app's clipboard: %s", got ? got : "(null)");
     free(got);
@@ -412,7 +412,7 @@ static void desktop_tests(GW_Window* main_w) {
     ClipOwner ci = { big, big_n, 1, 0, 0, (Window)main_w->win };
     pthread_create(&t, NULL, clip_owner, &ci);
     while (!ci.ready) usleep(5 * 1000);
-    got = GW_GetClipboardText(main_w);
+    got = nui_wsi_get_clipboard_text(main_w);
     pthread_join(t, NULL);
     CHECK(got && strlen(got) == big_n && memcmp(got, big, big_n) == 0, "INCR transfer of %zu bytes (got %zu)", big_n, got ? strlen(got) : 0);
     free(got);
@@ -422,33 +422,33 @@ static void desktop_tests(GW_Window* main_w) {
     /* tray icon: none without a tray manager; docked and clicked with one */
     uint32_t px[16 * 16];
     for (int i = 0; i < 256; i++) px[i] = 0xFF3366CC;
-    GW_Image* ico = GW_CreateImage(16, 16, px);
+    NuiImage* ico = nui_gfx_create_image(16, 16, px);
     FakeTray ft;
     memset(&ft, 0, sizeof(ft));
     pthread_create(&t, NULL, fake_tray, &ft);
     while (!ft.ready) usleep(5 * 1000);
-    GW_TrayIcon* tray = GW_CreateTrayIcon(main_w, 5, ico, "gw tray \xe2\x9c\x93");
+    NuiTrayIcon* tray = nui_wsi_create_tray_icon(main_w, 5, ico, "gw tray \xe2\x9c\x93");
     CHECK(tray != NULL, "tray icon with a tray manager");
     int clicks = 0, rights = 0, doubles = 0, bad_window = 0;
-    end = GW_GetTicks() + 6000;
-    while (GW_GetTicks() < end && (clicks + rights + doubles) < 4) {
-        if (!GW_WaitEventTimeout(&ev, 50) || ev.type != GW_EVENT_TRAY) continue;
+    end = nui_wsi_get_ticks() + 6000;
+    while (nui_wsi_get_ticks() < end && (clicks + rights + doubles) < 4) {
+        if (!nui_evt_wait_timeout(&ev, 50) || ev.type != NUI_EVT_TYPE_TRAY) continue;
         if (ev.window != main_w || ev.tray.id != 5) bad_window = 1;
-        if (ev.tray.action == GW_TRAY_CLICK) clicks++;
-        if (ev.tray.action == GW_TRAY_RIGHT_CLICK) rights++;
-        if (ev.tray.action == GW_TRAY_DOUBLE_CLICK) doubles++;
+        if (ev.tray.action == NUI_EVT_TRAY_CLICK) clicks++;
+        if (ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK) rights++;
+        if (ev.tray.action == NUI_EVT_TRAY_DOUBLE_CLICK) doubles++;
     }
     CHECK(ft.docked, "the tray manager docked the icon");
     CHECK(clicks == 2 && rights == 1 && doubles == 1 && !bad_window,
           "tray events: click %d, right %d, double %d (window ok %d)", clicks, rights, doubles, !bad_window);
-    GW_SetTrayTooltip(tray, "changed");
-    GW_SetTrayIcon(tray, ico);
-    GW_DestroyTrayIcon(tray);
+    nui_wsi_set_tray_tooltip(tray, "changed");
+    nui_wsi_set_tray_icon(tray, ico);
+    nui_wsi_destroy_tray_icon(tray);
     ft.stop = 1;
     pthread_join(t, NULL);
     usleep(100 * 1000);
-    CHECK(GW_CreateTrayIcon(main_w, 6, ico, "x") == NULL, "no tray manager -> NULL");
-    GW_FreeImage(ico);
+    CHECK(nui_wsi_create_tray_icon(main_w, 6, ico, "x") == NULL, "no tray manager -> NULL");
+    nui_gfx_free_image(ico);
 }
 
 static void touch(const char* path) { FILE* f = fopen(path, "w"); if (f) { fputs("x", f); fclose(f); } }
@@ -466,7 +466,7 @@ int main(void) {
     clock_gettime(CLOCK_MONOTONIC, &g_t0);
     signal(SIGALRM, on_alarm);
     step("main window");
-    GW_Window* main_w = GW_CreateWindow("gw_dialog_test main", 200, 120);
+    NuiWindow* main_w = nui_wsi_create_window("gw_dialog_test main", 200, 120);
     CHECK(main_w != NULL, "main window");
     if (!main_w) { // no X server: every step would fail and the clipboard ones crash
         const char* disp = getenv("DISPLAY");
@@ -480,28 +480,28 @@ int main(void) {
     step("message box: Enter");
     Script s1 = { "Dlg A", NULL, XK_Return, NULL, 0, 0 };
     pthread_t t = start_user(&s1);
-    int r = GW_ShowMessageBox(main_w, "Dlg A", L"Save the changes to \x201cnotes\x201d before closing?", three, 3);
+    int r = nui_wsi_show_message_box(main_w, "Dlg A", L"Save the changes to \x201cnotes\x201d before closing?", three, 3);
     pthread_join(t, NULL);
     CHECK(s1.ok && r == 0, "message box: Enter -> first button (%d, found %d)", r, s1.ok);
 
     step("message box: Escape");
     Script s2 = { "Dlg B", NULL, XK_Escape, NULL, 0, 0 };
     t = start_user(&s2);
-    r = GW_ShowMessageBox(main_w, "Dlg B", L"Escape closes it", three, 3);
+    r = nui_wsi_show_message_box(main_w, "Dlg B", L"Escape closes it", three, 3);
     pthread_join(t, NULL);
     CHECK(s2.ok && r == 2, "message box: Escape -> last button (%d)", r);
 
     step("message box: events kept");
     /* events of other windows that arrive during a dialog are kept */
-    GW_Event ev;
-    while (GW_PollEvent(&ev)) {}
-    GW_PostUserEvent(main_w, 77, NULL);
+    NuiEvent ev;
+    while (nui_evt_poll(&ev)) {}
+    nui_evt_post_user(main_w, 77, NULL);
     Script s3 = { "Dlg C", NULL, XK_Return, NULL, 0, 0 };
     t = start_user(&s3);
-    GW_ShowMessageBox(main_w, "Dlg C", L"one button", NULL, 0);
+    nui_wsi_show_message_box(main_w, "Dlg C", L"one button", NULL, 0);
     pthread_join(t, NULL);
     int got = 0;
-    while (GW_PollEvent(&ev)) if (ev.type == GW_EVENT_USER && ev.user.code == 77 && ev.window == main_w) got = 1;
+    while (nui_evt_poll(&ev)) if (ev.type == NUI_EVT_TYPE_USER && ev.user.code == 77 && ev.window == main_w) got = 1;
     CHECK(got, "event for the main window posted during the dialog is delivered after it");
 
     /* file dialogs in a scratch folder */
@@ -520,7 +520,7 @@ int main(void) {
     step("open dialog: typed name");
     Script s4 = { "Open test", "b.png", XK_Return, NULL, 0, 0 };
     t = start_user(&s4);
-    char* got_path = GW_ShowOpenFileDialog(main_w, "Open test", "Images|*.png|All files|*.*");
+    char* got_path = nui_wsi_show_open_file_dialog(main_w, "Open test", "Images|*.png|All files|*.*");
     pthread_join(t, NULL);
     snprintf(want, sizeof(want), "%s/b.png", real);
     CHECK(got_path && strcmp(got_path, want) == 0, "open: typed name + Enter -> %s (got %s)", want, got_path ? got_path : "(null)");
@@ -530,7 +530,7 @@ int main(void) {
     step("open dialog: missing file, then Escape");
     Script s5 = { "Open missing", "zzz.txt", XK_Return, NULL, 0, 0, XK_Escape };
     t = start_user(&s5);
-    got_path = GW_ShowOpenFileDialog(main_w, "Open missing", NULL);
+    got_path = nui_wsi_show_open_file_dialog(main_w, "Open missing", NULL);
     pthread_join(t, NULL);
     CHECK(got_path == NULL, "open: Escape cancels (got %s)", got_path ? got_path : "(null)");
     free(got_path);
@@ -538,7 +538,7 @@ int main(void) {
     step("save dialog: new name");
     Script s6 = { "Save test", "new_file.txt", XK_Return, NULL, 0, 0 };
     t = start_user(&s6);
-    got_path = GW_ShowSaveFileDialog(main_w, "Save test", NULL);
+    got_path = nui_wsi_show_save_file_dialog(main_w, "Save test", NULL);
     pthread_join(t, NULL);
     snprintf(want, sizeof(want), "%s/new_file.txt", real);
     CHECK(got_path && strcmp(got_path, want) == 0, "save: new name -> %s (got %s)", want, got_path ? got_path : "(null)");
@@ -547,7 +547,7 @@ int main(void) {
     step("save dialog: replace, confirm");
     Script s7 = { "Save over", "a.txt", XK_Return, "Confirm", XK_Return, 0 };
     t = start_user(&s7);
-    got_path = GW_ShowSaveFileDialog(main_w, "Save over", NULL);
+    got_path = nui_wsi_show_save_file_dialog(main_w, "Save over", NULL);
     pthread_join(t, NULL);
     snprintf(want, sizeof(want), "%s/a.txt", real);
     CHECK(s7.ok && got_path && strcmp(got_path, want) == 0, "save over an existing file asks, Enter = Replace (got %s, confirm %d)", got_path ? got_path : "(null)", s7.ok);
@@ -556,7 +556,7 @@ int main(void) {
     desktop_tests(main_w);
 
     step("destroy");
-    GW_DestroyWindow(main_w);
+    nui_wsi_destroy_window(main_w);
     alarm(0);
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

@@ -1,22 +1,22 @@
 // Helpers shared by the luigi-inspired demos (examples/luigi): font
-// lookup, HSV <-> RGB, and the two widgets gw_ui does not have (a slider
-// and an HSV color picker), built on GWUI_Interact.
+// lookup, HSV <-> RGB, and the two widgets nui_ui does not have (a slider
+// and an HSV color picker), built on nui_ui_interact.
 #ifndef LUIGI_COMMON_H
 #define LUIGI_COMMON_H
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include "gw.h"
-#include "gw_ui.h"
+#include "nui.h"
+#include "nui_ui.h"
 
 #ifndef M_PI
 #define M_PI 3.14159265358979323846
 #endif
 
 // Font: $NUI_FONT (a .ttf path), else a sans-serif font in the usual places,
-// else GW_LoadFont's own fallback list.
-static inline GW_Font* demo_load_font(float size) {
+// else nui_gfx_load_font's own fallback list.
+static inline NuiFont* demo_load_font(float size) {
     static const char* candidates[] = {
 #ifdef _WIN32
         "C:\\Windows\\Fonts\\segoeui.ttf",
@@ -35,17 +35,17 @@ static inline GW_Font* demo_load_font(float size) {
     const char* env = getenv("NUI_FONT");
     if (!env || !*env) env = getenv("GW_FONT"); // the name before nui_
     if (env && *env) {
-        GW_Font* f = GW_LoadFont(env, size);
+        NuiFont* f = nui_gfx_load_font(env, size);
         if (f) return f;
     }
     for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); i++) {
-        FILE* fp = fopen(candidates[i], "rb"); // GW_LoadFont falls back silently: check first
+        FILE* fp = fopen(candidates[i], "rb"); // nui_gfx_load_font falls back silently: check first
         if (!fp) continue;
         fclose(fp);
-        GW_Font* f = GW_LoadFont(candidates[i], size);
+        NuiFont* f = nui_gfx_load_font(candidates[i], size);
         if (f) return f;
     }
-    return GW_LoadFont(NULL, size);
+    return nui_gfx_load_font(NULL, size);
 }
 
 static inline float demo_clamp01(float x) { return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x); }
@@ -95,28 +95,28 @@ static inline void demo_rgb_to_hsv(uint32_t rgb, float* h, float* s, float* v) {
 // Horizontal slider in the next layout cell (*value in [0, 1]). Returns 1
 // when the value changed this frame (click or drag; the drag keeps going
 // outside the cell).
-static inline int demo_slider(GWUI* ui, const char* id, float* value) {
-    const GWUI_Theme* t = GWUI_GetTheme(ui);
-    GW_Window* win = GWUI_GetWindow(ui);
-    GWUI_Rect r = GWUI_NextRect(ui);
+static inline int demo_slider(NuiUiContext* ui, const char* id, float* value) {
+    const NuiUiTheme* t = nui_ui_get_theme(ui);
+    NuiWindow* win = nui_ui_get_window(ui);
+    NuiUiRect r = nui_ui_next_rect(ui);
     int hovered = 0, held = 0;
-    GWUI_Interact(ui, GWUI_GetID(ui, id), r, &hovered, &held);
+    nui_ui_interact(ui, nui_ui_get_id(ui, id), r, &hovered, &held);
     int knob = 7; // radius
     int x0 = r.x + knob, span = r.w - 2 * knob;
     if (span < 1) span = 1;
     int changed = 0;
     if (held) {
         int mx, my;
-        GWUI_MousePos(ui, &mx, &my);
+        nui_ui_mouse_pos(ui, &mx, &my);
         float nv = demo_clamp01((float)(mx - x0) / (float)span);
         if (nv != *value) { *value = nv; changed = 1; }
     }
     int cy = r.y + r.h / 2;
     int kx = x0 + (int)(demo_clamp01(*value) * span + 0.5f);
-    GW_FillRoundRect(win, x0, cy - 2, span, 4, 2, t->panel_alt);
-    if (kx > x0) GW_FillRoundRect(win, x0, cy - 2, kx - x0, 4, 2, t->accent);
-    GW_FillCircle(win, kx, cy, knob, held ? t->accent : t->text);
-    if (hovered && !held) GW_FillCircle(win, kx, cy, knob, t->hover);
+    nui_gfx_fill_round_rect(win, x0, cy - 2, span, 4, 2, t->panel_alt);
+    if (kx > x0) nui_gfx_fill_round_rect(win, x0, cy - 2, kx - x0, 4, 2, t->accent);
+    nui_gfx_fill_circle(win, kx, cy, knob, held ? t->accent : t->text);
+    if (hovered && !held) nui_gfx_fill_circle(win, kx, cy, knob, t->hover);
     return changed;
 }
 
@@ -124,23 +124,23 @@ typedef struct { float h, s, v; } DemoHSV;
 
 // HSV color picker in r: a hue/saturation wheel and a value bar on its
 // right, like luigi's UIColorPicker. Returns 1 when *c changed.
-static inline int demo_color_picker(GWUI* ui, const char* id, GWUI_Rect r, DemoHSV* c) {
-    GW_Window* win = GWUI_GetWindow(ui);
-    const GWUI_Theme* t = GWUI_GetTheme(ui);
+static inline int demo_color_picker(NuiUiContext* ui, const char* id, NuiUiRect r, DemoHSV* c) {
+    NuiWindow* win = nui_ui_get_window(ui);
+    const NuiUiTheme* t = nui_ui_get_theme(ui);
     int bar_w = 22, gap = 14;
     int d = r.h < r.w - bar_w - gap ? r.h : r.w - bar_w - gap;
     if (d < 8) return 0;
     int radius = d / 2;
     int x = r.x + (r.w - (d + gap + bar_w)) / 2;
     int cx = x + radius, cy = r.y + r.h / 2;
-    GWUI_Rect wheel = { cx - radius, cy - radius, d, d };
-    GWUI_Rect bar = { x + d + gap, cy - radius, bar_w, d };
-    GWUI_Id base = GWUI_GetID(ui, id);
+    NuiUiRect wheel = { cx - radius, cy - radius, d, d };
+    NuiUiRect bar = { x + d + gap, cy - radius, bar_w, d };
+    NuiUiId base = nui_ui_get_id(ui, id);
     DemoHSV old = *c;
     int held = 0, mx, my;
-    GWUI_MousePos(ui, &mx, &my);
+    nui_ui_mouse_pos(ui, &mx, &my);
 
-    GWUI_Interact(ui, base ^ 0x1111u, wheel, NULL, &held);
+    nui_ui_interact(ui, base ^ 0x1111u, wheel, NULL, &held);
     if (held) {
         float dx = (float)(mx - cx), dy = (float)(my - cy);
         float dist = sqrtf(dx * dx + dy * dy);
@@ -149,7 +149,7 @@ static inline int demo_color_picker(GWUI* ui, const char* id, GWUI_Rect r, DemoH
         c->h = a / (2.0f * (float)M_PI);
         c->s = demo_clamp01(dist / (float)radius);
     }
-    GWUI_Interact(ui, base ^ 0x2222u, bar, NULL, &held);
+    nui_ui_interact(ui, base ^ 0x2222u, bar, NULL, &held);
     if (held) c->v = demo_clamp01(1.0f - (float)(my - bar.y) / (float)bar.h);
     int changed = c->h != old.h || c->s != old.s || c->v != old.v;
 
@@ -160,22 +160,22 @@ static inline int demo_color_picker(GWUI* ui, const char* id, GWUI_Rect r, DemoH
             if (dist > (float)radius) continue;
             float a = atan2f((float)j, (float)i);
             if (a < 0) a += 2.0f * (float)M_PI;
-            GW_DrawPixel(win, cx + i, cy + j, demo_hsv_to_rgb(a / (2.0f * (float)M_PI), dist / (float)radius, c->v));
+            nui_gfx_draw_pixel(win, cx + i, cy + j, demo_hsv_to_rgb(a / (2.0f * (float)M_PI), dist / (float)radius, c->v));
         }
     }
     int px = cx + (int)(cosf(c->h * 2.0f * (float)M_PI) * c->s * radius);
     int py = cy + (int)(sinf(c->h * 2.0f * (float)M_PI) * c->s * radius);
-    GW_DrawRoundRect(win, px - 6, py - 6, 12, 12, 6, 2, 0xFF000000);
-    GW_DrawRoundRect(win, px - 5, py - 5, 10, 10, 5, 1, 0xFFFFFFFF);
+    nui_gfx_draw_round_rect(win, px - 6, py - 6, 12, 12, 6, 2, 0xFF000000);
+    nui_gfx_draw_round_rect(win, px - 5, py - 5, 10, 10, 5, 1, 0xFFFFFFFF);
 
     // Value bar: the current hue and saturation from bright to dark.
     for (int j = 0; j < bar.h; j++)
-        GW_FillRect(win, bar.x, bar.y + j, bar.w, 1, demo_hsv_to_rgb(c->h, c->s, 1.0f - (float)j / (float)bar.h));
-    GW_DrawRect(win, bar.x, bar.y, bar.w, bar.h, t->border);
+        nui_gfx_fill_rect(win, bar.x, bar.y + j, bar.w, 1, demo_hsv_to_rgb(c->h, c->s, 1.0f - (float)j / (float)bar.h));
+    nui_gfx_draw_rect(win, bar.x, bar.y, bar.w, bar.h, t->border);
     int ty = bar.y + (int)((1.0f - c->v) * (bar.h - 1));
-    GW_FillRect(win, bar.x - 3, ty - 1, bar.w + 6, 3, 0xFF000000);
-    GW_FillRect(win, bar.x - 2, ty, bar.w + 4, 1, 0xFFFFFFFF);
-    if (changed) GWUI_RequestFrame(ui); // widgets drawn earlier may show the color
+    nui_gfx_fill_rect(win, bar.x - 3, ty - 1, bar.w + 6, 3, 0xFF000000);
+    nui_gfx_fill_rect(win, bar.x - 2, ty, bar.w + 4, 1, 0xFFFFFFFF);
+    if (changed) nui_ui_request_frame(ui); // widgets drawn earlier may show the color
     return changed;
 }
 

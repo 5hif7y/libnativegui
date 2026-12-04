@@ -1,5 +1,5 @@
-// Automated checks for GW_ShowSaveFileDialogEx (default extension).
-//   - Both platforms: gw_append_default_ext, the rule the X11 dialogs use,
+// Automated checks for nui_wsi_show_save_file_dialog_ex (default extension).
+//   - Both platforms: nui__wsi_append_default_ext, the rule the X11 dialogs use,
 //     as a pure function.
 //   - X11: the built-in save dialog, driven by a helper thread with its own
 //     X connection that types into it (as gw_dialog_test does). Needs a
@@ -25,8 +25,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw.h"
-#include "gw_internal.h" // gw_append_default_ext
+#include "nui.h"
+#include "nui_internal.h" // nui__wsi_append_default_ext
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -37,7 +37,7 @@ static int fails = 0, checks = 0;
 static void ext_case(const char* path, const char* ext, const char* expected) {
     char buf[256];
     snprintf(buf, sizeof(buf), "%s", path);
-    int r = gw_append_default_ext(buf, sizeof(buf), ext);
+    int r = nui__wsi_append_default_ext(buf, sizeof(buf), ext);
     const char* want = expected ? expected : path;
     CHECK(r == (expected ? 1 : 0) && strcmp(buf, want) == 0, "\"%s\" + \"%s\" -> \"%s\" (got \"%s\", %d)",
           path, ext ? ext : "(null)", want, buf, r);
@@ -71,9 +71,9 @@ static void pure_tests(void) {
 #endif
     // Size limit: exact fit, one byte short (unchanged, -1).
     char fit[10] = "notes";
-    CHECK(gw_append_default_ext(fit, sizeof(fit), "png") == 1 && strcmp(fit, "notes.png") == 0, "exact fit: %s", fit);
+    CHECK(nui__wsi_append_default_ext(fit, sizeof(fit), "png") == 1 && strcmp(fit, "notes.png") == 0, "exact fit: %s", fit);
     char tiny[9] = "notes";
-    CHECK(gw_append_default_ext(tiny, sizeof(tiny), "png") == -1 && strcmp(tiny, "notes") == 0, "too small -> -1, unchanged: %s", tiny);
+    CHECK(nui__wsi_append_default_ext(tiny, sizeof(tiny), "png") == -1 && strcmp(tiny, "notes") == 0, "too small -> -1, unchanged: %s", tiny);
 }
 
 #ifndef _WIN32
@@ -159,12 +159,12 @@ static void* user(void* p) {
 
 // Runs the Ex dialog (or the plain one when ext is "-") while "the user"
 // types name + Enter; returns the result (malloc'd or NULL).
-static char* save_as(GW_Window* owner, Script* sc, const char* ext) {
+static char* save_as(NuiWindow* owner, Script* sc, const char* ext) {
     pthread_t t;
     pthread_create(&t, NULL, user, sc);
     char* r = strcmp(ext ? ext : "", "-") == 0
-        ? GW_ShowSaveFileDialog(owner, sc->title, NULL)
-        : GW_ShowSaveFileDialogEx(owner, sc->title, "Drawings|*.excalidraw|All files|*.*", ext);
+        ? nui_wsi_show_save_file_dialog(owner, sc->title, NULL)
+        : nui_wsi_show_save_file_dialog_ex(owner, sc->title, "Drawings|*.excalidraw|All files|*.*", ext);
     pthread_join(t, NULL);
     return r;
 }
@@ -175,7 +175,7 @@ static void dialog_tests(void) {
     const char* tf = getenv("NUI_TEST_FONT");
     if (!tf || !*tf) tf = getenv("GW_TEST_FONT");
     if (!getenv("NUI_FONT") && !getenv("GW_FONT") && tf && *tf) setenv("NUI_FONT", tf, 1);
-    GW_Window* main_w = GW_CreateWindow("gw_save_ext_test main", 200, 120);
+    NuiWindow* main_w = nui_wsi_create_window("gw_save_ext_test main", 200, 120);
     CHECK(main_w != NULL, "main window");
     if (!main_w) return;
     char tmpl[] = "/tmp/gw_save_ext_test_XXXXXX";
@@ -222,12 +222,12 @@ static void dialog_tests(void) {
     Script s6 = { "Save ext 6", "old", NULL, 0, 0 };
     got = save_as(main_w, &s6, "-");
     snprintf(want, sizeof(want), "%s/old", real);
-    CHECK(s6.ok && got && strcmp(got, want) == 0, "GW_ShowSaveFileDialog unchanged: %s (got %s)", want, got ? got : "(null)");
+    CHECK(s6.ok && got && strcmp(got, want) == 0, "nui_wsi_show_save_file_dialog unchanged: %s (got %s)", want, got ? got : "(null)");
     free(got);
 
     remove(path);
     rmdir(real);
-    GW_DestroyWindow(main_w);
+    nui_wsi_destroy_window(main_w);
 }
 
 #else
@@ -282,11 +282,11 @@ static char* native_save(const char* title, const char* typed_utf8, const char* 
     NativeScript sc;
     memset(&sc, 0, sizeof(sc));
     wchar_t wtitle[128];
-    GW_UTF8ToWide(title, wtitle, 128);
+    nui_wsi_utf8_to_wide(title, wtitle, 128);
     sc.title = wtitle;
-    GW_UTF8ToWide(typed_utf8, sc.path, MAX_PATH);
+    nui_wsi_utf8_to_wide(typed_utf8, sc.path, MAX_PATH);
     HANDLE t = CreateThread(NULL, 0, native_user, &sc, 0, NULL);
-    char* r = GW_ShowSaveFileDialogEx(NULL, title, "Drawings (*.excalidraw)|*.excalidraw|All files|*.*", ext);
+    char* r = nui_wsi_show_save_file_dialog_ex(NULL, title, "Drawings (*.excalidraw)|*.excalidraw|All files|*.*", ext);
     WaitForSingleObject(t, INFINITE);
     CloseHandle(t);
     if (!sc.ok) printf("(dialog \"%s\" not found or not filled in)\n", title);

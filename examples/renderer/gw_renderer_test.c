@@ -1,8 +1,8 @@
 // Automated checks for the nui_rhi module (include/nui_rhi.h, nui_rhi2d.h),
 // Win32 and X11. Renders known primitives and compares pixels:
 //   - the software backend into an offscreen buffer (two sizes);
-//   - the software backend into a GW_Window's backbuffer (never shown),
-//     mixed with LibGW drawing, and text against GW_DrawTextUTF8;
+//   - the software backend into a NuiWindow's backbuffer (never shown),
+//     mixed with LibGW drawing, and text against nui_gfx_draw_text_utf8;
 //   - the OpenGL 1 backend (Win32, when built with NATIVEGUI_RENDERER_GL1
 //     and an OpenGL driver answers): the same scene, read back with
 //     nui_rhi_read_pixels (interior pixels only: edge rules may differ).
@@ -16,7 +16,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw.h"
+#include "nui.h"
 #include "nui_rhi.h"
 #include "nui_rhi2d.h"
 
@@ -194,18 +194,18 @@ static void test_2d(int exact_edges) {
     frame_end();
     CHECK(px(56, 56) == 0x00FF00 && (px(10, 10) == 0xFF0000 || px(10, 10) == 0x0000FF), "[%s] 5000 rects", tag);
 
-    // Image texture through the 2D layer: 2x2 GW_Image scaled to 20x20
+    // Image texture through the 2D layer: 2x2 NuiImage scaled to 20x20
     uint32_t img_px[4] = { 0xFFFF0000u, 0xFF00FF00u, 0xFF0000FFu, 0xFFFFFFFFu };
-    GW_Image* img = GW_CreateImage(2, 2, img_px);
+    NuiImage* img = nui_gfx_create_image(2, 2, img_px);
     NuiRhiTexture* itex = nui_rhi_create_texture_from_image(R, img, NUI_RHI_TEXTURE_NEAREST);
-    CHECK(itex != NULL, "[%s] texture from GW_Image", tag);
+    CHECK(itex != NULL, "[%s] texture from NuiImage", tag);
     frame_clear(BLACK);
     nui_rhi2d_draw_texture(R, itex, 10, 10, 20, 20, WHITE);
     frame_end();
     CHECK(px(12, 12) == 0xFF0000 && px(27, 12) == 0x00FF00 && px(12, 27) == 0x0000FF && px(27, 27) == 0xFFFFFF,
           "[%s] draw_texture quadrants: %06X %06X %06X %06X", tag, px(12, 12), px(27, 12), px(12, 27), px(27, 27));
     nui_rhi_destroy_texture(R, itex);
-    GW_FreeImage(img);
+    nui_gfx_free_image(img);
 }
 
 // ---------------------------------------------------------------------------
@@ -547,31 +547,31 @@ int main(void) {
     }
 
     // Software, window target (never shown), mixed with LibGW drawing
-    GW_Window* win = GW_CreateWindow("gw_renderer_test", 160, 120);
+    NuiWindow* win = nui_wsi_create_window("gw_renderer_test", 160, 120);
     if (!win) {
         printf("no window (no display?): window checks skipped\n");
     } else {
         NuiRhiDevice* sw = nui_rhi_create_device(win, NUI_RHI_BACKEND_SOFTWARE);
         CHECK(sw != NULL, "window renderer");
         int bw, bh, rw, rh;
-        GW_GetBackbuffer(win, &bw, &bh);
+        nui_wsi_get_backbuffer(win, &bw, &bh);
         nui_rhi_get_size(sw, &rw, &rh);
         CHECK(bw == rw && bh == rh, "renderer size = backbuffer size (%dx%d, %dx%d)", rw, rh, bw, bh);
-        GW_FillRect(win, 0, 0, bw, bh, 0xFF404040u);
+        nui_gfx_fill_rect(win, 0, 0, bw, bh, 0xFF404040u);
         nui_rhi2d_begin_frame(sw);   // no clear: LibGW's pixels stay
         nui_rhi2d_fill_rect(sw, 10, 10, 10, 10, RED);
         nui_rhi2d_flush(sw);
-        uint32_t* bb = GW_GetBackbuffer(win, &bw, &bh);
+        uint32_t* bb = nui_wsi_get_backbuffer(win, &bw, &bh);
         CHECK((bb[15 * bw + 15] & 0xFFFFFF) == 0xFF0000 && (bb[50 * bw + 50] & 0xFFFFFF) == 0x404040, "renderer over LibGW drawing");
 
-        GW_Font* font = GW_LoadFont(test_font(), 20.0f);
+        NuiFont* font = nui_gfx_load_font(test_font(), 20.0f);
         if (!font) {
             printf("font %s not found: text checks skipped (set NUI_TEST_FONT)\n", test_font());
         } else {
-            // nui_rhi2d_draw_text must match GW_DrawTextUTF8 pixel for pixel.
+            // nui_rhi2d_draw_text must match nui_gfx_draw_text_utf8 pixel for pixel.
             const char* text = "Hg \xc3\xa9\xe2\x82\xac";
-            GW_Clear(win, 0xFF000000u);
-            GW_DrawTextUTF8(win, font, 4, 4, text, 0xFFFFFFFFu);
+            nui_gfx_clear(win, 0xFF000000u);
+            nui_gfx_draw_text_utf8(win, font, 4, 4, text, 0xFFFFFFFFu);
             uint32_t* ref = (uint32_t*)malloc((size_t)bw * bh * sizeof(uint32_t));
             memcpy(ref, bb, (size_t)bw * bh * sizeof(uint32_t));
             nui_rhi2d_begin_frame(sw);
@@ -583,15 +583,15 @@ int main(void) {
                 if ((ref[i] & 0xFFFFFF) != (bb[i] & 0xFFFFFF)) diff++;
                 if (bb[i] & 0xFFFFFF) lit++;
             }
-            CHECK(diff == 0 && lit > 20, "draw_text = GW_DrawTextUTF8 (%d differing, %d lit)", diff, lit);
+            CHECK(diff == 0 && lit > 20, "draw_text = nui_gfx_draw_text_utf8 (%d differing, %d lit)", diff, lit);
             int tw = 0, th = 0;
             NuiRhiTexture* tt = nui_rhi_create_text_texture(sw, font, "abc", &tw, &th);
             int mw = 0, mh = 0;
-            GW_MeasureTextUTF8(font, "abc", &mw, &mh);
+            nui_gfx_measure_text_utf8(font, "abc", &mw, &mh);
             CHECK(tt && tw >= mw && th >= mh, "text texture %dx%d for %dx%d", tw, th, mw, mh);
             nui_rhi_destroy_texture(sw, tt);
             free(ref);
-            GW_FreeFont(font);
+            nui_gfx_free_font(font);
         }
         run_suite(sw, "sw window", 1);
         nui_rhi_destroy_device(sw);
@@ -607,8 +607,8 @@ int main(void) {
             run_suite(gl, "gl1 window", 0);
             nui_rhi_destroy_device(gl);
         }
-        CHECK(!GW_IsWindowVisible(win), "never shown");
-        GW_DestroyWindow(win);
+        CHECK(!nui_wsi_is_window_visible(win), "never shown");
+        nui_wsi_destroy_window(win);
     }
 
     printf("%d checks, %d failures\n", checks, fails);

@@ -10,18 +10,18 @@ En `ui_toolbar.c` (líneas ~68 a ~173), existen tres funciones que conforman est
 
 1.  `UI_BlendPixel`: Una función auxiliar para componer color RGBA usando *alpha blending* clásico sobre el *backbuffer*.
 2.  `sdRoundRect`: Una función matemática SDF pura que, dada una posición `(px, py)` y las dimensiones del rectángulo junto con el radio de las esquinas, devuelve la distancia más corta (positiva si está afuera, negativa si está adentro) al borde del rectángulo redondeado.
-3.  `UI_FillRoundRectWithShadow`: La función principal que pide el lienzo crudo a la librería (`GW_GetBackbuffer`) e itera sobre un área rectangular. Evalúa el SDF para cada píxel y utiliza `smoothstep` para generar un *anti-aliasing* perfecto en los bordes y un gradiente difuminado para la sombra.
+3.  `UI_FillRoundRectWithShadow`: La función principal que pide el lienzo crudo a la librería (`nui_wsi_get_backbuffer`) e itera sobre un área rectangular. Evalúa el SDF para cada píxel y utiliza `smoothstep` para generar un *anti-aliasing* perfecto en los bordes y un gradiente difuminado para la sombra.
 
 ## Propuesta de Extracción a `libnativegui`
 
 Esta funcionalidad es extremadamente útil para modernizar cualquier aplicación (es fundamental para crear diseños *premium* y modernos). No debe vivir aislada en `native-excalidraw`. 
 
-Se propone extraer este código directamente al núcleo de `libnativegui`, creando un nuevo módulo o extendiendo `gw_draw.c`.
+Se propone extraer este código directamente al núcleo de `libnativegui`, creando un nuevo módulo o extendiendo `nui_gfx_draw.c`.
 
 ### Código a Exportar (`gw_draw_extended.c` propuesto)
 
 ```c
-#include "gw.h"
+#include "nui.h"
 #include <math.h>
 
 // 1. Fusión de píxeles (Alpha Blending)
@@ -59,10 +59,10 @@ static float sdRoundRect(float px, float py, float halfW, float halfH, float r) 
     return len + min_q - r;
 }
 
-// 3. Primitiva Pública a agregar en gw.h
-void GW_FillRoundRectWithShadow(GW_Window* win, int x, int y, int w, int h, int radius, uint32_t bg_color, uint32_t border_color, int shadow_blur, int shadow_offset_y) {
+// 3. Primitiva Pública a agregar en nui.h
+void nui_gfx_fill_round_rect_with_shadow(NuiWindow* win, int x, int y, int w, int h, int radius, uint32_t bg_color, uint32_t border_color, int shadow_blur, int shadow_offset_y) {
     int ww, wh;
-    uint32_t* pixels = GW_GetBackbuffer(win, &ww, &wh);
+    uint32_t* pixels = nui_wsi_get_backbuffer(win, &ww, &wh);
     if (!pixels) return;
     
     bool shadow = (shadow_blur > 0);
@@ -130,4 +130,4 @@ void GW_FillRoundRectWithShadow(GW_Window* win, int x, int y, int w, int h, int 
 }
 ```
 
-Al exponer `GW_FillRoundRectWithShadow` (y potencialmente `GW_DrawRoundRect`) de forma oficial en `gw.h`, otros proyectos podrán conseguir interfaces con sombras complejas con una simple llamada de función.
+Al exponer `nui_gfx_fill_round_rect_with_shadow` (y potencialmente `nui_gfx_draw_round_rect`) de forma oficial en `nui.h`, otros proyectos podrán conseguir interfaces con sombras complejas con una simple llamada de función.

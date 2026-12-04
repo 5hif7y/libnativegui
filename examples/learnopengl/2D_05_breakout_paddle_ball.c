@@ -14,16 +14,16 @@ typedef struct {
     int left, right;   // keys held
 } Game;
 
-static int handle(Game* g, const GW_Event* ev) {
-    if (ev->type == GW_EVENT_QUIT) return 0;
-    if (ev->type == GW_EVENT_KEY_DOWN || ev->type == GW_EVENT_KEY_UP) {
-        int down = ev->type == GW_EVENT_KEY_DOWN;
+static int handle(Game* g, const NuiEvent* ev) {
+    if (ev->type == NUI_EVT_TYPE_QUIT) return 0;
+    if (ev->type == NUI_EVT_TYPE_KEY_DOWN || ev->type == NUI_EVT_TYPE_KEY_UP) {
+        int down = ev->type == NUI_EVT_TYPE_KEY_DOWN;
         int k = ev->key.keycode;
-        if (down && k == GW_KEY_ESCAPE) return 0;
-        if (k == GW_KEY_LEFT || k == 'A') g->left = down;
-        if (k == GW_KEY_RIGHT || k == 'D') g->right = down;
+        if (down && k == NUI_EVT_KEY_ESCAPE) return 0;
+        if (k == NUI_EVT_KEY_LEFT || k == 'A') g->left = down;
+        if (k == NUI_EVT_KEY_RIGHT || k == 'D') g->right = down;
     }
-    if (ev->type == GW_EVENT_FOCUS_LOST) g->left = g->right = 0;
+    if (ev->type == NUI_EVT_TYPE_FOCUS_LOST) g->left = g->right = 0;
     return 1;
 }
 
@@ -57,15 +57,15 @@ static void update(Game* g, float dt, int w, int h) {
 
 int main(int argc, char* argv[]) {
     LoglOptions opt = logl_parse_args(argc, argv);
-    GW_Window* window = GW_CreateWindow("LearnOpenGL-style 2D_05 - Breakout paddle and ball", 800, 600);
+    NuiWindow* window = nui_wsi_create_window("LearnOpenGL-style 2D_05 - Breakout paddle and ball", 800, 600);
     if (!window) return 1;
     NuiRhiDevice* renderer = logl_create_renderer(window, &opt);
     if (!renderer) {
-        GW_DestroyWindow(window);
+        nui_wsi_destroy_window(window);
         return 1;
     }
-    GW_ShowWindow(window, 1);
-    GW_Font* font = logl_load_font(16.0f);
+    nui_wsi_show_window(window, 1);
+    NuiFont* font = logl_load_font(16.0f);
 
     Game g;
     memset(&g, 0, sizeof(g));
@@ -87,8 +87,8 @@ int main(int argc, char* argv[]) {
     int running = 1;
 
     while (running) {
-        GW_Event ev;
-        while (running && GW_PollEvent(&ev)) running = handle(&g, &ev);
+        NuiEvent ev;
+        while (running && nui_evt_poll(&ev)) running = handle(&g, &ev);
         if (!running) break;
 
         int w, h;
@@ -109,8 +109,8 @@ int main(int argc, char* argv[]) {
         if (logl_clock_wait(&clock, &ev)) running = handle(&g, &ev);
     }
 
-    if (font) GW_FreeFont(font);
+    if (font) nui_gfx_free_font(font);
     nui_rhi_destroy_device(renderer);
-    GW_DestroyWindow(window);
+    nui_wsi_destroy_window(window);
     return 0;
 }

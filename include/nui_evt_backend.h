@@ -4,16 +4,16 @@
 /* ------------------------------------------------------------------------
  * Pluggable event backend (module evt, src/nui_evt_backend.c). An external
  * event source (nui_input, a test injector, a gamepad or replay layer...)
- * can feed the GW_PollEvent / GW_WaitEvent / GW_WaitEventTimeout stream, or
+ * can feed the nui_evt_poll / nui_evt_wait / nui_evt_wait_timeout stream, or
  * replace the native one, without libnativegui depending on it. With no
  * backend set (the default) nothing changes.
  *
- * The event type and the loop calls are still the core GW_ ones (GW_Event,
- * GW_PollEvent...); they get their nui_ names with the rest of the core.
- * gw.h includes this header, so including either one is enough.
+ * The event type and the loop calls are still the core GW_ ones (NuiEvent,
+ * nui_evt_poll...); they get their nui_ names with the rest of the core.
+ * nui.h includes this header, so including either one is enough.
  *
  * NUI_EVT_BACKEND_MERGE (default): the backend is polled first, then the
- * native queue (window events, timers, GW_PostUserEvent) as usual. While
+ * native queue (window events, timers, nui_evt_post_user) as usual. While
  * waiting, libnativegui sleeps on the window system and, with
  * NUI_EVT_BACKEND_WAKE_HANDLE, also on wake_handle; without one it re-polls
  * the backend every NUI_EVT_BACKEND_POLL_MS.
@@ -23,14 +23,14 @@
  * OS queue itself or they stop responding. Waits use wait_event, or re-poll
  * poll_event every NUI_EVT_BACKEND_POLL_MS when it is NULL.
  *
- * Inside the callbacks GW_PollEvent / GW_WaitEvent / GW_WaitEventTimeout read
+ * Inside the callbacks nui_evt_poll / nui_evt_wait / nui_evt_wait_timeout read
  * the native source directly, so a backend can wrap it (filter, record,
  * translate). Modal loops inside libnativegui (dialogs, popup menus) always
  * read the native source. Not thread-safe: set it on the event-loop thread.
  * ---------------------------------------------------------------------- */
 
 #include <stdint.h>
-#include "gw.h"
+#include "nui.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -43,11 +43,11 @@ extern "C" {
 
 typedef struct NuiEventBackend {
     // Required. Non-blocking: returns 1 and fills *event (window may be
-    // NULL or any GW_Window) if the source has an event, else 0.
-    int (*poll_event)(void* user_data, GW_Event* event);
+    // NULL or any NuiWindow) if the source has an event, else 0.
+    int (*poll_event)(void* user_data, NuiEvent* event);
     // Optional, NUI_EVT_BACKEND_REPLACE only: blocks up to timeout_ms (< 0 =
     // no limit) for an event; 1 with one, 0 on timeout.
-    int (*wait_event)(void* user_data, GW_Event* event, int timeout_ms);
+    int (*wait_event)(void* user_data, NuiEvent* event, int timeout_ms);
     void* user_data;
     // NUI_EVT_BACKEND_MERGE or NUI_EVT_BACKEND_REPLACE,
     // | NUI_EVT_BACKEND_WAKE_HANDLE

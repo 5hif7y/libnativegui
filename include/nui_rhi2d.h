@@ -35,8 +35,8 @@ void nui_rhi2d_fill_rect(NuiRhiDevice* r, float x, float y, float w, float h, Nu
 // Outline centred on the ellipse.
 void nui_rhi2d_draw_ellipse(NuiRhiDevice* r, float cx, float cy, float rx, float ry, NuiRhiColor color, float stroke_width);
 void nui_rhi2d_fill_ellipse(NuiRhiDevice* r, float cx, float cy, float rx, float ry, NuiRhiColor color);
-// (x, y) is the top left of the line box, as in GW_DrawTextUTF8.
-void nui_rhi2d_draw_text(NuiRhiDevice* r, GW_Font* font, const char* utf8, float x, float y, NuiRhiColor color);
+// (x, y) is the top left of the line box, as in nui_gfx_draw_text_utf8.
+void nui_rhi2d_draw_text(NuiRhiDevice* r, NuiFont* font, const char* utf8, float x, float y, NuiRhiColor color);
 void nui_rhi2d_draw_texture(NuiRhiDevice* r, NuiRhiTexture* tex, float x, float y, float w, float h, NuiRhiColor tint);
 void nui_rhi2d_set_transform(NuiRhiDevice* r, float offset_x, float offset_y, float zoom);
 void nui_rhi2d_get_transform(NuiRhiDevice* r, float* offset_x, float* offset_y, float* zoom);

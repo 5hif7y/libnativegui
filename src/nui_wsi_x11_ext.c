@@ -1,8 +1,8 @@
 // X11 side of the extensions (feat/portmaster-ui): cursor, DPI, clipboard
 // (CLIPBOARD selection), tray icon (XEmbed system tray), window icon/min
 // size/focus/visibility/redraw. The event-loop parts (user events, timers,
-// wheel, focus, double clicks, input method) live in gw_x11.c; the popup
-// menu and the dialogs in gw_x11_dialogs.c.
+// wheel, focus, double clicks, input method) live in nui_wsi_x11.c; the popup
+// menu and the dialogs in nui_wsi_x11_dialogs.c.
 #ifndef _WIN32
 
 #include <X11/Xlib.h>
@@ -15,21 +15,21 @@
 #include <string.h>
 #include <sys/select.h>
 #include <time.h>
-#include "gw_internal.h"
+#include "nui_internal.h"
 
 /* ---- cursor ------------------------------------------------------------------- */
 
-void GW_SetCursor(GW_Window* win, GW_Cursor cursor) {
+void nui_wsi_set_cursor(NuiWindow* win, NuiCursor cursor) {
     if (!win || !win->dpy) return;
     Display* dpy = (Display*)win->dpy;
     unsigned shape = XC_left_ptr;
     switch (cursor) {
-        case GW_CURSOR_HAND:      shape = XC_hand2; break;
-        case GW_CURSOR_IBEAM:     shape = XC_xterm; break;
-        case GW_CURSOR_SIZE_WE:   shape = XC_sb_h_double_arrow; break;
-        case GW_CURSOR_SIZE_NS:   shape = XC_sb_v_double_arrow; break;
-        case GW_CURSOR_WAIT:      shape = XC_watch; break;
-        case GW_CURSOR_CROSSHAIR: shape = XC_crosshair; break;
+        case NUI_WSI_CURSOR_HAND:      shape = XC_hand2; break;
+        case NUI_WSI_CURSOR_IBEAM:     shape = XC_xterm; break;
+        case NUI_WSI_CURSOR_SIZE_WE:   shape = XC_sb_h_double_arrow; break;
+        case NUI_WSI_CURSOR_SIZE_NS:   shape = XC_sb_v_double_arrow; break;
+        case NUI_WSI_CURSOR_WAIT:      shape = XC_watch; break;
+        case NUI_WSI_CURSOR_CROSSHAIR: shape = XC_crosshair; break;
         default:                  shape = XC_left_ptr; break;
     }
     // Font cursors are cached per shape for the life of the display.
@@ -43,11 +43,11 @@ void GW_SetCursor(GW_Window* win, GW_Cursor cursor) {
 
 /* ---- DPI ------------------------------------------------------------------------ */
 
-void GW_EnableHighDpi(void) {
+void nui_wsi_enable_high_dpi(void) {
     // X11 has no per-process scaling: the backbuffer is always in real pixels.
 }
 
-float GW_GetDpiScale(GW_Window* win) {
+float nui_wsi_get_dpi_scale(NuiWindow* win) {
     if (!win || !win->dpy) return 1.0f;
     Display* dpy = (Display*)win->dpy;
     float scale = 1.0f;
@@ -131,11 +131,11 @@ static int clip_hook(XEvent* xev) {
     return 1;
 }
 
-int GW_SetClipboardText(GW_Window* win, const char* utf8) {
+int nui_wsi_set_clipboard_text(NuiWindow* win, const char* utf8) {
     if (!win || !win->dpy || !utf8) return 0;
     Display* d = (Display*)win->dpy;
     clip_atoms(d);
-    gw_x11_add_event_hook((GW_X11_EventHook)clip_hook);
+    nui__wsi_x11_add_event_hook((nui__wsi_x11_event_hook)clip_hook);
     char* copy = strdup(utf8);
     if (!copy) return 0;
     free(clip_text);
@@ -157,7 +157,7 @@ int GW_SetClipboardText(GW_Window* win, const char* utf8) {
 static int wait_typed(Display* d, Window w, int type, XEvent* out, uint64_t deadline) {
     for (;;) {
         if (XCheckTypedWindowEvent(d, w, type, out)) return 1;
-        uint64_t now = GW_GetTicks();
+        uint64_t now = nui_wsi_get_ticks();
         if (now >= deadline) return 0;
         int fd = ConnectionNumber(d);
         fd_set fds;
@@ -181,7 +181,7 @@ static char* read_selection_property(Display* d, Window w, Atom prop, uint64_t d
     if (type == a_incr) {
         // INCR: the owner sends chunks; each PropertyNotify(NewValue) is one,
         // a zero-length chunk ends it. Deleting the property asks for more.
-        deadline = GW_GetTicks() + 3000;
+        deadline = nui_wsi_get_ticks() + 3000;
         if (data) XFree(data);
         size_t cap = 4096, len = 0;
         char* out = (char*)malloc(cap);
@@ -209,7 +209,7 @@ static char* read_selection_property(Display* d, Window w, Atom prop, uint64_t d
             }
             memcpy(out + len, chunk, bytes);
             len += bytes;
-            deadline = GW_GetTicks() + 3000; // progress: the next chunk gets its own 3 s
+            deadline = nui_wsi_get_ticks() + 3000; // progress: the next chunk gets its own 3 s
             XFree(chunk);
             XFlush(d);
         }
@@ -224,17 +224,17 @@ static char* read_selection_property(Display* d, Window w, Atom prop, uint64_t d
     return out;
 }
 
-char* GW_GetClipboardText(GW_Window* win) {
+char* nui_wsi_get_clipboard_text(NuiWindow* win) {
     if (!win || !win->dpy) return NULL;
     Display* d = (Display*)win->dpy;
     clip_atoms(d);
-    gw_x11_add_event_hook((GW_X11_EventHook)clip_hook);
+    nui__wsi_x11_add_event_hook((nui__wsi_x11_event_hook)clip_hook);
     Window owner = XGetSelectionOwner(d, a_clipboard);
     if (owner == None) return NULL;
     if (clip_text && owner == clip_window) return strdup(clip_text);
     Window w = (Window)win->win;
     // ICCCM leaves timeouts to the client; owners can be slow programs.
-    uint64_t deadline = GW_GetTicks() + 2000;
+    uint64_t deadline = nui_wsi_get_ticks() + 2000;
     Atom targets[2] = { a_utf8, XA_STRING };
     for (int i = 0; i < 2; i++) {
         XDeleteProperty(d, w, a_gw_clip);
@@ -271,24 +271,24 @@ char* GW_GetClipboardText(GW_Window* win) {
  * to the size the tray gives us, pixels with alpha >= 50% over the tray's
  * background (ParentRelative). Without a tray manager (GNOME without the
  * AppIndicator extension, WSLg): NULL, as documented. StatusNotifierItem
- * (D-Bus) is not implemented. Clicks become GW_EVENT_TRAY on the owner:
+ * (D-Bus) is not implemented. Clicks become NUI_EVT_TYPE_TRAY on the owner:
  * left release = CLICK (DOUBLE_CLICK when it is the second within 400 ms),
  * right release = RIGHT_CLICK. The tooltip goes to the window's WM_NAME. */
 
-struct GW_TrayIcon {
-    GW_Window* owner;
+struct NuiTrayIcon {
+    NuiWindow* owner;
     Display* dpy;
     Window w;
     int id;
     int size_w, size_h;
     uint32_t* pixels; int img_w, img_h; // copy of the icon (ARGB)
     uint64_t last_click;
-    struct GW_TrayIcon* next;
+    struct NuiTrayIcon* next;
 };
 
-static struct GW_TrayIcon* trays = NULL;
+static struct NuiTrayIcon* trays = NULL;
 
-static void tray_draw(struct GW_TrayIcon* t) {
+static void tray_draw(struct NuiTrayIcon* t) {
     if (!t->pixels || t->size_w <= 0 || t->size_h <= 0) return;
     Display* d = t->dpy;
     int scr = DefaultScreen(d);
@@ -329,7 +329,7 @@ static void tray_draw(struct GW_TrayIcon* t) {
 }
 
 static int tray_hook(XEvent* xev) {
-    for (struct GW_TrayIcon* t = trays; t; t = t->next) {
+    for (struct NuiTrayIcon* t = trays; t; t = t->next) {
         if (xev->xany.window != t->w) continue;
         switch (xev->type) {
             case Expose:
@@ -345,20 +345,20 @@ static int tray_hook(XEvent* xev) {
             case ButtonRelease: {
                 int action = 0;
                 if (xev->xbutton.button == 1) {
-                    uint64_t now = GW_GetTicks();
-                    action = (t->last_click && now - t->last_click <= 400) ? GW_TRAY_DOUBLE_CLICK : GW_TRAY_CLICK;
-                    t->last_click = action == GW_TRAY_DOUBLE_CLICK ? 0 : now;
+                    uint64_t now = nui_wsi_get_ticks();
+                    action = (t->last_click && now - t->last_click <= 400) ? NUI_EVT_TRAY_DOUBLE_CLICK : NUI_EVT_TRAY_CLICK;
+                    t->last_click = action == NUI_EVT_TRAY_DOUBLE_CLICK ? 0 : now;
                 } else if (xev->xbutton.button == 3) {
-                    action = GW_TRAY_RIGHT_CLICK;
+                    action = NUI_EVT_TRAY_RIGHT_CLICK;
                 }
                 if (action) {
-                    GW_Event ev;
+                    NuiEvent ev;
                     memset(&ev, 0, sizeof(ev));
-                    ev.type = GW_EVENT_TRAY;
+                    ev.type = NUI_EVT_TYPE_TRAY;
                     ev.window = t->owner;
                     ev.tray.id = t->id;
                     ev.tray.action = action;
-                    gw_x11_push_event(ev);
+                    nui__wsi_x11_push_event(ev);
                 }
                 break;
             }
@@ -370,7 +370,7 @@ static int tray_hook(XEvent* xev) {
     return 0;
 }
 
-static void tray_set_pixels(struct GW_TrayIcon* t, GW_Image* icon) {
+static void tray_set_pixels(struct NuiTrayIcon* t, NuiImage* icon) {
     free(t->pixels);
     t->pixels = NULL;
     if (!icon || !icon->pixels || icon->w <= 0 || icon->h <= 0) return;
@@ -382,7 +382,7 @@ static void tray_set_pixels(struct GW_TrayIcon* t, GW_Image* icon) {
     t->img_h = icon->h;
 }
 
-GW_TrayIcon* GW_CreateTrayIcon(GW_Window* owner, int id, GW_Image* icon, const char* tooltip_utf8) {
+NuiTrayIcon* nui_wsi_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, const char* tooltip_utf8) {
     if (!owner || !owner->dpy) return NULL;
     Display* d = (Display*)owner->dpy;
     int scr = DefaultScreen(d);
@@ -391,7 +391,7 @@ GW_TrayIcon* GW_CreateTrayIcon(GW_Window* owner, int id, GW_Image* icon, const c
     Window manager = XGetSelectionOwner(d, XInternAtom(d, sel_name, False));
     if (manager == None) return NULL; // no tray on this desktop
 
-    struct GW_TrayIcon* t = (struct GW_TrayIcon*)calloc(1, sizeof(*t));
+    struct NuiTrayIcon* t = (struct NuiTrayIcon*)calloc(1, sizeof(*t));
     if (!t) return NULL;
     t->owner = owner;
     t->dpy = d;
@@ -414,7 +414,7 @@ GW_TrayIcon* GW_CreateTrayIcon(GW_Window* owner, int id, GW_Image* icon, const c
     }
     t->next = trays;
     trays = t;
-    gw_x11_add_event_hook((GW_X11_EventHook)tray_hook);
+    nui__wsi_x11_add_event_hook((nui__wsi_x11_event_hook)tray_hook);
 
     XEvent e;
     memset(&e, 0, sizeof(e));
@@ -430,21 +430,21 @@ GW_TrayIcon* GW_CreateTrayIcon(GW_Window* owner, int id, GW_Image* icon, const c
     return t;
 }
 
-void GW_SetTrayIcon(GW_TrayIcon* tray, GW_Image* icon) {
+void nui_wsi_set_tray_icon(NuiTrayIcon* tray, NuiImage* icon) {
     if (!tray) return;
     tray_set_pixels(tray, icon);
     tray_draw(tray);
 }
 
-void GW_SetTrayTooltip(GW_TrayIcon* tray, const char* tooltip_utf8) {
+void nui_wsi_set_tray_tooltip(NuiTrayIcon* tray, const char* tooltip_utf8) {
     if (!tray || !tooltip_utf8) return;
     Xutf8SetWMProperties(tray->dpy, tray->w, tooltip_utf8, tooltip_utf8, NULL, 0, NULL, NULL, NULL);
     XFlush(tray->dpy);
 }
 
-void GW_DestroyTrayIcon(GW_TrayIcon* tray) {
+void nui_wsi_destroy_tray_icon(NuiTrayIcon* tray) {
     if (!tray) return;
-    for (struct GW_TrayIcon** p = &trays; *p; p = &(*p)->next) {
+    for (struct NuiTrayIcon** p = &trays; *p; p = &(*p)->next) {
         if (*p == tray) { *p = tray->next; break; }
     }
     XDestroyWindow(tray->dpy, tray->w);
@@ -455,7 +455,7 @@ void GW_DestroyTrayIcon(GW_TrayIcon* tray) {
 
 /* ---- window extras -------------------------------------------------------------------- */
 
-void GW_SetWindowIcon(GW_Window* win, GW_Image* icon) {
+void nui_wsi_set_window_icon(NuiWindow* win, NuiImage* icon) {
     if (!win || !win->dpy || !icon || !icon->pixels || icon->w <= 0 || icon->h <= 0) return;
     Display* dpy = (Display*)win->dpy;
     // _NET_WM_ICON: CARDINAL[] = width, height, then ARGB pixels, each as a
@@ -473,7 +473,7 @@ void GW_SetWindowIcon(GW_Window* win, GW_Image* icon) {
     free(data);
 }
 
-void GW_SetMinWindowSize(GW_Window* win, int min_w, int min_h) {
+void nui_wsi_set_min_window_size(NuiWindow* win, int min_w, int min_h) {
     if (!win) return;
     win->min_w = min_w;
     win->min_h = min_h;
@@ -488,7 +488,7 @@ void GW_SetMinWindowSize(GW_Window* win, int min_w, int min_h) {
     XFlush((Display*)win->dpy);
 }
 
-void GW_FocusWindow(GW_Window* win) {
+void nui_wsi_focus_window(NuiWindow* win) {
     if (!win || !win->dpy) return;
     Display* dpy = (Display*)win->dpy;
     Window w = (Window)win->win;
@@ -512,21 +512,21 @@ void GW_FocusWindow(GW_Window* win) {
     XFlush(dpy);
 }
 
-int GW_IsWindowVisible(GW_Window* win) {
+int nui_wsi_is_window_visible(NuiWindow* win) {
     if (!win || !win->dpy) return 0;
     XWindowAttributes attrs;
     if (!XGetWindowAttributes((Display*)win->dpy, (Window)win->win, &attrs)) return 0;
     return attrs.map_state == IsViewable;
 }
 
-void GW_RequestRedraw(GW_Window* win) {
+void nui_wsi_request_redraw(NuiWindow* win) {
     if (!win || !win->dpy) return;
     // An empty-area clear with exposures = True generates an Expose event.
     XClearArea((Display*)win->dpy, (Window)win->win, 0, 0, 1, 1, True);
     XFlush((Display*)win->dpy);
 }
 
-void GW_GetMousePosition(GW_Window* win, int* sx, int* sy, int* wx, int* wy) {
+void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* wy) {
     int rx = 0, ry = 0, cx = 0, cy = 0;
     if (win && win->dpy) {
         Display* d = (Display*)win->dpy;

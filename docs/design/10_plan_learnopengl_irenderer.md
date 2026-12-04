@@ -1,6 +1,6 @@
 # Recreación de "Learn OpenGL" usando `IRenderer.h`
 
-Este documento describe el plan y la ejecución para recrear los primeros capítulos del libro de aprendizaje *LearnOpenGL*, utilizando la API 2D nativa de `libnativegui` (`gw.h` para el manejo de la ventana y `IRenderer.h` para el dibujado agnóstico por Software/Vulkan).
+Este documento describe el plan y la ejecución para recrear los primeros capítulos del libro de aprendizaje *LearnOpenGL*, utilizando la API 2D nativa de `libnativegui` (`nui.h` para el manejo de la ventana y `IRenderer.h` para el dibujado agnóstico por Software/Vulkan).
 
 ## Diferencia Arquitectónica Clave
 
@@ -12,7 +12,7 @@ Se crea un nuevo directorio `recreating-learnopengl-book` donde cada capítulo e
 
 1.  **Capítulo 1: Hello Window (`01_hello_window.c`)**
     *   *Concepto Original:* Inicializar GLFW y GLAD. Bucle de renderizado limpiando la pantalla con `glClearColor`.
-    *   *Nuestra Versión:* Inicializar `GW_Window` y `IRenderer`. Bucle de renderizado limpiando la pantalla con `Renderer_Clear`.
+    *   *Nuestra Versión:* Inicializar `NuiWindow` y `IRenderer`. Bucle de renderizado limpiando la pantalla con `Renderer_Clear`.
 2.  **Capítulo 2: Hello Triangle (`02_hello_triangle.c`)**
     *   *Concepto Original:* Cargar vértices en un *Vertex Buffer Object* (VBO), crear un *Vertex Array Object* (VAO), compilar *Vertex y Fragment Shaders*, y dibujar con `glDrawArrays`.
     *   *Nuestra Versión:* Definir 3 coordenadas en memoria usando `RVec2`, pedir el lienzo a Vulkan/Software y llamar a `Renderer_FillPolygon`.

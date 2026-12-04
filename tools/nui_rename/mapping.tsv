@@ -1,0 +1,384 @@
+# tools/nui_rename/mapping.tsv - old -> new names of the libnativegui core
+# (GW_* / GWUI_* / gw_*) for the nui_ scheme of docs/design/NAMING.md.
+# This table is the single source of truth: tools/nui_rename/rename.py applies
+# it to a tree and generates the compatibility layer (gw.h, gw_ui.h,
+# gw_internal.h, gw_gapbuffer.h, src/nui_gw_compat.c) from it.
+#
+# Columns (tab-separated; '#' starts a comment line):
+#   old     identifier, comment word or repo-relative path before the rename
+#   new     its new name / path
+#   module  wsi | gfx | evt | ui | gapbuf (NAMING.md, "Modules" table)
+#   kind    func    public function: compat macro in the old header + exported
+#                   GW_* wrapper symbol in src/nui_gw_compat.c
+#           type    public typedef / struct tag: compat typedef
+#           enum    public enum value: compat macro
+#           macro   public macro / constant: compat macro
+#           ifunc, itype, imacro
+#                   internal (include/nui_internal.h): compat macro in
+#                   gw_internal.h only
+#           private file-local or src/-private name: renamed, no compat
+#           config  build configuration macro (set by CMake): renamed, no compat
+#           guard   header include guard: renamed, no compat
+#           word    prefix or word used in comments ("GW_KEY_*"): renamed, no compat
+#           local   renamed only in the files of the home column (comma-
+#                   separated), outside comments and strings
+#           split   header whose declarations are moved, by the module of
+#                   what they declare, into the module headers; references to
+#                   the old path become the new path (the umbrella header)
+#           header  header moved to the new path; the old path becomes a
+#                   compat header
+#           file    file moved (git mv); references to its name follow
+#   home    for func/type/enum/macro: the header that declares the name when
+#           it is not the module's header (nui_<module>.h); for local: the
+#           files; '-' otherwise
+#   note    optional: where the name comes from, constraints
+#
+# Not in this table on purpose: Wagner's libgraph (mygraph, menu,
+# x11_compat...; it keeps the GW_ names through gw.h), the optional modules
+# renamed in their own branches (IRenderer GW_* / Renderer_* -> nui_rhi,
+# ue_ / UE_ -> nui_input, nt_ / NT_ -> nui_tui / nui_cli), the environment
+# variables (GW_FONT -> NUI_FONT etc., changed by hand in each branch; the
+# GW_* names are still read, see NAMING.md), the X11 atom "GW_CLIPBOARD" and
+# the examples' file names (examples/gw_*_test.c), which stay as they are
+# (except gw_event_backend_test.c, renamed as in feature/event-backend).
+#
+# old	new	module	kind	home	note
+
+# ---- Public functions
+GW_CreateWindow	nui_wsi_create_window	wsi	func	-
+GW_DestroyWindow	nui_wsi_destroy_window	wsi	func	-
+GW_ShowWindow	nui_wsi_show_window	wsi	func	-
+GW_GetWindowSize	nui_wsi_get_window_size	wsi	func	-
+GW_SetWindowTitle	nui_wsi_set_window_title	wsi	func	-
+GW_GetBackbuffer	nui_wsi_get_backbuffer	wsi	func	-
+GW_Present	nui_wsi_present	wsi	func	-
+GW_ShowMessageBox	nui_wsi_show_message_box	wsi	func	-
+GW_ShowOpenFileDialog	nui_wsi_show_open_file_dialog	wsi	func	-
+GW_ShowSaveFileDialog	nui_wsi_show_save_file_dialog	wsi	func	-
+GW_ShowSaveFileDialogEx	nui_wsi_show_save_file_dialog_ex	wsi	func	-	feature/save-dialog-ext
+GW_UTF8ToWide	nui_wsi_utf8_to_wide	wsi	func	-
+GW_WideToUTF8	nui_wsi_wide_to_utf8	wsi	func	-
+GW_SpawnProcess	nui_wsi_spawn_process	wsi	func	-
+GW_ReadProcess	nui_wsi_read_process	wsi	func	-
+GW_WriteProcess	nui_wsi_write_process	wsi	func	-
+GW_CloseProcess	nui_wsi_close_process	wsi	func	-
+GW_SearchPath	nui_wsi_search_path	wsi	func	-
+GW_Free	nui_wsi_free	wsi	func	-
+GW_SetTimer	nui_wsi_set_timer	wsi	func	-
+GW_KillTimer	nui_wsi_kill_timer	wsi	func	-
+GW_SetClipboardText	nui_wsi_set_clipboard_text	wsi	func	-
+GW_GetClipboardText	nui_wsi_get_clipboard_text	wsi	func	-
+GW_SetCursor	nui_wsi_set_cursor	wsi	func	-
+GW_EnableHighDpi	nui_wsi_enable_high_dpi	wsi	func	-
+GW_GetDpiScale	nui_wsi_get_dpi_scale	wsi	func	-
+GW_SetWindowIcon	nui_wsi_set_window_icon	wsi	func	-
+GW_SetMinWindowSize	nui_wsi_set_min_window_size	wsi	func	-
+GW_FocusWindow	nui_wsi_focus_window	wsi	func	-
+GW_GetMousePosition	nui_wsi_get_mouse_position	wsi	func	-
+GW_IsWindowVisible	nui_wsi_is_window_visible	wsi	func	-
+GW_RequestRedraw	nui_wsi_request_redraw	wsi	func	-
+GW_GetTicks	nui_wsi_get_ticks	wsi	func	-
+GW_CreateTrayIcon	nui_wsi_create_tray_icon	wsi	func	-
+GW_SetTrayIcon	nui_wsi_set_tray_icon	wsi	func	-
+GW_SetTrayTooltip	nui_wsi_set_tray_tooltip	wsi	func	-
+GW_DestroyTrayIcon	nui_wsi_destroy_tray_icon	wsi	func	-
+GW_ShowPopupMenu	nui_wsi_show_popup_menu	wsi	func	-
+GW_Clear	nui_gfx_clear	gfx	func	-
+GW_DrawPixel	nui_gfx_draw_pixel	gfx	func	-
+GW_DrawLine	nui_gfx_draw_line	gfx	func	-
+GW_DrawRect	nui_gfx_draw_rect	gfx	func	-
+GW_FillRect	nui_gfx_fill_rect	gfx	func	-
+GW_LoadFont	nui_gfx_load_font	gfx	func	-
+GW_FreeFont	nui_gfx_free_font	gfx	func	-
+GW_DrawText	nui_gfx_draw_text	gfx	func	-
+GW_MeasureText	nui_gfx_measure_text	gfx	func	-
+GW_LoadImage	nui_gfx_load_image	gfx	func	-
+GW_FreeImage	nui_gfx_free_image	gfx	func	-
+GW_DrawImage	nui_gfx_draw_image	gfx	func	-
+GW_LoadImageFromMemory	nui_gfx_load_image_from_memory	gfx	func	-
+GW_LoadSVGFromMemory	nui_gfx_load_svg_from_memory	gfx	func	-
+GW_CreateImage	nui_gfx_create_image	gfx	func	-
+GW_LoadFontFromMemory	nui_gfx_load_font_from_memory	gfx	func	-
+GW_GetFontMetrics	nui_gfx_get_font_metrics	gfx	func	-
+GW_DrawTextUTF8	nui_gfx_draw_text_utf8	gfx	func	-
+GW_MeasureTextUTF8	nui_gfx_measure_text_utf8	gfx	func	-
+GW_SetClipRect	nui_gfx_set_clip_rect	gfx	func	-
+GW_ResetClipRect	nui_gfx_reset_clip_rect	gfx	func	-
+GW_GetClipRect	nui_gfx_get_clip_rect	gfx	func	-
+GW_FillRectBlend	nui_gfx_fill_rect_blend	gfx	func	-
+GW_FillRoundRect	nui_gfx_fill_round_rect	gfx	func	-
+GW_DrawRoundRect	nui_gfx_draw_round_rect	gfx	func	-
+GW_FillCircle	nui_gfx_fill_circle	gfx	func	-
+GW_DrawLineAA	nui_gfx_draw_line_aa	gfx	func	-
+GW_FillPolygon	nui_gfx_fill_polygon	gfx	func	-
+GW_FillRoundRectWithShadow	nui_gfx_fill_round_rect_with_shadow	gfx	func	-	feature/shapes-sdf
+GW_DrawImageTinted	nui_gfx_draw_image_tinted	gfx	func	-
+GW_WaitEvent	nui_evt_wait	evt	func	-
+GW_PollEvent	nui_evt_poll	evt	func	-
+GW_WaitEventTimeout	nui_evt_wait_timeout	evt	func	-
+GW_PostUserEvent	nui_evt_post_user	evt	func	-
+GW_SetWheelMode	nui_evt_set_wheel_mode	evt	func	-
+GW_WakeupWindow	nui_evt_wakeup	evt	func	-	fixed (AGENT-RULES); feature/win32-wakeup
+GW_SetEventBackend	nui_evt_set_backend	evt	func	include/nui_evt_backend.h	fixed (AGENT-RULES); feature/event-backend
+GW_GetEventBackend	nui_evt_get_backend	evt	func	include/nui_evt_backend.h	fixed (AGENT-RULES); feature/event-backend
+GWUI_DefaultTheme	nui_ui_default_theme	ui	func	-
+GWUI_Create	nui_ui_create	ui	func	-
+GWUI_Destroy	nui_ui_destroy	ui	func	-
+GWUI_SetTheme	nui_ui_set_theme	ui	func	-
+GWUI_GetTheme	nui_ui_get_theme	ui	func	-
+GWUI_GetWindow	nui_ui_get_window	ui	func	-
+GWUI_HandleEvent	nui_ui_handle_event	ui	func	-
+GWUI_Begin	nui_ui_begin	ui	func	-
+GWUI_End	nui_ui_end	ui	func	-
+GWUI_RequestFrame	nui_ui_request_frame	ui	func	-
+GWUI_TextFocused	nui_ui_text_focused	ui	func	-
+GWUI_LastClickWasDouble	nui_ui_last_click_was_double	ui	func	-
+GWUI_FocusText	nui_ui_focus_text	ui	func	-
+GWUI_PushID	nui_ui_push_id	ui	func	-
+GWUI_PushIDInt	nui_ui_push_id_int	ui	func	-
+GWUI_PopID	nui_ui_pop_id	ui	func	-
+GWUI_GetID	nui_ui_get_id	ui	func	-
+GWUI_Row	nui_ui_row	ui	func	-
+GWUI_NextRect	nui_ui_next_rect	ui	func	-
+GWUI_ContentRect	nui_ui_content_rect	ui	func	-
+GWUI_Space	nui_ui_space	ui	func	-
+GWUI_Separator	nui_ui_separator	ui	func	-
+GWUI_BeginPanel	nui_ui_begin_panel	ui	func	-
+GWUI_EndPanel	nui_ui_end_panel	ui	func	-
+GWUI_BeginScroll	nui_ui_begin_scroll	ui	func	-
+GWUI_EndScroll	nui_ui_end_scroll	ui	func	-
+GWUI_GetScroll	nui_ui_get_scroll	ui	func	-
+GWUI_SetScroll	nui_ui_set_scroll	ui	func	-
+GWUI_Label	nui_ui_label	ui	func	-
+GWUI_LabelDim	nui_ui_label_dim	ui	func	-
+GWUI_LabelEx	nui_ui_label_ex	ui	func	-
+GWUI_DrawText	nui_ui_draw_text	ui	func	-
+GWUI_TextWidth	nui_ui_text_width	ui	func	-
+GWUI_MeasureWrapped	nui_ui_measure_wrapped	ui	func	-
+GWUI_DrawTextWrapped	nui_ui_draw_text_wrapped	ui	func	-
+GWUI_Paragraph	nui_ui_paragraph	ui	func	-
+GWUI_Button	nui_ui_button	ui	func	-
+GWUI_ButtonEx	nui_ui_button_ex	ui	func	-
+GWUI_Toggle	nui_ui_toggle	ui	func	-
+GWUI_Checkbox	nui_ui_checkbox	ui	func	-
+GWUI_TextInput	nui_ui_text_input	ui	func	-
+GWUI_Select	nui_ui_select	ui	func	-
+GWUI_Tabs	nui_ui_tabs	ui	func	-
+GWUI_Selectable	nui_ui_selectable	ui	func	-
+GWUI_Icon	nui_ui_icon	ui	func	-
+GWUI_Badge	nui_ui_badge	ui	func	-
+GWUI_Progress	nui_ui_progress	ui	func	-
+GWUI_Interact	nui_ui_interact	ui	func	-
+GWUI_MousePos	nui_ui_mouse_pos	ui	func	-
+GWUI_MouseOver	nui_ui_mouse_over	ui	func	-
+GWUI_RectContains	nui_ui_rect_contains	ui	func	-	feature/ui-widgets
+GWUI_FitRect	nui_ui_fit_rect	ui	func	-	feature/ui-widgets
+GWUI_LightTheme	nui_ui_light_theme	ui	func	-	feature/ui-widgets
+GWUI_SetGlobalTheme	nui_ui_set_global_theme	ui	func	-	feature/ui-widgets
+GWUI_GetGlobalTheme	nui_ui_get_global_theme	ui	func	-	feature/ui-widgets
+GWUI_DrawImageFit	nui_ui_draw_image_fit	ui	func	-	feature/ui-widgets
+GWUI_WheelZoom	nui_ui_wheel_zoom	ui	func	-	feature/ui-widgets
+GWUI_Splitter	nui_ui_splitter	ui	func	-	feature/ui-widgets
+GWUI_Scrollbar	nui_ui_scrollbar	ui	func	-	feature/ui-widgets
+GWUI_MenuButton	nui_ui_menu_button	ui	func	-	feature/ui-widgets
+GWUI_MultiSelect	nui_ui_multi_select	ui	func	-	feature/ui-widgets
+GWUI_BeginModal	nui_ui_begin_modal	ui	func	-	feature/ui-widgets
+GWUI_EndModal	nui_ui_end_modal	ui	func	-	feature/ui-widgets
+GWUI_BeginTable	nui_ui_begin_table	ui	func	-	feature/ui-widgets
+GWUI_TableRow	nui_ui_table_row	ui	func	-	feature/ui-widgets
+GWUI_TableCell	nui_ui_table_cell	ui	func	-	feature/ui-widgets
+GWUI_TableText	nui_ui_table_text	ui	func	-	feature/ui-widgets
+GWUI_EndTable	nui_ui_end_table	ui	func	-	feature/ui-widgets
+GWUI_TextArea	nui_ui_text_area	ui	func	-	feature/ui-widgets
+GW_CreateGapBuffer	nui_gapbuf_create	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_FreeGapBuffer	nui_gapbuf_destroy	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_GapBufferLength	nui_gapbuf_length	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_GapBufferAt	nui_gapbuf_at	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_GapBufferCopy	nui_gapbuf_copy	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_GapBufferGetText	nui_gapbuf_get_text	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_GapBufferSetText	nui_gapbuf_set_text	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_GapBufferInsert	nui_gapbuf_insert	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_GapBufferDelete	nui_gapbuf_delete	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+GW_GapBufferVersion	nui_gapbuf_version	gapbuf	func	-	feature/ui-widgets; must match the gapbuf rename of that branch
+
+# ---- Public types (typedef names and struct tags)
+GW_Window	NuiWindow	wsi	type	-
+GW_Process	NuiProcess	wsi	type	-
+GW_Cursor	NuiCursor	wsi	type	-
+GW_TrayIcon	NuiTrayIcon	wsi	type	-
+GW_Font	NuiFont	gfx	type	-
+GW_Image	NuiImage	gfx	type	-
+GW_Event	NuiEvent	evt	type	-
+GW_EventType	NuiEventType	evt	type	-
+GW_EventBackend	NuiEventBackend	evt	type	include/nui_evt_backend.h	fixed (AGENT-RULES); feature/event-backend
+GWUI	NuiUiContext	ui	type	-
+GWUI_Rect	NuiUiRect	ui	type	-
+GWUI_Id	NuiUiId	ui	type	-
+GWUI_Theme	NuiUiTheme	ui	type	-
+GWUI_Column	NuiUiColumn	ui	type	-	feature/ui-widgets
+GW_GapBuffer	NuiGapBuf	gapbuf	type	-	feature/ui-widgets; must match the gapbuf rename of that branch
+
+# ---- Public enum values
+GW_CURSOR_ARROW	NUI_WSI_CURSOR_ARROW	wsi	enum	-
+GW_CURSOR_HAND	NUI_WSI_CURSOR_HAND	wsi	enum	-
+GW_CURSOR_IBEAM	NUI_WSI_CURSOR_IBEAM	wsi	enum	-
+GW_CURSOR_SIZE_WE	NUI_WSI_CURSOR_SIZE_WE	wsi	enum	-
+GW_CURSOR_SIZE_NS	NUI_WSI_CURSOR_SIZE_NS	wsi	enum	-
+GW_CURSOR_WAIT	NUI_WSI_CURSOR_WAIT	wsi	enum	-
+GW_CURSOR_CROSSHAIR	NUI_WSI_CURSOR_CROSSHAIR	wsi	enum	-
+GW_EVENT_NONE	NUI_EVT_TYPE_NONE	evt	enum	-
+GW_EVENT_QUIT	NUI_EVT_TYPE_QUIT	evt	enum	-
+GW_EVENT_WINDOW_RESIZE	NUI_EVT_TYPE_WINDOW_RESIZE	evt	enum	-
+GW_EVENT_WINDOW_EXPOSE	NUI_EVT_TYPE_WINDOW_EXPOSE	evt	enum	-
+GW_EVENT_KEY_DOWN	NUI_EVT_TYPE_KEY_DOWN	evt	enum	-
+GW_EVENT_KEY_UP	NUI_EVT_TYPE_KEY_UP	evt	enum	-
+GW_EVENT_TEXT_INPUT	NUI_EVT_TYPE_TEXT_INPUT	evt	enum	-
+GW_EVENT_MOUSE_BUTTON_DOWN	NUI_EVT_TYPE_MOUSE_BUTTON_DOWN	evt	enum	-
+GW_EVENT_MOUSE_BUTTON_UP	NUI_EVT_TYPE_MOUSE_BUTTON_UP	evt	enum	-
+GW_EVENT_MOUSE_MOTION	NUI_EVT_TYPE_MOUSE_MOTION	evt	enum	-
+GW_EVENT_MOUSE_WHEEL	NUI_EVT_TYPE_MOUSE_WHEEL	evt	enum	-
+GW_EVENT_USER	NUI_EVT_TYPE_USER	evt	enum	-
+GW_EVENT_TIMER	NUI_EVT_TYPE_TIMER	evt	enum	-
+GW_EVENT_FOCUS_GAINED	NUI_EVT_TYPE_FOCUS_GAINED	evt	enum	-
+GW_EVENT_FOCUS_LOST	NUI_EVT_TYPE_FOCUS_LOST	evt	enum	-
+GW_EVENT_DPI_CHANGED	NUI_EVT_TYPE_DPI_CHANGED	evt	enum	-
+GW_EVENT_TRAY	NUI_EVT_TYPE_TRAY	evt	enum	-
+
+# ---- Public macros and constants
+GW_KEY_BACKSPACE	NUI_EVT_KEY_BACKSPACE	evt	macro	-
+GW_KEY_TAB	NUI_EVT_KEY_TAB	evt	macro	-
+GW_KEY_ENTER	NUI_EVT_KEY_ENTER	evt	macro	-
+GW_KEY_ESCAPE	NUI_EVT_KEY_ESCAPE	evt	macro	-
+GW_KEY_LEFT	NUI_EVT_KEY_LEFT	evt	macro	-
+GW_KEY_UP	NUI_EVT_KEY_UP	evt	macro	-
+GW_KEY_RIGHT	NUI_EVT_KEY_RIGHT	evt	macro	-
+GW_KEY_DOWN	NUI_EVT_KEY_DOWN	evt	macro	-
+GW_KEY_DELETE	NUI_EVT_KEY_DELETE	evt	macro	-
+GW_KEY_HOME	NUI_EVT_KEY_HOME	evt	macro	-
+GW_KEY_END	NUI_EVT_KEY_END	evt	macro	-
+GW_KEY_PAGEUP	NUI_EVT_KEY_PAGEUP	evt	macro	-
+GW_KEY_PAGEDOWN	NUI_EVT_KEY_PAGEDOWN	evt	macro	-
+GW_MOD_SHIFT	NUI_EVT_MOD_SHIFT	evt	macro	-
+GW_MOD_CTRL	NUI_EVT_MOD_CTRL	evt	macro	-
+GW_MOD_ALT	NUI_EVT_MOD_ALT	evt	macro	-
+GW_TRAY_CLICK	NUI_EVT_TRAY_CLICK	evt	macro	-
+GW_TRAY_RIGHT_CLICK	NUI_EVT_TRAY_RIGHT_CLICK	evt	macro	-
+GW_TRAY_DOUBLE_CLICK	NUI_EVT_TRAY_DOUBLE_CLICK	evt	macro	-
+GW_WHEEL_AS_KEYS	NUI_EVT_WHEEL_AS_KEYS	evt	macro	-
+GW_WHEEL_EVENTS	NUI_EVT_WHEEL_EVENTS	evt	macro	-
+GW_USER_WAKEUP	NUI_EVT_USER_WAKEUP	evt	macro	-	fixed (AGENT-RULES); feature/win32-wakeup
+GW_EVENTS_MERGE	NUI_EVT_BACKEND_MERGE	evt	macro	include/nui_evt_backend.h	fixed (AGENT-RULES); feature/event-backend
+GW_EVENTS_REPLACE	NUI_EVT_BACKEND_REPLACE	evt	macro	include/nui_evt_backend.h	fixed (AGENT-RULES); feature/event-backend
+GW_EVENTS_WAKE_HANDLE	NUI_EVT_BACKEND_WAKE_HANDLE	evt	macro	include/nui_evt_backend.h	fixed (AGENT-RULES); feature/event-backend
+GW_EVENTS_POLL_MS	NUI_EVT_BACKEND_POLL_MS	evt	macro	include/nui_evt_backend.h	fixed (AGENT-RULES); feature/event-backend
+GWUI_ALIGN_LEFT	NUI_UI_ALIGN_LEFT	ui	macro	-
+GWUI_ALIGN_CENTER	NUI_UI_ALIGN_CENTER	ui	macro	-
+GWUI_ALIGN_RIGHT	NUI_UI_ALIGN_RIGHT	ui	macro	-
+GWUI_BUTTON_NORMAL	NUI_UI_BUTTON_NORMAL	ui	macro	-
+GWUI_BUTTON_PRIMARY	NUI_UI_BUTTON_PRIMARY	ui	macro	-
+GWUI_BUTTON_DANGER	NUI_UI_BUTTON_DANGER	ui	macro	-
+GWUI_BUTTON_FLAT	NUI_UI_BUTTON_FLAT	ui	macro	-
+GWUI_TEXT_CHANGED	NUI_UI_TEXT_CHANGED	ui	macro	-
+GWUI_TEXT_SUBMITTED	NUI_UI_TEXT_SUBMITTED	ui	macro	-
+GWUI_SPLIT_LEFT_RIGHT	NUI_UI_SPLIT_LEFT_RIGHT	ui	macro	-	feature/ui-widgets
+GWUI_SPLIT_TOP_BOTTOM	NUI_UI_SPLIT_TOP_BOTTOM	ui	macro	-	feature/ui-widgets
+
+# ---- Internal functions (include/nui_internal.h)
+gw_x11_push_event	nui__wsi_x11_push_event	wsi	ifunc	-
+gw_x11_add_event_hook	nui__wsi_x11_add_event_hook	wsi	ifunc	-
+gw_append_default_ext	nui__wsi_append_default_ext	wsi	ifunc	-	feature/save-dialog-ext
+gw_draw_bounds	nui__gfx_draw_bounds	gfx	ifunc	-
+gw_blend_pixel	nui__gfx_blend_pixel	gfx	ifunc	-
+gw_text_backends	nui__gfx_text_backends	gfx	ifunc	-	feature/text-freetype
+gw_font_backend	nui__gfx_font_backend	gfx	ifunc	-	feature/text-freetype
+gw_load_font_from_memory_with	nui__gfx_load_font_from_memory_with	gfx	ifunc	-	feature/text-freetype
+gw_native_poll_event	nui__evt_native_poll_event	evt	ifunc	-	feature/event-backend (same name there)
+gw_native_wait_event	nui__evt_native_wait_event	evt	ifunc	-	feature/event-backend (same name there)
+gw_native_wait_event_timeout	nui__evt_native_wait_event_timeout	evt	ifunc	-	feature/event-backend (same name there)
+
+# ---- Internal types (include/nui_internal.h)
+GW_X11_EventHook	nui__wsi_x11_event_hook	wsi	itype	-
+
+# ---- Internal macros (include/nui_internal.h)
+GW_WM_USER_EVENT	NUI__WSI_WM_USER_EVENT	wsi	imacro	-
+GW_WM_TRAY	NUI__WSI_WM_TRAY	wsi	imacro	-
+GW_TEXT_STB	NUI__GFX_TEXT_STB	gfx	imacro	-	feature/text-freetype
+GW_TEXT_FREETYPE	NUI__GFX_TEXT_FREETYPE	gfx	imacro	-	feature/text-freetype
+GW_TEXT_HARFBUZZ	NUI__GFX_TEXT_HARFBUZZ	gfx	imacro	-	feature/text-freetype
+GW_NO_WAKE	NUI__EVT_NO_WAKE	evt	imacro	-	feature/event-backend (same name there)
+
+# ---- File-local and src/-private names
+GW_MAX_WINDOWS	NUI__WSI_MAX_WINDOWS	wsi	private	-
+GW_MAX_HOOKS	NUI__WSI_MAX_HOOKS	wsi	private	-
+GW_MAX_TIMERS	NUI__WSI_MAX_TIMERS	wsi	private	-
+gw_xim	nui__wsi_xim	wsi	private	-
+gw_x11_error_handler	nui__wsi_x11_error_handler	wsi	private	-
+gw_kill_window_timers	nui__wsi_kill_window_timers	wsi	private	-
+GW_WM_DPICHANGED	NUI__WSI_WM_DPICHANGED	wsi	private	-
+GW_WM_TABLET_QUERYSYSTEMGESTURESTATUS	NUI__WSI_WM_TABLET_QUERYSYSTEMGESTURESTATUS	wsi	private	-	feature/win32-tablet-input
+GW_TABLET_GESTURES_OFF	NUI__WSI_TABLET_GESTURES_OFF	wsi	private	-	feature/win32-tablet-input
+gw_ft_font	nui__gfx_ft_font	gfx	private	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+gw_ft_load	nui__gfx_ft_load	gfx	private	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+gw_ft_free	nui__gfx_ft_free	gfx	private	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+gw_ft_shaped	nui__gfx_ft_shaped	gfx	private	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+gw_ft_draw	nui__gfx_ft_draw	gfx	private	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+gw_ft_measure	nui__gfx_ft_measure	gfx	private	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+gw_ft_metrics	nui__gfx_ft_metrics	gfx	private	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+gw_text_ft_unused	nui__gfx_text_ft_unused	gfx	private	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+GW_Glyph	nui__gfx_glyph	gfx	private	-
+GW_TEXT_STACK	NUI__GFX_TEXT_STACK	gfx	private	-
+
+# ---- Build configuration macros
+GW_X11_EXTERNAL_DIALOGS	NUI_WSI_X11_EXTERNAL_DIALOGS	wsi	config	-	set by NATIVEGUI_X11_DIALOGS
+GW_USE_FREETYPE	NUI_GFX_USE_FREETYPE	gfx	config	-	set by NATIVEGUI_FREETYPE
+GW_USE_HARFBUZZ	NUI_GFX_USE_HARFBUZZ	gfx	config	-	set by NATIVEGUI_FREETYPE
+
+# ---- Header guards
+GW_H	NUI_H	wsi	guard	-
+GW_INTERNAL_H	NUI_INTERNAL_H	wsi	guard	-
+GW_TEXT_FT_H	NUI_GFX_TEXT_FT_H	gfx	guard	-
+GW_UI_H	NUI_UI_H	ui	guard	-
+GW_GAPBUFFER_H	NUI_GAPBUF_H	gapbuf	guard	-
+
+# ---- Words in comments and docs (prefixes, plurals)
+GW_CURSOR_	NUI_WSI_CURSOR_	wsi	word	-
+GW_TEXT_	NUI__GFX_TEXT_	gfx	word	-
+gw_ft_	nui__gfx_ft_	gfx	word	-
+GW_EVENT_	NUI_EVT_TYPE_	evt	word	-
+GW_KEY_	NUI_EVT_KEY_	evt	word	-
+GW_MOD_	NUI_EVT_MOD_	evt	word	-
+GW_TRAY_	NUI_EVT_TRAY_	evt	word	-
+GW_WHEEL_	NUI_EVT_WHEEL_	evt	word	-
+GW_EVENTS_	NUI_EVT_BACKEND_	evt	word	-
+gw_native_	nui__evt_native_	evt	word	-
+GWUI_ALIGN_	NUI_UI_ALIGN_	ui	word	-
+GWUI_BUTTON_	NUI_UI_BUTTON_	ui	word	-
+GWUI_TEXT_	NUI_UI_TEXT_	ui	word	-
+GWUI_SPLIT_	NUI_UI_SPLIT_	ui	word	-
+GWUIs	NuiUiContexts	ui	word	-
+
+# ---- Renamed in the listed files only, outside comments and strings
+small	small_font	ui	local	include/nui_ui.h,include/gw_ui.h	parameter of nui_ui_create: small is a macro of <windows.h> (rpcndr.h), and nui.h now brings nui_ui.h into Win32 sources
+
+# ---- Headers split by module
+include/gw.h	include/nui.h	wsi	split	-	split by module into nui_wsi.h, nui_gfx.h, nui_evt.h (+ nui_evt_backend.h); gw.h becomes a compat header
+
+# ---- Headers moved (the old path keeps a compat header)
+include/gw_internal.h	include/nui_internal.h	wsi	header	-	gw_internal.h becomes a compat header
+include/gw_ui.h	include/nui_ui.h	ui	header	-	gw_ui.h becomes a compat header
+include/gw_gapbuffer.h	include/nui_gapbuf.h	gapbuf	header	-	feature/ui-widgets; must match the gapbuf rename of that branch; gw_gapbuffer.h becomes a compat header
+
+# ---- Files moved
+src/gw_win32.c	src/nui_wsi_win32.c	wsi	file	-
+src/gw_win32_ext.c	src/nui_wsi_win32_ext.c	wsi	file	-
+src/gw_x11.c	src/nui_wsi_x11.c	wsi	file	-
+src/gw_x11_ext.c	src/nui_wsi_x11_ext.c	wsi	file	-
+src/gw_x11_dialogs.c	src/nui_wsi_x11_dialogs.c	wsi	file	-
+src/gw_draw.c	src/nui_gfx_draw.c	gfx	file	-
+src/gw_shapes.c	src/nui_gfx_shapes.c	gfx	file	-
+src/gw_text_ft.c	src/nui_gfx_text_ft.c	gfx	file	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+src/gw_text_ft.h	src/nui_gfx_text_ft.h	gfx	file	-	feature/text-freetype (src/nui_gfx_text_ft.h)
+src/gw_events.c	src/nui_evt_backend.c	evt	file	-	feature/event-backend (same name there)
+examples/gw_event_backend_test.c	examples/nui_evt_backend_test.c	evt	file	-	feature/event-backend (same name there)
+src/gw_ui.c	src/nui_ui.c	ui	file	-
+src/gw_gapbuffer.c	src/nui_gapbuf.c	gapbuf	file	-	feature/ui-widgets; must match the gapbuf rename of that branch

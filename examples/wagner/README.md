@@ -11,7 +11,7 @@ cmake -S . -B build -DNATIVEGUI_BUILD_EXAMPLES=ON
 cmake --build build
 ```
 
-**Known issue:** on X11 the library draws no text unless a font loads. `src/mygraph.c` asks for `segoeui.ttf` / `arial.ttf` by Windows path, and then falls back to `GW_LoadFont`'s Debian paths.
+**Known issue:** on X11 the library draws no text unless a font loads. `src/mygraph.c` asks for `segoeui.ttf` / `arial.ttf` by Windows path, and then falls back to `nui_gfx_load_font`'s Debian paths.
 
 ## Pending: the lecture-note examples
 

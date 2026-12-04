@@ -1,5 +1,5 @@
 // Automated checks for nui_evt_wakeup, Win32 and X11: another thread wakes
-// the main thread blocked in GW_WaitEventTimeout / GW_WaitEvent, the wait
+// the main thread blocked in nui_evt_wait_timeout / nui_evt_wait, the wait
 // returns early with the NUI_EVT_USER_WAKEUP event, and wakeups coalesce (a
 // thread calling it in a tight loop neither floods the queue nor blocks).
 // Never shows the windows.
@@ -16,7 +16,7 @@
 #endif
 #include <stdio.h>
 #include <string.h>
-#include "gw.h"
+#include "nui.h"
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -24,7 +24,7 @@ static int fails = 0, checks = 0;
 /* ---- threads -------------------------------------------------------------- */
 
 typedef struct {
-    GW_Window* win;
+    NuiWindow* win;
     int delay_ms;   // before the first call
     int count;      // nui_evt_wakeup calls
     volatile int done;
@@ -56,57 +56,57 @@ static Thread start(Waker* w) { pthread_t t; pthread_create(&t, NULL, waker_main
 static void join(Thread t) { pthread_join(t, NULL); }
 #endif
 
-static int is_wakeup(const GW_Event* ev, GW_Window* w) {
-    return ev->type == GW_EVENT_USER && ev->user.code == NUI_EVT_USER_WAKEUP && ev->user.data == NULL && ev->window == w;
+static int is_wakeup(const NuiEvent* ev, NuiWindow* w) {
+    return ev->type == NUI_EVT_TYPE_USER && ev->user.code == NUI_EVT_USER_WAKEUP && ev->user.data == NULL && ev->window == w;
 }
 
 // Takes every queued event; counts the wakeups of w and the user events
 // with code (for w).
-static void drain(GW_Window* w, int* wakeups, int code, int* coded) {
-    GW_Event ev;
-    while (GW_PollEvent(&ev)) {
+static void drain(NuiWindow* w, int* wakeups, int code, int* coded) {
+    NuiEvent ev;
+    while (nui_evt_poll(&ev)) {
         if (is_wakeup(&ev, w)) (*wakeups)++;
-        else if (coded && ev.type == GW_EVENT_USER && ev.user.code == code && ev.window == w) (*coded)++;
+        else if (coded && ev.type == NUI_EVT_TYPE_USER && ev.user.code == code && ev.window == w) (*coded)++;
     }
 }
 
 int main(void) {
-    GW_Window* w = GW_CreateWindow("gw_wakeup_test", 160, 100);
-    GW_Window* w2 = GW_CreateWindow("gw_wakeup_test 2", 160, 100);
+    NuiWindow* w = nui_wsi_create_window("gw_wakeup_test", 160, 100);
+    NuiWindow* w2 = nui_wsi_create_window("gw_wakeup_test 2", 160, 100);
     if (!w || !w2) { printf("FAIL: no window\n"); return 1; }
-    GW_Event ev;
+    NuiEvent ev;
     int n = 0;
     drain(w, &n, 0, NULL);
 
-    /* a thread wakes GW_WaitEventTimeout long before its timeout */
+    /* a thread wakes nui_evt_wait_timeout long before its timeout */
     Waker k = { w, 60, 1, 0 };
     Thread t = start(&k);
-    uint64_t t0 = GW_GetTicks();
+    uint64_t t0 = nui_wsi_get_ticks();
     int got = 0, r = 0;
-    while (!got && GW_GetTicks() - t0 < 5000) {
-        r = GW_WaitEventTimeout(&ev, 5000);
+    while (!got && nui_wsi_get_ticks() - t0 < 5000) {
+        r = nui_evt_wait_timeout(&ev, 5000);
         if (r && is_wakeup(&ev, w)) got = 1;
     }
-    uint64_t dt = GW_GetTicks() - t0;
+    uint64_t dt = nui_wsi_get_ticks() - t0;
     join(t);
-    CHECK(got && r == 1, "GW_WaitEventTimeout(5000) returns the wakeup (r %d, type %d, code %d)", r, ev.type, ev.user.code);
+    CHECK(got && r == 1, "nui_evt_wait_timeout(5000) returns the wakeup (r %d, type %d, code %d)", r, ev.type, ev.user.code);
     CHECK(dt >= 40 && dt < 2000, "it returned early: after %llu ms (woken at ~60)", (unsigned long long)dt);
 
-    /* ... and GW_WaitEvent, which has no timeout (a 3 s timer guards the test) */
-    GW_SetTimer(w, 99, 3000);
+    /* ... and nui_evt_wait, which has no timeout (a 3 s timer guards the test) */
+    nui_wsi_set_timer(w, 99, 3000);
     Waker k2 = { w, 60, 1, 0 };
     t = start(&k2);
-    t0 = GW_GetTicks();
+    t0 = nui_wsi_get_ticks();
     int timer = 0;
     got = 0;
-    while (!got && !timer && GW_WaitEvent(&ev)) {
+    while (!got && !timer && nui_evt_wait(&ev)) {
         if (is_wakeup(&ev, w)) got = 1;
-        if (ev.type == GW_EVENT_TIMER && ev.timer.id == 99) timer = 1;
+        if (ev.type == NUI_EVT_TYPE_TIMER && ev.timer.id == 99) timer = 1;
     }
-    dt = GW_GetTicks() - t0;
+    dt = nui_wsi_get_ticks() - t0;
     join(t);
-    GW_KillTimer(w, 99);
-    CHECK(got && !timer && dt < 2000, "GW_WaitEvent woken by the thread after %llu ms (timer fired: %d)", (unsigned long long)dt, timer);
+    nui_wsi_kill_timer(w, 99);
+    CHECK(got && !timer && dt < 2000, "nui_evt_wait woken by the thread after %llu ms (timer fired: %d)", (unsigned long long)dt, timer);
 
     /* coalescing: many calls before the loop runs -> one event */
     for (int i = 0; i < 1000; i++) nui_evt_wakeup(w);
@@ -119,13 +119,13 @@ int main(void) {
     CHECK(n == 1, "the next call after delivery wakes again (%d)", n);
 
     /* order with user events is kept, and they are not coalesced */
-    GW_PostUserEvent(w, 7, NULL);
+    nui_evt_post_user(w, 7, NULL);
     nui_evt_wakeup(w);
-    GW_PostUserEvent(w, 8, NULL);
-    GW_PostUserEvent(w, 8, NULL);
+    nui_evt_post_user(w, 8, NULL);
+    nui_evt_post_user(w, 8, NULL);
     int seq[4] = { 0 }, ns = 0;
-    while (ns < 4 && GW_PollEvent(&ev))
-        if (ev.type == GW_EVENT_USER && ev.window == w) seq[ns++] = ev.user.code;
+    while (ns < 4 && nui_evt_poll(&ev))
+        if (ev.type == NUI_EVT_TYPE_USER && ev.window == w) seq[ns++] = ev.user.code;
     CHECK(ns == 4 && seq[0] == 7 && seq[1] == NUI_EVT_USER_WAKEUP && seq[2] == 8 && seq[3] == 8,
           "user 7, wakeup, user 8, user 8 in order (%d events)", ns);
 
@@ -134,7 +134,7 @@ int main(void) {
     nui_evt_wakeup(w2);
     nui_evt_wakeup(w);
     int n1 = 0, n2 = 0;
-    while (GW_PollEvent(&ev)) {
+    while (nui_evt_poll(&ev)) {
         if (is_wakeup(&ev, w)) n1++;
         if (is_wakeup(&ev, w2)) n2++;
     }
@@ -144,13 +144,13 @@ int main(void) {
        queue does not fill, a user event posted meanwhile is not lost */
     Waker h = { w, 0, 200000, 0 };
     t = start(&h);
-    GW_PostUserEvent(w, 42, NULL);
+    nui_evt_post_user(w, 42, NULL);
     int wakeups = 0, user42 = 0;
-    t0 = GW_GetTicks();
-    while (GW_GetTicks() - t0 < 10000) {
-        if (GW_WaitEventTimeout(&ev, 20)) {
+    t0 = nui_wsi_get_ticks();
+    while (nui_wsi_get_ticks() - t0 < 10000) {
+        if (nui_evt_wait_timeout(&ev, 20)) {
             if (is_wakeup(&ev, w)) wakeups++;
-            else if (ev.type == GW_EVENT_USER && ev.user.code == 42) user42++;
+            else if (ev.type == NUI_EVT_TYPE_USER && ev.user.code == 42) user42++;
         } else if (h.done) {
             break;
         }
@@ -164,10 +164,10 @@ int main(void) {
 
     /* robustness */
     nui_evt_wakeup(NULL);
-    CHECK(!GW_PollEvent(&ev), "nui_evt_wakeup(NULL) queues nothing (%d)", ev.type);
+    CHECK(!nui_evt_poll(&ev), "nui_evt_wakeup(NULL) queues nothing (%d)", ev.type);
 
-    GW_DestroyWindow(w2);
-    GW_DestroyWindow(w);
+    nui_wsi_destroy_window(w2);
+    nui_wsi_destroy_window(w);
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

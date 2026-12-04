@@ -2,19 +2,19 @@
 // release, wheel mode and anti-aliased shapes. Shapes use a signed distance
 // per pixel center for the coverage (1 px soft edge); interior spans skip
 // the distance math.
-#include "gw_internal.h"
+#include "nui_internal.h"
 #include <math.h>
 #include <stdlib.h>
 
-void GW_Free(void* ptr) {
+void nui_wsi_free(void* ptr) {
     free(ptr);
 }
 
-void GW_SetWheelMode(GW_Window* win, int mode) {
+void nui_evt_set_wheel_mode(NuiWindow* win, int mode) {
     if (win) win->wheel_mode = mode;
 }
 
-void GW_SetClipRect(GW_Window* win, int x, int y, int w, int h) {
+void nui_gfx_set_clip_rect(NuiWindow* win, int x, int y, int w, int h) {
     if (!win) return;
     if (w < 0) w = 0;
     if (h < 0) h = 0;
@@ -25,22 +25,22 @@ void GW_SetClipRect(GW_Window* win, int x, int y, int w, int h) {
     win->clip_h = h;
 }
 
-void GW_ResetClipRect(GW_Window* win) {
+void nui_gfx_reset_clip_rect(NuiWindow* win) {
     if (win) win->clip_set = 0;
 }
 
-void GW_GetClipRect(GW_Window* win, int* x, int* y, int* w, int* h) {
+void nui_gfx_get_clip_rect(NuiWindow* win, int* x, int* y, int* w, int* h) {
     int x1 = 0, y1 = 0, x2 = 0, y2 = 0;
-    if (win && !gw_draw_bounds(win, &x1, &y1, &x2, &y2)) { x2 = x1; y2 = y1; }
+    if (win && !nui__gfx_draw_bounds(win, &x1, &y1, &x2, &y2)) { x2 = x1; y2 = y1; }
     if (x) *x = x1;
     if (y) *y = y1;
     if (w) *w = x2 - x1;
     if (h) *h = y2 - y1;
 }
 
-static int clamp_span(const GW_Window* win, int x, int y, int w, int h, int* x1, int* y1, int* x2, int* y2) {
+static int clamp_span(const NuiWindow* win, int x, int y, int w, int h, int* x1, int* y1, int* x2, int* y2) {
     int bx1, by1, bx2, by2;
-    if (!gw_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return 0;
+    if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return 0;
     *x1 = x < bx1 ? bx1 : x;
     *y1 = y < by1 ? by1 : y;
     *x2 = x + w > bx2 ? bx2 : x + w;
@@ -56,14 +56,14 @@ static unsigned coverage(float d) {
     return (unsigned)(c * 255.0f + 0.5f);
 }
 
-void GW_FillRectBlend(GW_Window* win, int x, int y, int w, int h, uint32_t color) {
+void nui_gfx_fill_rect_blend(NuiWindow* win, int x, int y, int w, int h, uint32_t color) {
     if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
     if (((color >> 24) & 0xFF) == 0) return;
     int x1, y1, x2, y2;
     if (!clamp_span(win, x, y, w, h, &x1, &y1, &x2, &y2)) return;
     for (int cy = y1; cy < y2; cy++) {
         uint32_t* row = win->backbuffer + (size_t)cy * win->width;
-        for (int cx = x1; cx < x2; cx++) gw_blend_pixel(&row[cx], color, 255);
+        for (int cx = x1; cx < x2; cx++) nui__gfx_blend_pixel(&row[cx], color, 255);
     }
 }
 
@@ -79,7 +79,7 @@ static float sd_round_rect(float px, float py, float cx, float cy, float hw, flo
     return outside + inside - r;
 }
 
-static void round_rect_impl(GW_Window* win, int x, int y, int w, int h, int radius, int thickness, uint32_t color) {
+static void round_rect_impl(NuiWindow* win, int x, int y, int w, int h, int radius, int thickness, uint32_t color) {
     if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
     if (((color >> 24) & 0xFF) == 0) return;
     int max_r = (w < h ? w : h) / 2;
@@ -99,7 +99,7 @@ static void round_rect_impl(GW_Window* win, int x, int y, int w, int h, int radi
             if (thickness <= 0) {
                 // Fill: only the corner squares need the distance; straight
                 // edges of an integer rect are pixel-exact.
-                if (radius == 0 || !(near_x && near_y)) { gw_blend_pixel(&row[px], color, 255); continue; }
+                if (radius == 0 || !(near_x && near_y)) { nui__gfx_blend_pixel(&row[px], color, 255); continue; }
             } else if (!near_x && !near_y) {
                 continue; // hollow middle of a stroke
             }
@@ -109,16 +109,16 @@ static void round_rect_impl(GW_Window* win, int x, int y, int w, int h, int radi
                 unsigned inner = coverage(d + (float)thickness);
                 cov = cov > inner ? cov - inner : 0;
             }
-            if (cov) gw_blend_pixel(&row[px], color, cov);
+            if (cov) nui__gfx_blend_pixel(&row[px], color, cov);
         }
     }
 }
 
-void GW_FillRoundRect(GW_Window* win, int x, int y, int w, int h, int radius, uint32_t color) {
+void nui_gfx_fill_round_rect(NuiWindow* win, int x, int y, int w, int h, int radius, uint32_t color) {
     round_rect_impl(win, x, y, w, h, radius, 0, color);
 }
 
-void GW_DrawRoundRect(GW_Window* win, int x, int y, int w, int h, int radius, int thickness, uint32_t color) {
+void nui_gfx_draw_round_rect(NuiWindow* win, int x, int y, int w, int h, int radius, int thickness, uint32_t color) {
     if (thickness <= 0) thickness = 1;
     round_rect_impl(win, x, y, w, h, radius, thickness, color);
 }
@@ -155,7 +155,7 @@ static uint32_t mix_color(uint32_t a, uint32_t b, unsigned t) {
 // uncovered part of the pixel: blending it with s(1 - c) / (1 - A c) (A =
 // body alpha) and then the body with c gives exactly
 // c * body + (1 - c) * (dst under the shadow), for any fill alpha.
-void GW_FillRoundRectWithShadow(GW_Window* win, int x, int y, int w, int h, int radius,
+void nui_gfx_fill_round_rect_with_shadow(NuiWindow* win, int x, int y, int w, int h, int radius,
                                 uint32_t fill_color, uint32_t border_color,
                                 int shadow_blur, int shadow_dx, int shadow_dy, uint32_t shadow_color) {
     if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
@@ -187,7 +187,7 @@ void GW_FillRoundRectWithShadow(GW_Window* win, int x, int y, int w, int h, int 
         int deep_y = py >= y + deep && py < y + h - deep;
         for (int px = x1; px < x2; px++) {
             if (deep_y && px >= x + deep && px < x + w - deep) {
-                if (fill_a) gw_blend_pixel(&row[px], fill_color, 255);
+                if (fill_a) nui__gfx_blend_pixel(&row[px], fill_color, 255);
                 continue;
             }
             float fx = px + 0.5f, fy = py + 0.5f;
@@ -203,14 +203,14 @@ void GW_FillRoundRectWithShadow(GW_Window* win, int x, int y, int w, int h, int 
                 float c = (float)cov / 255.0f, ac = c * (float)((body >> 24) & 0xFF) / 255.0f;
                 float wgt = s * (1.0f - c) / (1.0f - ac);
                 unsigned sc = wgt >= 1.0f ? 255u : (unsigned)(wgt * 255.0f + 0.5f);
-                if (sc) gw_blend_pixel(&row[px], shadow_color, sc);
+                if (sc) nui__gfx_blend_pixel(&row[px], shadow_color, sc);
             }
-            if (cov) gw_blend_pixel(&row[px], body, cov);
+            if (cov) nui__gfx_blend_pixel(&row[px], body, cov);
         }
     }
 }
 
-void GW_FillCircle(GW_Window* win, int cx, int cy, int radius, uint32_t color) {
+void nui_gfx_fill_circle(NuiWindow* win, int cx, int cy, int radius, uint32_t color) {
     if (!win || !win->backbuffer || radius <= 0) return;
     if (((color >> 24) & 0xFF) == 0) return;
     int x1, y1, x2, y2;
@@ -222,12 +222,12 @@ void GW_FillCircle(GW_Window* win, int cx, int cy, int radius, uint32_t color) {
         for (int px = x1; px < x2; px++) {
             float dx = px + 0.5f - fcx;
             unsigned cov = coverage(sqrtf(dx * dx + dy * dy) - r);
-            if (cov) gw_blend_pixel(&row[px], color, cov);
+            if (cov) nui__gfx_blend_pixel(&row[px], color, cov);
         }
     }
 }
 
-void GW_DrawLineAA(GW_Window* win, float x1f, float y1f, float x2f, float y2f, float thickness, uint32_t color) {
+void nui_gfx_draw_line_aa(NuiWindow* win, float x1f, float y1f, float x2f, float y2f, float thickness, uint32_t color) {
     if (!win || !win->backbuffer) return;
     if (((color >> 24) & 0xFF) == 0) return;
     if (thickness <= 0) thickness = 1.0f;
@@ -249,7 +249,7 @@ void GW_DrawLineAA(GW_Window* win, float x1f, float y1f, float x2f, float y2f, f
             if (t > 1) t = 1;
             float ex = wx - t * vx, ey = wy - t * vy;
             unsigned cov = coverage(sqrtf(ex * ex + ey * ey) - hr);
-            if (cov) gw_blend_pixel(&row[px], color, cov);
+            if (cov) nui__gfx_blend_pixel(&row[px], color, cov);
         }
     }
 }
@@ -257,10 +257,10 @@ void GW_DrawLineAA(GW_Window* win, float x1f, float y1f, float x2f, float y2f, f
 // Even-odd fill of a polygon given as n points (xy = x0, y0, x1, y1, ...;
 // closed implicitly), anti-aliased: 4 sub-scanlines per row and fractional
 // span ends give each pixel its covered fraction. Honours the clip rect.
-void GW_FillPolygon(GW_Window* win, const float* xy, int n, uint32_t color) {
+void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color) {
     if (!win || !win->backbuffer || !xy || n < 3 || ((color >> 24) & 0xFF) == 0) return;
     int bx1, by1, bx2, by2;
-    if (!gw_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
+    if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
     float miny = xy[1], maxy = xy[1];
     for (int i = 1; i < n; i++) {
         if (xy[2 * i + 1] < miny) miny = xy[2 * i + 1];
@@ -311,7 +311,7 @@ void GW_FillPolygon(GW_Window* win, const float* xy, int n, uint32_t color) {
             float c = cov[x - bx1];
             if (c <= 0.002f) continue;
             unsigned a = c >= 1.0f ? 255u : (unsigned)(c * 255.0f + 0.5f);
-            gw_blend_pixel(&row[x], color, a);
+            nui__gfx_blend_pixel(&row[x], color, a);
         }
     }
     free(cov);

@@ -9,7 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw.h"
+#include "nui.h"
 #include "nui_gapbuf.h"
 
 static int fails = 0, checks = 0;
@@ -24,7 +24,7 @@ static void test_gap_buffer(void) {
     nui_gapbuf_insert(gb, 0, ">", 1);
     char* t = nui_gapbuf_get_text(gb);
     CHECK(t && strcmp(t, ">hello world") == 0, "inserts: '%s'", t ? t : "");
-    GW_Free(t);
+    nui_wsi_free(t);
     CHECK(nui_gapbuf_version(gb) != v0, "version changes on edits");
     CHECK(nui_gapbuf_at(gb, 1) == 'h' && nui_gapbuf_at(gb, 11) == 'd' && nui_gapbuf_at(gb, 12) == 0, "at");
     nui_gapbuf_delete(gb, 0, 1);
@@ -43,7 +43,7 @@ static void test_gap_buffer(void) {
     nui_gapbuf_insert(gb, 999, "!", 1); // past the end = append
     t = nui_gapbuf_get_text(gb);
     CHECK(t && strcmp(t, "hello!") == 0, "delete back + append: '%s'", t ? t : "");
-    GW_Free(t);
+    nui_wsi_free(t);
     CHECK(nui_gapbuf_set_text(gb, "abc", 3) && nui_gapbuf_length(gb) == 3 && nui_gapbuf_at(gb, 2) == 'c', "set text");
     nui_gapbuf_delete(gb, 3, 1); // at the end: no-op
     CHECK(nui_gapbuf_length(gb) == 3, "delete at the end is a no-op");
@@ -76,7 +76,7 @@ int main(void) {
         }
         char* t = nui_gapbuf_get_text(gb);
         ok = t && strcmp(t, ref) == 0;
-        GW_Free(t);
+        nui_wsi_free(t);
     }
     CHECK(ok && nui_gapbuf_length(gb) == strlen(ref), "3000 random edits match a plain string (%d bytes)", (int)strlen(ref));
     nui_gapbuf_destroy(gb);

@@ -1,19 +1,19 @@
-// X11 dialogs drawn with LibGW + gw_ui (feat/portmaster-ui): popup menu,
+// X11 dialogs drawn with LibGW + nui_ui (feat/portmaster-ui): popup menu,
 // message box and open/save file dialogs, without external libraries. The
-// message box and the file dialogs are left out when GW_X11_EXTERNAL_DIALOGS
+// message box and the file dialogs are left out when NUI_WSI_X11_EXTERNAL_DIALOGS
 // (CMake NATIVEGUI_X11_DIALOGS=ON) selects the MessageBox-X11 + sofd ones in
-// gw_x11.c; the popup menu is always here.
+// nui_wsi_x11.c; the popup menu is always here.
 //
 // Each dialog is its own window with a modal loop: events of other windows
 // that arrive meanwhile are kept and re-queued when the dialog closes
 // (mouse motion is dropped). Same results as the Win32 versions:
-//   GW_ShowMessageBox: index of the clicked button; Enter = the first one;
+//   nui_wsi_show_message_box: index of the clicked button; Enter = the first one;
 //     Esc or closing the window = the last one (Win32: Cancel / No / OK).
-//   GW_ShowOpenFileDialog / GW_ShowSaveFileDialog: a malloc'd UTF-8 path
-//     (free with GW_Free or free), or NULL if cancelled. filter uses the
+//   nui_wsi_show_open_file_dialog / nui_wsi_show_save_file_dialog: a malloc'd UTF-8 path
+//     (free with nui_wsi_free or free), or NULL if cancelled. filter uses the
 //     Win32 form "Images|*.png;*.jpg|All files|*.*"; NULL = all files.
-//   GW_ShowSaveFileDialogEx: the default extension is added to a name
-//     without one (gw_append_default_ext) before the overwrite question.
+//   nui_wsi_show_save_file_dialog_ex: the default extension is added to a name
+//     without one (nui__wsi_append_default_ext) before the overwrite question.
 // Font: $NUI_FONT (a .ttf path; the old name $GW_FONT also works) or
 // DejaVu / Noto / Liberation in the usual places; with none, the dialogs
 // print to stderr and return "cancelled".
@@ -36,9 +36,9 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 
-#include "gw.h"
-#include "gw_internal.h"
-#include "gw_ui.h"
+#include "nui.h"
+#include "nui_internal.h"
+#include "nui_ui.h"
 
 #ifndef PATH_MAX
 #define PATH_MAX 4096
@@ -60,16 +60,16 @@ static const char* FONT_CANDIDATES[] = {
     "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
 };
 
-static GW_Font* dialog_font(float size) {
+static NuiFont* dialog_font(float size) {
     const char* env = getenv("NUI_FONT");
     if (!env || !*env) env = getenv("GW_FONT"); // the name before nui_
     if (env && *env && access(env, R_OK) == 0) {
-        GW_Font* f = GW_LoadFont(env, size);
+        NuiFont* f = nui_gfx_load_font(env, size);
         if (f) return f;
     }
     for (size_t i = 0; i < sizeof(FONT_CANDIDATES) / sizeof(FONT_CANDIDATES[0]); i++) {
         if (access(FONT_CANDIDATES[i], R_OK) != 0) continue;
-        GW_Font* f = GW_LoadFont(FONT_CANDIDATES[i], size);
+        NuiFont* f = nui_gfx_load_font(FONT_CANDIDATES[i], size);
         if (f) return f;
     }
     return NULL;
@@ -79,83 +79,83 @@ static char* wide_to_utf8_alloc(const wchar_t* w) {
     if (!w) w = L"";
     size_t cap = wcslen(w) * 4 + 1;
     char* s = (char*)malloc(cap);
-    if (s) GW_WideToUTF8(w, s, (int)cap);
+    if (s) nui_wsi_wide_to_utf8(w, s, (int)cap);
     return s;
 }
 
 #define DEFERRED_MAX 256
-typedef struct { GW_Event ev[DEFERRED_MAX]; int n; } Deferred;
+typedef struct { NuiEvent ev[DEFERRED_MAX]; int n; } Deferred;
 
-static void defer_event(Deferred* d, const GW_Event* e) {
-    if (e->type == GW_EVENT_MOUSE_MOTION) return;
+static void defer_event(Deferred* d, const NuiEvent* e) {
+    if (e->type == NUI_EVT_TYPE_MOUSE_MOTION) return;
     if (d->n < DEFERRED_MAX) d->ev[d->n++] = *e;
 }
 
 // Frame callback: returns DLG_RUNNING to keep going, anything else ends the
 // dialog with that value.
 #define DLG_RUNNING (-1000)
-typedef int (*DialogFrame)(GWUI* ui, void* ctx, const GW_Event* key);
+typedef int (*DialogFrame)(NuiUiContext* ui, void* ctx, const NuiEvent* key);
 
 // Runs the modal loop of dialog window w. Escape / close -> cancel_value.
-static int run_modal_ex(GW_Window* w, GWUI* ui, DialogFrame frame, void* ctx, int cancel_value, int close_outside) {
+static int run_modal_ex(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void* ctx, int cancel_value, int close_outside) {
     Deferred* d = (Deferred*)calloc(1, sizeof(Deferred));
     int result = DLG_RUNNING;
     int dirty = 1;
-    GW_Event ev, key;
+    NuiEvent ev, key;
     memset(&key, 0, sizeof(key));
-    GW_ShowWindow(w, 1);
-    GW_FocusWindow(w);
+    nui_wsi_show_window(w, 1);
+    nui_wsi_focus_window(w);
     while (result == DLG_RUNNING) {
         if (dirty) {
             do {
-                GWUI_Begin(ui);
+                nui_ui_begin(ui);
                 int r = frame(ui, ctx, key.type ? &key : NULL);
                 if (r != DLG_RUNNING) result = r;
-                key.type = GW_EVENT_NONE;
-            } while (GWUI_End(ui) && result == DLG_RUNNING);
-            GW_Present(w);
+                key.type = NUI_EVT_TYPE_NONE;
+            } while (nui_ui_end(ui) && result == DLG_RUNNING);
+            nui_wsi_present(w);
             dirty = 0;
             if (result != DLG_RUNNING) break;
         }
         // Native source: an event backend (nui_evt_set_backend) never drives
         // the dialog, as on Win32 where the dialogs run their own loops.
         if (!nui__evt_native_wait_event_timeout(&ev, 500, NUI__EVT_NO_WAKE)) {
-            if (GWUI_TextFocused(ui)) dirty = 1; // caret blink
+            if (nui_ui_text_focused(ui)) dirty = 1; // caret blink
             continue;
         }
         if (ev.window != w) {
             if (d) defer_event(d, &ev);
             continue;
         }
-        if (ev.type == GW_EVENT_QUIT) { result = cancel_value; break; }
-        if (ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == GW_KEY_ESCAPE) { result = cancel_value; break; }
-        if (close_outside && ev.type == GW_EVENT_MOUSE_BUTTON_DOWN) {
+        if (ev.type == NUI_EVT_TYPE_QUIT) { result = cancel_value; break; }
+        if (ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == NUI_EVT_KEY_ESCAPE) { result = cancel_value; break; }
+        if (close_outside && ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN) {
             int ww, wh;
-            GW_GetWindowSize(w, &ww, &wh);
+            nui_wsi_get_window_size(w, &ww, &wh);
             if (ev.mouse_button.x < 0 || ev.mouse_button.y < 0 || ev.mouse_button.x >= ww || ev.mouse_button.y >= wh) {
                 result = cancel_value;
                 break;
             }
         }
         // Keys go to the frame too (Enter, arrows) unless a text field has them.
-        if (ev.type == GW_EVENT_KEY_DOWN && !GWUI_TextFocused(ui)) key = ev;
-        GWUI_HandleEvent(ui, &ev);
+        if (ev.type == NUI_EVT_TYPE_KEY_DOWN && !nui_ui_text_focused(ui)) key = ev;
+        nui_ui_handle_event(ui, &ev);
         dirty = 1;
     }
-    GW_ShowWindow(w, 0);
+    nui_wsi_show_window(w, 0);
     if (d) {
-        for (int i = 0; i < d->n; i++) gw_x11_push_event(d->ev[i]);
+        for (int i = 0; i < d->n; i++) nui__wsi_x11_push_event(d->ev[i]);
         free(d);
     }
     return result;
 }
 
-static int run_modal(GW_Window* w, GWUI* ui, DialogFrame frame, void* ctx, int cancel_value) {
+static int run_modal(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void* ctx, int cancel_value) {
     return run_modal_ex(w, ui, frame, ctx, cancel_value, 0);
 }
 
 /* ---- popup menu ------------------------------------------------------------ *
- * GW_ShowPopupMenu: an override-redirect window at the pointer with the
+ * nui_wsi_show_popup_menu: an override-redirect window at the pointer with the
  * pointer and keyboard grabbed; click an item, or Up/Down + Enter; Esc or a
  * click outside = -1. NULL or "" items are separators (as on Win32). */
 
@@ -167,15 +167,15 @@ typedef struct { const char** items; int count; int hot; } Popup;
 
 static int menu_is_sep(const Popup* m, int i) { return !m->items[i] || !m->items[i][0]; }
 
-static int popup_frame(GWUI* ui, void* ctx, const GW_Event* key) {
+static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     Popup* m = (Popup*)ctx;
-    const GWUI_Theme* t = GWUI_GetTheme(ui);
-    GW_Window* win = GWUI_GetWindow(ui);
+    const NuiUiTheme* t = nui_ui_get_theme(ui);
+    NuiWindow* win = nui_ui_get_window(ui);
     if (key) {
         int k = key->key.keycode, step = 0;
-        if (k == GW_KEY_DOWN) step = 1;
-        else if (k == GW_KEY_UP) step = -1;
-        else if (k == GW_KEY_ENTER && m->hot >= 0) return m->hot;
+        if (k == NUI_EVT_KEY_DOWN) step = 1;
+        else if (k == NUI_EVT_KEY_UP) step = -1;
+        else if (k == NUI_EVT_KEY_ENTER && m->hot >= 0) return m->hot;
         if (step) {
             int i = m->hot;
             for (int n = 0; n < m->count; n++) {
@@ -185,46 +185,46 @@ static int popup_frame(GWUI* ui, void* ctx, const GW_Event* key) {
         }
     }
     int ww, wh;
-    GW_GetWindowSize(win, &ww, &wh);
-    GW_FillRect(win, 0, 0, ww, wh, t->panel & 0xFFFFFF);
-    GW_DrawRoundRect(win, 0, 0, ww, wh, 0, 1, t->border);
+    nui_wsi_get_window_size(win, &ww, &wh);
+    nui_gfx_fill_rect(win, 0, 0, ww, wh, t->panel & 0xFFFFFF);
+    nui_gfx_draw_round_rect(win, 0, 0, ww, wh, 0, 1, t->border);
     int y = MENU_PAD;
     for (int i = 0; i < m->count; i++) {
         if (menu_is_sep(m, i)) {
-            GW_FillRect(win, 8, y + MENU_SEP_H / 2, ww - 16, 1, t->border & 0xFFFFFF);
+            nui_gfx_fill_rect(win, 8, y + MENU_SEP_H / 2, ww - 16, 1, t->border & 0xFFFFFF);
             y += MENU_SEP_H;
             continue;
         }
-        GWUI_Rect r = { MENU_PAD, y, ww - 2 * MENU_PAD, MENU_ITEM_H };
+        NuiUiRect r = { MENU_PAD, y, ww - 2 * MENU_PAD, MENU_ITEM_H };
         int hov = 0, held = 0;
-        GWUI_PushIDInt(ui, i);
-        int clicked = GWUI_Interact(ui, GWUI_GetID(ui, "item"), r, &hov, &held);
-        GWUI_PopID(ui);
+        nui_ui_push_id_int(ui, i);
+        int clicked = nui_ui_interact(ui, nui_ui_get_id(ui, "item"), r, &hov, &held);
+        nui_ui_pop_id(ui);
         if (hov) m->hot = i;
-        if (i == m->hot) GW_FillRoundRect(win, r.x, r.y, r.w, r.h, 4, t->accent);
-        GWUI_DrawText(ui, (GWUI_Rect){ r.x + 10, r.y, r.w - 20, r.h }, m->items[i], NULL,
-                      i == m->hot ? t->accent_text : t->text, GWUI_ALIGN_LEFT);
+        if (i == m->hot) nui_gfx_fill_round_rect(win, r.x, r.y, r.w, r.h, 4, t->accent);
+        nui_ui_draw_text(ui, (NuiUiRect){ r.x + 10, r.y, r.w - 20, r.h }, m->items[i], NULL,
+                      i == m->hot ? t->accent_text : t->text, NUI_UI_ALIGN_LEFT);
         if (clicked) return i;
         y += MENU_ITEM_H;
     }
     return DLG_RUNNING;
 }
 
-int GW_ShowPopupMenu(GW_Window* owner, const char** items, int count) {
+int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count) {
     (void)owner;
     if (!items || count <= 0) return -1;
-    GW_Font* font = dialog_font(15.0f);
-    if (!font) { fprintf(stderr, "GW_ShowPopupMenu: no font (set NUI_FONT)\n"); return -1; }
+    NuiFont* font = dialog_font(15.0f);
+    if (!font) { fprintf(stderr, "nui_wsi_show_popup_menu: no font (set NUI_FONT)\n"); return -1; }
     int width = 120, height = 2 * MENU_PAD;
     for (int i = 0; i < count; i++) {
         if (!items[i] || !items[i][0]) { height += MENU_SEP_H; continue; }
         int tw = 0, th = 0;
-        GW_MeasureTextUTF8(font, items[i], &tw, &th);
+        nui_gfx_measure_text_utf8(font, items[i], &tw, &th);
         if (tw + 2 * MENU_PAD + 24 > width) width = tw + 2 * MENU_PAD + 24;
         height += MENU_ITEM_H;
     }
-    GW_Window* w = GW_CreateWindow("gw-popup-menu", width, height);
-    if (!w) { GW_FreeFont(font); return -1; }
+    NuiWindow* w = nui_wsi_create_window("gw-popup-menu", width, height);
+    if (!w) { nui_gfx_free_font(font); return -1; }
     Display* d = (Display*)w->dpy;
     Window xw = (Window)w->win;
     XSetWindowAttributes a;
@@ -232,7 +232,7 @@ int GW_ShowPopupMenu(GW_Window* owner, const char** items, int count) {
     a.override_redirect = True; // no frame, not managed: a menu
     XChangeWindowAttributes(d, xw, CWOverrideRedirect, &a);
     int px = 0, py = 0;
-    GW_GetMousePosition(NULL, &px, &py, NULL, NULL);
+    nui_wsi_get_mouse_position(NULL, &px, &py, NULL, NULL);
     int sw = DisplayWidth(d, DefaultScreen(d)), sh = DisplayHeight(d, DefaultScreen(d));
     if (px + width > sw) px = sw - width;
     if (py + height > sh) py = py - height; // open upwards near the bottom (trays)
@@ -249,18 +249,18 @@ int GW_ShowPopupMenu(GW_Window* owner, const char** items, int count) {
     XGrabPointer(d, xw, True, ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
                  GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
     XGrabKeyboard(d, xw, True, GrabModeAsync, GrabModeAsync, CurrentTime);
-    GWUI* ui = GWUI_Create(w, font, NULL);
+    NuiUiContext* ui = nui_ui_create(w, font, NULL);
     Popup m = { items, count, -1 };
     int r = run_modal_ex(w, ui, popup_frame, &m, -1, 1);
     XUngrabKeyboard(d, CurrentTime);
     XUngrabPointer(d, CurrentTime);
-    GWUI_Destroy(ui);
-    GW_DestroyWindow(w);
-    GW_FreeFont(font);
+    nui_ui_destroy(ui);
+    nui_wsi_destroy_window(w);
+    nui_gfx_free_font(font);
     return r;
 }
 
-#ifndef GW_X11_EXTERNAL_DIALOGS
+#ifndef NUI_WSI_X11_EXTERNAL_DIALOGS
 
 /* ---- message box --------------------------------------------------------- */
 
@@ -272,33 +272,33 @@ typedef struct {
     int n;
 } MsgBox;
 
-static int msgbox_frame(GWUI* ui, void* ctx, const GW_Event* key) {
+static int msgbox_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     MsgBox* m = (MsgBox*)ctx;
-    const GWUI_Theme* t = GWUI_GetTheme(ui);
-    if (key && key->key.keycode == GW_KEY_ENTER) return 0;
-    GWUI_Paragraph(ui, m->text, NULL, t->text);
-    GWUI_Space(ui, t->spacing);
+    const NuiUiTheme* t = nui_ui_get_theme(ui);
+    if (key && key->key.keycode == NUI_EVT_KEY_ENTER) return 0;
+    nui_ui_paragraph(ui, m->text, NULL, t->text);
+    nui_ui_space(ui, t->spacing);
     int widths[9];
     int n = m->n < 8 ? m->n : 8;
     widths[0] = 0; // flexible gap, buttons go right
     for (int i = 0; i < n; i++) {
-        int tw = GWUI_TextWidth(ui, m->labels[i], NULL) + 32;
+        int tw = nui_ui_text_width(ui, m->labels[i], NULL) + 32;
         widths[i + 1] = tw < 84 ? 84 : tw;
     }
-    GWUI_Row(ui, n + 1, widths, 32);
-    (void)GWUI_NextRect(ui);
+    nui_ui_row(ui, n + 1, widths, 32);
+    (void)nui_ui_next_rect(ui);
     for (int i = 0; i < n; i++) {
-        GWUI_PushIDInt(ui, i);
-        if (GWUI_ButtonEx(ui, m->labels[i], i == 0 ? GWUI_BUTTON_PRIMARY : GWUI_BUTTON_NORMAL, NULL)) {
-            GWUI_PopID(ui);
+        nui_ui_push_id_int(ui, i);
+        if (nui_ui_button_ex(ui, m->labels[i], i == 0 ? NUI_UI_BUTTON_PRIMARY : NUI_UI_BUTTON_NORMAL, NULL)) {
+            nui_ui_pop_id(ui);
             return i;
         }
-        GWUI_PopID(ui);
+        nui_ui_pop_id(ui);
     }
     return DLG_RUNNING;
 }
 
-int GW_ShowMessageBox(GW_Window* parent, const char* title, const wchar_t* text, const wchar_t** buttons, int num_buttons) {
+int nui_wsi_show_message_box(NuiWindow* parent, const char* title, const wchar_t* text, const wchar_t** buttons, int num_buttons) {
     (void)parent;
     char* body = wide_to_utf8_alloc(text);
     MsgBox m;
@@ -312,7 +312,7 @@ int GW_ShowMessageBox(GW_Window* parent, const char* title, const wchar_t* text,
     int cancel = num_buttons - 1;
 
     int result = cancel;
-    GW_Font* font = dialog_font(15.0f);
+    NuiFont* font = dialog_font(15.0f);
     if (!font || !m.labels) {
         fprintf(stderr, "[%s] %s\n(no font for the X11 message box: set NUI_FONT)\n", title ? title : "", m.text);
         result = -1;
@@ -320,24 +320,24 @@ int GW_ShowMessageBox(GW_Window* parent, const char* title, const wchar_t* text,
     }
     // Measure with a hidden window, then make the real one with the height
     // the text needs.
-    GW_Window* probe = GW_CreateWindow(title ? title : "", MB_W, 100);
+    NuiWindow* probe = nui_wsi_create_window(title ? title : "", MB_W, 100);
     if (!probe) { result = -1; goto done; }
-    GWUI* pui = GWUI_Create(probe, font, NULL);
-    const GWUI_Theme* t = GWUI_GetTheme(pui);
-    int text_h = GWUI_MeasureWrapped(pui, m.text, NULL, MB_W - 2 * t->padding);
+    NuiUiContext* pui = nui_ui_create(probe, font, NULL);
+    const NuiUiTheme* t = nui_ui_get_theme(pui);
+    int text_h = nui_ui_measure_wrapped(pui, m.text, NULL, MB_W - 2 * t->padding);
     int h = t->padding * 2 + text_h + t->spacing * 2 + 32;
-    GWUI_Destroy(pui);
-    GW_DestroyWindow(probe);
+    nui_ui_destroy(pui);
+    nui_wsi_destroy_window(probe);
 
-    GW_Window* w = GW_CreateWindow(title ? title : "", MB_W, h < 120 ? 120 : h);
+    NuiWindow* w = nui_wsi_create_window(title ? title : "", MB_W, h < 120 ? 120 : h);
     if (!w) { result = -1; goto done; }
-    GW_SetMinWindowSize(w, MB_W, h < 120 ? 120 : h);
-    GWUI* ui = GWUI_Create(w, font, NULL);
+    nui_wsi_set_min_window_size(w, MB_W, h < 120 ? 120 : h);
+    NuiUiContext* ui = nui_ui_create(w, font, NULL);
     result = run_modal(w, ui, msgbox_frame, &m, cancel);
-    GWUI_Destroy(ui);
-    GW_DestroyWindow(w);
+    nui_ui_destroy(ui);
+    nui_wsi_destroy_window(w);
 done:
-    if (font) GW_FreeFont(font);
+    if (font) nui_gfx_free_font(font);
     for (int i = 0; m.labels && i < num_buttons; i++) free(m.labels[i]);
     free(m.labels);
     free(body);
@@ -364,7 +364,7 @@ typedef struct {
     int n_filters, filter;
     char* filter_buf;
     char* result;
-    GW_Window* win;
+    NuiWindow* win;
     int focused_once;
 } FileDlg;
 
@@ -471,7 +471,7 @@ static int accept(FileDlg* f) {
         // A name without an extension gets the default one first, so that
         // the overwrite question is about the file that will be written.
         const char* ext = "";
-        int added = gw_append_default_ext(full, sizeof(full), f->default_ext);
+        int added = nui__wsi_append_default_ext(full, sizeof(full), f->default_ext);
         if (added < 0) { snprintf(f->error, sizeof(f->error), "Path too long"); return 0; }
         if (added) {
             ext = strrchr(full, '.');
@@ -493,22 +493,22 @@ static int accept(FileDlg* f) {
             char msg8[sizeof(f->name) + 64];
             wchar_t msg[sizeof(f->name) + 64];
             snprintf(msg8, sizeof(msg8), "%s%s already exists. Replace it?", f->name, ext);
-            GW_UTF8ToWide(msg8, msg, (int)(sizeof(msg) / sizeof(msg[0])));
-            if (GW_ShowMessageBox(f->win, "Confirm", msg, yn, 2) != 0) return 0;
+            nui_wsi_utf8_to_wide(msg8, msg, (int)(sizeof(msg) / sizeof(msg[0])));
+            if (nui_wsi_show_message_box(f->win, "Confirm", msg, yn, 2) != 0) return 0;
         }
     }
     f->result = strdup(full);
     return 1;
 }
 
-static int filedlg_frame(GWUI* ui, void* ctx, const GW_Event* key) {
+static int filedlg_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     FileDlg* f = (FileDlg*)ctx;
-    const GWUI_Theme* t = GWUI_GetTheme(ui);
+    const NuiUiTheme* t = nui_ui_get_theme(ui);
     int w, h;
-    GW_GetWindowSize(GWUI_GetWindow(ui), &w, &h);
+    nui_wsi_get_window_size(nui_ui_get_window(ui), &w, &h);
     int pad = t->padding, sp = t->spacing, rh = 32;
 
-    if (key && key->key.keycode == GW_KEY_ENTER) {
+    if (key && key->key.keycode == NUI_EVT_KEY_ENTER) {
         if (f->selected >= 0 && f->selected < f->n_entries && f->entries[f->selected].is_dir) {
             char name[PATH_MAX];
             snprintf(name, sizeof(name), "%s", f->entries[f->selected].name);
@@ -519,77 +519,77 @@ static int filedlg_frame(GWUI* ui, void* ctx, const GW_Event* key) {
     }
 
     // Top: folder path and "Up".
-    GWUI_BeginPanel(ui, (GWUI_Rect){ 0, 0, w, pad * 2 + rh }, 0);
+    nui_ui_begin_panel(ui, (NuiUiRect){ 0, 0, w, pad * 2 + rh }, 0);
     int top[2] = { 0, 70 };
-    GWUI_Row(ui, 2, top, rh);
-    GWUI_LabelDim(ui, f->dir);
-    if (GWUI_Button(ui, "Up##up")) enter_dir(f, "..");
-    GWUI_EndPanel(ui);
+    nui_ui_row(ui, 2, top, rh);
+    nui_ui_label_dim(ui, f->dir);
+    if (nui_ui_button(ui, "Up##up")) enter_dir(f, "..");
+    nui_ui_end_panel(ui);
 
     // Bottom: name + filter, error line, buttons.
     int bottom_h = pad * 2 + rh * 2 + sp + 18 + sp;
-    GWUI_Rect list = { pad, pad * 2 + rh, w - 2 * pad, h - (pad * 2 + rh) - bottom_h };
+    NuiUiRect list = { pad, pad * 2 + rh, w - 2 * pad, h - (pad * 2 + rh) - bottom_h };
     if (list.h < 40) list.h = 40;
 
-    GWUI_BeginScroll(ui, "files", list);
+    nui_ui_begin_scroll(ui, "files", list);
     int clicked_dir = -1;
     for (int i = 0; i < f->n_entries; i++) {
         char label[600];
         snprintf(label, sizeof(label), "%s%s##e", f->entries[i].name, f->entries[i].is_dir ? "/" : "");
-        GWUI_PushIDInt(ui, i);
-        if (GWUI_Selectable(ui, label, i == f->selected)) {
+        nui_ui_push_id_int(ui, i);
+        if (nui_ui_selectable(ui, label, i == f->selected)) {
             f->selected = i;
             f->error[0] = 0;
             if (f->entries[i].is_dir) {
-                if (GWUI_LastClickWasDouble(ui)) clicked_dir = i;
+                if (nui_ui_last_click_was_double(ui)) clicked_dir = i;
             } else {
                 snprintf(f->name, sizeof(f->name), "%s", f->entries[i].name);
-                if (GWUI_LastClickWasDouble(ui) && accept(f)) { GWUI_PopID(ui); GWUI_EndScroll(ui); return 1; }
+                if (nui_ui_last_click_was_double(ui) && accept(f)) { nui_ui_pop_id(ui); nui_ui_end_scroll(ui); return 1; }
             }
         }
-        GWUI_PopID(ui);
+        nui_ui_pop_id(ui);
     }
-    GWUI_EndScroll(ui);
+    nui_ui_end_scroll(ui);
     if (clicked_dir >= 0) {
         char name[PATH_MAX];
         snprintf(name, sizeof(name), "%s", f->entries[clicked_dir].name);
         enter_dir(f, name);
-        GWUI_RequestFrame(ui);
+        nui_ui_request_frame(ui);
     }
 
-    GWUI_BeginPanel(ui, (GWUI_Rect){ 0, h - bottom_h, w, bottom_h }, 0);
-    if (!f->focused_once) { GWUI_FocusText(ui, "name"); f->focused_once = 1; }
+    nui_ui_begin_panel(ui, (NuiUiRect){ 0, h - bottom_h, w, bottom_h }, 0);
+    if (!f->focused_once) { nui_ui_focus_text(ui, "name"); f->focused_once = 1; }
     if (f->n_filters > 0) {
         int row[2] = { 0, 200 };
-        GWUI_Row(ui, 2, row, rh);
+        nui_ui_row(ui, 2, row, rh);
     } else {
-        GWUI_Row(ui, 1, NULL, rh);
+        nui_ui_row(ui, 1, NULL, rh);
     }
-    if (GWUI_TextInput(ui, "name", f->name, sizeof(f->name), f->save ? "File name" : "File name or path") & GWUI_TEXT_SUBMITTED) {
-        if (accept(f)) { GWUI_EndPanel(ui); return 1; }
+    if (nui_ui_text_input(ui, "name", f->name, sizeof(f->name), f->save ? "File name" : "File name or path") & NUI_UI_TEXT_SUBMITTED) {
+        if (accept(f)) { nui_ui_end_panel(ui); return 1; }
     }
     if (f->n_filters > 0) {
         int before = f->filter;
-        GWUI_Select(ui, "filter", f->filter_desc, f->n_filters, &f->filter);
+        nui_ui_select(ui, "filter", f->filter_desc, f->n_filters, &f->filter);
         if (f->filter != before) load_dir(f);
     }
-    GWUI_Row(ui, 1, NULL, 18);
-    GWUI_LabelEx(ui, f->error, NULL, t->danger, GWUI_ALIGN_LEFT);
+    nui_ui_row(ui, 1, NULL, 18);
+    nui_ui_label_ex(ui, f->error, NULL, t->danger, NUI_UI_ALIGN_LEFT);
     int btns[3] = { 0, 96, 96 };
-    GWUI_Row(ui, 3, btns, rh);
-    (void)GWUI_NextRect(ui);
-    if (GWUI_Button(ui, "Cancel##cancel")) { GWUI_EndPanel(ui); return 0; }
-    if (GWUI_ButtonEx(ui, f->save ? "Save##ok" : "Open##ok", GWUI_BUTTON_PRIMARY, NULL)) {
+    nui_ui_row(ui, 3, btns, rh);
+    (void)nui_ui_next_rect(ui);
+    if (nui_ui_button(ui, "Cancel##cancel")) { nui_ui_end_panel(ui); return 0; }
+    if (nui_ui_button_ex(ui, f->save ? "Save##ok" : "Open##ok", NUI_UI_BUTTON_PRIMARY, NULL)) {
         if (f->selected >= 0 && f->selected < f->n_entries && f->entries[f->selected].is_dir && !f->name[0]) {
             char name[PATH_MAX];
             snprintf(name, sizeof(name), "%s", f->entries[f->selected].name);
             enter_dir(f, name);
         } else if (accept(f)) {
-            GWUI_EndPanel(ui);
+            nui_ui_end_panel(ui);
             return 1;
         }
     }
-    GWUI_EndPanel(ui);
+    nui_ui_end_panel(ui);
     return DLG_RUNNING;
 }
 
@@ -609,7 +609,7 @@ static void parse_filter(FileDlg* f, const char* filter) {
     }
 }
 
-static char* file_dialog(GW_Window* parent, const char* title, const char* filter, int save, const char* default_ext) {
+static char* file_dialog(NuiWindow* parent, const char* title, const char* filter, int save, const char* default_ext) {
     (void)parent;
     FileDlg* f = (FileDlg*)calloc(1, sizeof(FileDlg));
     if (!f) return NULL;
@@ -619,22 +619,22 @@ static char* file_dialog(GW_Window* parent, const char* title, const char* filte
     parse_filter(f, filter);
     if (!getcwd(f->dir, sizeof(f->dir))) snprintf(f->dir, sizeof(f->dir), "/");
     char* result = NULL;
-    GW_Font* font = dialog_font(15.0f);
+    NuiFont* font = dialog_font(15.0f);
     if (!font) {
-        fprintf(stderr, "GW_Show%sFileDialog: no font for the X11 dialog (set NUI_FONT)\n", save ? "Save" : "Open");
+        fprintf(stderr, "nui_wsi_show_%s_file_dialog: no font for the X11 dialog (set NUI_FONT)\n", save ? "save" : "open");
         goto done;
     }
-    f->win = GW_CreateWindow(title ? title : (save ? "Save" : "Open"), 640, 460);
+    f->win = nui_wsi_create_window(title ? title : (save ? "Save" : "Open"), 640, 460);
     if (!f->win) goto done;
-    GW_SetMinWindowSize(f->win, 420, 300);
-    GWUI* ui = GWUI_Create(f->win, font, NULL);
+    nui_wsi_set_min_window_size(f->win, 420, 300);
+    NuiUiContext* ui = nui_ui_create(f->win, font, NULL);
     load_dir(f);
     if (run_modal(f->win, ui, filedlg_frame, f, 0) == 1) result = f->result;
     else free(f->result);
-    GWUI_Destroy(ui);
-    GW_DestroyWindow(f->win);
+    nui_ui_destroy(ui);
+    nui_wsi_destroy_window(f->win);
 done:
-    if (font) GW_FreeFont(font);
+    if (font) nui_gfx_free_font(font);
     free_entries(f);
     free(f->entries);
     free(f->filter_buf);
@@ -642,17 +642,17 @@ done:
     return result;
 }
 
-char* GW_ShowOpenFileDialog(GW_Window* parent, const char* title, const char* filter) {
+char* nui_wsi_show_open_file_dialog(NuiWindow* parent, const char* title, const char* filter) {
     return file_dialog(parent, title, filter, 0, NULL);
 }
 
-char* GW_ShowSaveFileDialog(GW_Window* parent, const char* title, const char* filter) {
-    return GW_ShowSaveFileDialogEx(parent, title, filter, NULL);
+char* nui_wsi_show_save_file_dialog(NuiWindow* parent, const char* title, const char* filter) {
+    return nui_wsi_show_save_file_dialog_ex(parent, title, filter, NULL);
 }
 
-char* GW_ShowSaveFileDialogEx(GW_Window* parent, const char* title, const char* filter, const char* default_ext) {
+char* nui_wsi_show_save_file_dialog_ex(NuiWindow* parent, const char* title, const char* filter, const char* default_ext) {
     return file_dialog(parent, title, filter, 1, default_ext);
 }
 
-#endif // !GW_X11_EXTERNAL_DIALOGS
+#endif // !NUI_WSI_X11_EXTERNAL_DIALOGS
 #endif // !_WIN32

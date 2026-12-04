@@ -3,10 +3,10 @@
  * LICENSE in this folder. Extra option -c: a centred box, half the screen
  * wide. -fn takes a .ttf path (default: a monospace system font).
  *
- * Platform bits (gw_internal.h gives the native window):
+ * Platform bits (nui_internal.h gives the native window):
  * Win32: borderless topmost popup, closes when it loses the foreground.
  * X11:   override-redirect window that grabs the keyboard, like dmenu. */
-#include "gw_internal.h"
+#include "nui_internal.h"
 #include "../port_font.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -69,7 +69,7 @@ static const char worddelimiters[] = " ";
 static int (*fstrncmp)(const char *, const char *, size_t);
 static char *(*fstrstr)(const char *, const char *);
 
-static GW_Font* dmenu_font = NULL;
+static NuiFont* dmenu_font = NULL;
 
 static uint32_t parse_color(const char *color_str, uint32_t default_color) {
     if (!color_str) return default_color;
@@ -92,21 +92,21 @@ static uint32_t parse_color(const char *color_str, uint32_t default_color) {
     return default_color;
 }
 
-static void draw_text_utf8(GW_Window *win, GW_Font *font, int x, int y, const char *utf8, uint32_t color) {
+static void draw_text_utf8(NuiWindow *win, NuiFont *font, int x, int y, const char *utf8, uint32_t color) {
     wchar_t wide[1024] = {0};
-    GW_UTF8ToWide(utf8, wide, 1024);
-    GW_DrawText(win, font, x, y, wide, color);
+    nui_wsi_utf8_to_wide(utf8, wide, 1024);
+    nui_gfx_draw_text(win, font, x, y, wide, color);
 }
 
-static int textw(GW_Font *font, const char *utf8) {
+static int textw(NuiFont *font, const char *utf8) {
     wchar_t wide[1024] = {0};
-    GW_UTF8ToWide(utf8, wide, 1024);
+    nui_wsi_utf8_to_wide(utf8, wide, 1024);
     int w = 0, h = 0;
-    GW_MeasureText(font, wide, &w, &h);
+    nui_gfx_measure_text(font, wide, &w, &h);
     return w + lrpad;
 }
 
-static int textw_clamp(GW_Font *font, const char *utf8, int n) {
+static int textw_clamp(NuiFont *font, const char *utf8, int n) {
     int w = textw(font, utf8);
     return w < n ? w : n;
 }
@@ -123,7 +123,7 @@ static void appenditem(struct item *item, struct item **list, struct item **last
 	*last = item;
 }
 
-static void calcoffsets(GW_Window *win)
+static void calcoffsets(NuiWindow *win)
 {
 	int i, n;
 
@@ -156,7 +156,7 @@ static char * cistrstr(const char *h, const char *n)
 	return NULL;
 }
 
-static void match(GW_Window *win)
+static void match(NuiWindow *win)
 {
 	static char **tokv = NULL;
 	static int tokn = 0;
@@ -211,7 +211,7 @@ static void match(GW_Window *win)
 		calcoffsets(win);
 }
 
-static void insert(GW_Window *win, const char *str, int n)
+static void insert(NuiWindow *win, const char *str, int n)
 {
 	if (strlen(text) + n > sizeof text - 1)
 		return;
@@ -245,7 +245,7 @@ static void movewordedge(int dir)
 	}
 }
 
-static void drawitem(GW_Window *win, struct item *item, int x, int y, int w)
+static void drawitem(NuiWindow *win, struct item *item, int x, int y, int w)
 {
 	uint32_t bg, fg;
 	if (item == sel) {
@@ -259,19 +259,19 @@ static void drawitem(GW_Window *win, struct item *item, int x, int y, int w)
 		fg = col_norm_fg;
 	}
 
-	GW_FillRect(win, x, y, w, bh, bg);
+	nui_gfx_fill_rect(win, x, y, w, bh, bg);
 	draw_text_utf8(win, dmenu_font, x + lrpad / 2, y + (bh - font_height) / 2, item->text, fg);
 }
 
-static void drawmenu(GW_Window *win)
+static void drawmenu(NuiWindow *win)
 {
 	struct item *item;
 	int x = 0, y = 0, w;
 
-	GW_FillRect(win, 0, 0, mw, mh, col_norm_bg);
+	nui_gfx_fill_rect(win, 0, 0, mw, mh, col_norm_bg);
 
 	if (prompt && *prompt) {
-		GW_FillRect(win, x, 0, promptw, bh, col_sel_bg);
+		nui_gfx_fill_rect(win, x, 0, promptw, bh, col_sel_bg);
 		draw_text_utf8(win, dmenu_font, x + lrpad / 2, (bh - font_height) / 2, prompt, col_sel_fg);
 		x += promptw;
 	}
@@ -284,11 +284,11 @@ static void drawmenu(GW_Window *win)
 	cursor_sub[cursor] = '\0';
 	int cur_w = 0, cur_h = 0;
 	wchar_t wcursor_sub[1024] = {0};
-	GW_UTF8ToWide(cursor_sub, wcursor_sub, 1024);
-	GW_MeasureText(dmenu_font, wcursor_sub, &cur_w, &cur_h);
+	nui_wsi_utf8_to_wide(cursor_sub, wcursor_sub, 1024);
+	nui_gfx_measure_text(dmenu_font, wcursor_sub, &cur_w, &cur_h);
 	int curpos = cur_w + lrpad / 2;
 	if (curpos < w) {
-		GW_FillRect(win, x + curpos, 2, 2, bh - 4, col_norm_fg);
+		nui_gfx_fill_rect(win, x + curpos, 2, 2, bh - 4, col_norm_fg);
 	}
 
 	if (lines > 0) {
@@ -313,7 +313,7 @@ static void drawmenu(GW_Window *win)
 		}
 	}
 
-	GW_Present(win);
+	nui_wsi_present(win);
 }
 
 static void readstdin(void)
@@ -394,7 +394,7 @@ int main(int argc, char *argv[])
 	readstdin();
 
 	// Initialize LibGW window with default parameters
-	GW_Window *win = GW_CreateWindow("dmenu", 800, 30);
+	NuiWindow *win = nui_wsi_create_window("dmenu", 800, 30);
 	if (!win) {
 		fprintf(stderr, "dmenu: failed to create LibGW window\n");
 		return 1;
@@ -403,13 +403,13 @@ int main(int argc, char *argv[])
 	dmenu_font = port_load_font(font_name, (float)font_size, PORT_FONT_MONO);
 	if (!dmenu_font) {
 		fprintf(stderr, "dmenu: no font (use -fn or NUI_FONT with a .ttf path)\n");
-		GW_DestroyWindow(win);
+		nui_wsi_destroy_window(win);
 		return 1;
 	}
 
 	int temp_w = 0;
 	wchar_t wtemp[4] = L"Ap";
-	GW_MeasureText(dmenu_font, wtemp, &temp_w, &font_height);
+	nui_gfx_measure_text(dmenu_font, wtemp, &temp_w, &font_height);
 	bh = font_height + 6;
 	lrpad = font_height;
 
@@ -455,7 +455,7 @@ int main(int argc, char *argv[])
 	inputw = mw / 3;
 
 	match(win);
-	GW_ShowWindow(win, 1);
+	nui_wsi_show_window(win, 1);
 #ifndef _WIN32
 	// The window manager does not focus an override-redirect window: take
 	// the focus and grab the keyboard (dmenu's grabfocus / grabkeyboard).
@@ -476,8 +476,8 @@ int main(int argc, char *argv[])
 #endif
 	drawmenu(win);
 
-	GW_Event ev;
-	while (GW_WaitEvent(&ev)) {
+	NuiEvent ev;
+	while (nui_evt_wait(&ev)) {
 #ifdef _WIN32
 		// Auto-dismiss dmenu if foreground window is lost
 		if (GetForegroundWindow() != (HWND)win->hwnd) {
@@ -485,28 +485,28 @@ int main(int argc, char *argv[])
 		}
 #endif
 
-		if (ev.type == GW_EVENT_QUIT) {
+		if (ev.type == NUI_EVT_TYPE_QUIT) {
 			break;
 		}
 
 		// X11 resizes the backbuffer when the move/resize above arrives.
-		if (ev.type == GW_EVENT_WINDOW_EXPOSE || ev.type == GW_EVENT_WINDOW_RESIZE) {
+		if (ev.type == NUI_EVT_TYPE_WINDOW_EXPOSE || ev.type == NUI_EVT_TYPE_WINDOW_RESIZE) {
 			drawmenu(win);
 			continue;
 		}
 
-		if (ev.type == GW_EVENT_KEY_DOWN) {
+		if (ev.type == NUI_EVT_TYPE_KEY_DOWN) {
 			int key = ev.key.keycode;
-			int ctrl = (ev.key.mod & GW_MOD_CTRL) != 0;
-			int shift = (ev.key.mod & GW_MOD_SHIFT) != 0;
+			int ctrl = (ev.key.mod & NUI_EVT_MOD_CTRL) != 0;
+			int shift = (ev.key.mod & NUI_EVT_MOD_SHIFT) != 0;
 
 			if (ctrl) {
 				switch (key) {
-				case 'a': case 'A': key = GW_KEY_HOME; break;
-				case 'e': case 'E': key = GW_KEY_END; break;
-				case 'h': case 'H': key = GW_KEY_BACKSPACE; break;
-				case 'n': case 'N': key = GW_KEY_DOWN; break;
-				case 'p': case 'P': key = GW_KEY_UP; break;
+				case 'a': case 'A': key = NUI_EVT_KEY_HOME; break;
+				case 'e': case 'E': key = NUI_EVT_KEY_END; break;
+				case 'h': case 'H': key = NUI_EVT_KEY_BACKSPACE; break;
+				case 'n': case 'N': key = NUI_EVT_KEY_DOWN; break;
+				case 'p': case 'P': key = NUI_EVT_KEY_UP; break;
 				case 'k': case 'K':
 					text[cursor] = '\0';
 					match(win);
@@ -525,7 +525,7 @@ int main(int argc, char *argv[])
 					continue;
 				case 'j': case 'J':
 				case 'm': case 'M':
-					key = GW_KEY_ENTER;
+					key = NUI_EVT_KEY_ENTER;
 					break;
 				default:
 					continue;
@@ -533,29 +533,29 @@ int main(int argc, char *argv[])
 			}
 
 			switch (key) {
-			case GW_KEY_ESCAPE:
-				GW_DestroyWindow(win);
-				GW_FreeFont(dmenu_font);
+			case NUI_EVT_KEY_ESCAPE:
+				nui_wsi_destroy_window(win);
+				nui_gfx_free_font(dmenu_font);
 				exit(1);
-			case GW_KEY_ENTER:
+			case NUI_EVT_KEY_ENTER:
 				puts((sel && !shift) ? sel->text : text);
-				GW_DestroyWindow(win);
-				GW_FreeFont(dmenu_font);
+				nui_wsi_destroy_window(win);
+				nui_gfx_free_font(dmenu_font);
 				exit(0);
-			case GW_KEY_BACKSPACE:
+			case NUI_EVT_KEY_BACKSPACE:
 				if (cursor > 0) {
 					insert(win, NULL, nextrune(-1) - cursor);
 					drawmenu(win);
 				}
 				break;
-			case GW_KEY_DELETE:
+			case NUI_EVT_KEY_DELETE:
 				if (text[cursor] != '\0') {
 					cursor = nextrune(+1);
 					insert(win, NULL, nextrune(-1) - cursor);
 					drawmenu(win);
 				}
 				break;
-			case GW_KEY_LEFT:
+			case NUI_EVT_KEY_LEFT:
 				if (cursor > 0 && (!sel || !sel->left || lines > 0)) {
 					cursor = nextrune(-1);
 					drawmenu(win);
@@ -568,7 +568,7 @@ int main(int argc, char *argv[])
 					drawmenu(win);
 				}
 				break;
-			case GW_KEY_RIGHT:
+			case NUI_EVT_KEY_RIGHT:
 				if (text[cursor] != '\0') {
 					cursor = nextrune(+1);
 					drawmenu(win);
@@ -581,7 +581,7 @@ int main(int argc, char *argv[])
 					drawmenu(win);
 				}
 				break;
-			case GW_KEY_UP:
+			case NUI_EVT_KEY_UP:
 				if (lines > 0 && sel && sel->left) {
 					sel = sel->left;
 					if (sel->right == curr) {
@@ -591,7 +591,7 @@ int main(int argc, char *argv[])
 					drawmenu(win);
 				}
 				break;
-			case GW_KEY_DOWN:
+			case NUI_EVT_KEY_DOWN:
 				if (lines > 0 && sel && sel->right) {
 					sel = sel->right;
 					if (sel == next) {
@@ -601,7 +601,7 @@ int main(int argc, char *argv[])
 					drawmenu(win);
 				}
 				break;
-			case GW_KEY_TAB:
+			case NUI_EVT_KEY_TAB:
 				if (sel) {
 					strncpy(text, sel->text, sizeof(text) - 1);
 					text[sizeof(text) - 1] = '\0';
@@ -610,13 +610,13 @@ int main(int argc, char *argv[])
 					drawmenu(win);
 				}
 				break;
-			case GW_KEY_HOME:
+			case NUI_EVT_KEY_HOME:
 				cursor = 0;
 				sel = curr = matches;
 				calcoffsets(win);
 				drawmenu(win);
 				break;
-			case GW_KEY_END:
+			case NUI_EVT_KEY_END:
 				cursor = strlen(text);
 				sel = matchend;
 				if (sel) {
@@ -634,16 +634,16 @@ int main(int argc, char *argv[])
 			}
 		}
 
-		if (ev.type == GW_EVENT_TEXT_INPUT) {
+		if (ev.type == NUI_EVT_TYPE_TEXT_INPUT) {
 			char utf8_char[8] = {0};
 			wchar_t wstr[2] = { ev.text.character, 0 };
-			GW_WideToUTF8(wstr, utf8_char, sizeof(utf8_char));
+			nui_wsi_wide_to_utf8(wstr, utf8_char, sizeof(utf8_char));
 			insert(win, utf8_char, (int)strlen(utf8_char));
 			drawmenu(win);
 		}
 	}
 
-	GW_DestroyWindow(win);
-	GW_FreeFont(dmenu_font);
+	nui_wsi_destroy_window(win);
+	nui_gfx_free_font(dmenu_font);
 	return 1;
 }

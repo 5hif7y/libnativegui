@@ -80,7 +80,7 @@ struct NuiRhiBackendOps {
 struct NuiRhiDevice {
     const NuiRhiBackendOps* ops;
     NuiRhiBackend backend;
-    GW_Window* window;     // NULL for offscreen targets
+    NuiWindow* window;     // NULL for offscreen targets
     void* state;           // backend state
     void* r2d;             // 2D layer state (nui_rhi_2d.c), created lazily
 };
@@ -108,10 +108,10 @@ int nui__rhi_draw_in_range(const NuiRhiBuffer* vb, const NuiRhiBuffer* ib, int f
 
 // Backend constructors (nui_rhi_software.c, nui_rhi_gl1.c). They fill
 // r->ops and r->state and return 0 on failure.
-int nui__rhi_software_init_window(NuiRhiDevice* r, GW_Window* win);
+int nui__rhi_software_init_window(NuiRhiDevice* r, NuiWindow* win);
 int nui__rhi_software_init_offscreen(NuiRhiDevice* r, int w, int h);
 #ifdef NATIVEGUI_RENDERER_GL1
-int nui__rhi_gl1_init_window(NuiRhiDevice* r, GW_Window* win);
+int nui__rhi_gl1_init_window(NuiRhiDevice* r, NuiWindow* win);
 #endif
 
 // 2D layer teardown, called by nui_rhi_destroy_device.

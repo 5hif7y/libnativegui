@@ -33,7 +33,7 @@ typedef enum {
 } NuiInputEventType;
 
 // Key codes (data.key.keycode): Win32 virtual-key codes, the same values as
-// libnativegui's GW_KEY_*. Letters are 'A'..'Z' and digits '0'..'9' whatever
+// libnativegui's NUI_EVT_KEY_*. Letters are 'A'..'Z' and digits '0'..'9' whatever
 // the case; the typed text comes as NUI_INPUT_EVENT_TEXT_INPUT.
 #define NUI_INPUT_KEY_BACKSPACE 0x08
 #define NUI_INPUT_KEY_TAB       0x09
@@ -52,7 +52,7 @@ typedef enum {
 #define NUI_INPUT_KEY_DELETE    0x2E
 #define NUI_INPUT_KEY_F1        0x70   // F1..F12 = 0x70..0x7B
 
-// Modifiers (data.key.mod, data.mouse_btn.mod): the same bits as GW_MOD_*.
+// Modifiers (data.key.mod, data.mouse_btn.mod): the same bits as NUI_EVT_MOD_*.
 #define NUI_INPUT_MOD_SHIFT     (1 << 0)
 #define NUI_INPUT_MOD_CTRL      (1 << 1)
 #define NUI_INPUT_MOD_ALT       (1 << 2)

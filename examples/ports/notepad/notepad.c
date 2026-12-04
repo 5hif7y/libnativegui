@@ -3,7 +3,7 @@
  * "unsaved changes" prompt. Uses the native dialogs (Win32) or the
  * built-in LibGW ones (X11). UTF-8 files. Font: $NUI_FONT or a monospace
  * system font. */
-#include "gw.h"
+#include "nui.h"
 #include "../port_font.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -37,7 +37,7 @@ int mouse_y = 0;
 int file_menu_open = 0;
 int hovered_menu_idx = -1; // -1 = none, 0 = Nuevo, 1 = Abrir, 2 = Guardar, 3 = Salir
 
-GW_Font* editor_font = NULL;
+NuiFont* editor_font = NULL;
 
 // Initialize a line
 void line_init(Line* l) {
@@ -148,13 +148,13 @@ int doc_load(const char* filepath) {
         Line* current = &doc_lines[doc_line_count - 1];
         
         // Convert UTF-8 buffer to wide string (never more wide chars than
-        // bytes; GW_UTF8ToWide returns the count with the terminator)
+        // bytes; nui_wsi_utf8_to_wide returns the count with the terminator)
         int wcap = len + 1;
         if (current->capacity < wcap) {
             current->capacity = wcap + 16;
             current->chars = (wchar_t*)realloc(current->chars, current->capacity * sizeof(wchar_t));
         }
-        int wlen = GW_UTF8ToWide(buffer, current->chars, current->capacity);
+        int wlen = nui_wsi_utf8_to_wide(buffer, current->chars, current->capacity);
         current->length = wlen > 0 ? wlen - 1 : 0; // excluding null terminator
         current->chars[current->length] = L'\0';
     }
@@ -186,7 +186,7 @@ int doc_save(const char* filepath) {
         int cap = l->length * 4 + 1;
         char* utf8_str = (char*)malloc(cap);
         if (utf8_str) {
-            if (GW_WideToUTF8(l->chars, utf8_str, cap) > 0) fputs(utf8_str, f);
+            if (nui_wsi_wide_to_utf8(l->chars, utf8_str, cap) > 0) fputs(utf8_str, f);
             free(utf8_str);
         }
         
@@ -202,12 +202,12 @@ int doc_save(const char* filepath) {
 }
 
 // Render the application interface
-void draw_editor(GW_Window* win) {
+void draw_editor(NuiWindow* win) {
     int w, h;
-    GW_GetWindowSize(win, &w, &h);
+    nui_wsi_get_window_size(win, &w, &h);
     
     // 1. Clear background of text area (Dark Gray)
-    GW_Clear(win, 0x1E1E1E);
+    nui_gfx_clear(win, 0x1E1E1E);
     
     // 2. Draw text lines
     int visible_lines = (h - 30 - 22) / 24; // Line height is roughly 24 pixels
@@ -220,7 +220,7 @@ void draw_editor(GW_Window* win) {
         
         // Draw the text
         if (l->length > scroll_x) {
-            GW_DrawText(win, editor_font, 10, draw_y, l->chars + scroll_x, 0xD4D4D4);
+            nui_gfx_draw_text(win, editor_font, 10, draw_y, l->chars + scroll_x, 0xD4D4D4);
         }
         
         // Draw cursor if it's on this line
@@ -233,31 +233,31 @@ void draw_editor(GW_Window* win) {
                     wchar_t* sub = (wchar_t*)malloc((cursor_char_offset + 1) * sizeof(wchar_t));
                     wcsncpy(sub, l->chars + scroll_x, cursor_char_offset);
                     sub[cursor_char_offset] = L'\0';
-                    GW_MeasureText(editor_font, sub, &offset_x, NULL);
+                    nui_gfx_measure_text(editor_font, sub, &offset_x, NULL);
                     free(sub);
                 }
                 
                 // Draw cursor as a thin vertical line (Soft Blue)
-                GW_FillRect(win, 10 + offset_x, draw_y, 2, 20, 0x569CD6);
+                nui_gfx_fill_rect(win, 10 + offset_x, draw_y, 2, 20, 0x569CD6);
             }
         }
     }
     
     // 3. Draw Menu Bar (overwrites text spilling upwards)
-    GW_FillRect(win, 0, 0, w, 30, 0x252526);
-    GW_DrawLine(win, 0, 29, w, 29, 0x3E3E3F);
+    nui_gfx_fill_rect(win, 0, 0, w, 30, 0x252526);
+    nui_gfx_draw_line(win, 0, 29, w, 29, 0x3E3E3F);
     
     // Menu item "Archivo"
     int file_menu_hovered = (mouse_x >= 0 && mouse_x < 80 && mouse_y >= 0 && mouse_y < 30);
     if (file_menu_hovered || file_menu_open) {
-        GW_FillRect(win, 0, 0, 80, 29, 0x3C3C3C);
+        nui_gfx_fill_rect(win, 0, 0, 80, 29, 0x3C3C3C);
     }
     int m_tw = 0, m_th = 0;
-    GW_MeasureText(editor_font, L"Archivo", &m_tw, &m_th);
-    GW_DrawText(win, editor_font, (80 - m_tw) / 2, (29 - m_th) / 2, L"Archivo", 0xFFFFFF);
+    nui_gfx_measure_text(editor_font, L"Archivo", &m_tw, &m_th);
+    nui_gfx_draw_text(win, editor_font, (80 - m_tw) / 2, (29 - m_th) / 2, L"Archivo", 0xFFFFFF);
     
     // 4. Draw Status Bar (overwrites text spilling downwards)
-    GW_FillRect(win, 0, h - 22, w, 22, 0x007ACC);
+    nui_gfx_fill_rect(win, 0, h - 22, w, 22, 0x007ACC);
     
     // Status text
     wchar_t status_text[256];
@@ -267,53 +267,53 @@ void draw_editor(GW_Window* win) {
     else filename++; // skip slash
     
     wchar_t wfilename[128];
-    GW_UTF8ToWide(filename, wfilename, 128);
+    nui_wsi_utf8_to_wide(filename, wfilename, 128);
     
     swprintf(status_text, 256, L"%ls%ls  |  Lín: %d, Col: %d", wfilename, is_dirty ? L" *" : L"", cursor_line + 1, cursor_col);
     int s_tw = 0, s_th = 0;
-    GW_MeasureText(editor_font, status_text, &s_tw, &s_th);
-    GW_DrawText(win, editor_font, 10, (h - 22) + (22 - s_th) / 2, status_text, 0xFFFFFF);
+    nui_gfx_measure_text(editor_font, status_text, &s_tw, &s_th);
+    nui_gfx_draw_text(win, editor_font, 10, (h - 22) + (22 - s_th) / 2, status_text, 0xFFFFFF);
     
     // 5. Draw Dropdown Menu if open
     if (file_menu_open) {
         // Dropdown box background (Dark slate)
-        GW_FillRect(win, 0, 30, 150, 120, 0x252526);
-        GW_DrawRect(win, 0, 30, 150, 120, 0x3E3E3F);
+        nui_gfx_fill_rect(win, 0, 30, 150, 120, 0x252526);
+        nui_gfx_draw_rect(win, 0, 30, 150, 120, 0x3E3E3F);
         
         const wchar_t* items[] = { L"Nuevo", L"Abrir...", L"Guardar", L"Salir" };
         for (int i = 0; i < 4; i++) {
             int item_y = 30 + i * 30;
             int is_hovered = (mouse_x >= 0 && mouse_x < 150 && mouse_y >= item_y && mouse_y < item_y + 30);
             if (is_hovered) {
-                GW_FillRect(win, 1, item_y, 148, 29, 0x007ACC); // Highlight blue
+                nui_gfx_fill_rect(win, 1, item_y, 148, 29, 0x007ACC); // Highlight blue
                 hovered_menu_idx = i;
             }
             int i_tw = 0, i_th = 0;
-            GW_MeasureText(editor_font, items[i], &i_tw, &i_th);
-            GW_DrawText(win, editor_font, 15, item_y + (30 - i_th) / 2, items[i], 0xFFFFFF);
+            nui_gfx_measure_text(editor_font, items[i], &i_tw, &i_th);
+            nui_gfx_draw_text(win, editor_font, 15, item_y + (30 - i_th) / 2, items[i], 0xFFFFFF);
         }
     }
 }
 
-static int window_height(GW_Window* win) {
+static int window_height(NuiWindow* win) {
     int w, h;
-    GW_GetWindowSize(win, &w, &h);
+    nui_wsi_get_window_size(win, &w, &h);
     return h;
 }
 
 // Text lines that fit between the menu bar (30) and the status bar (22).
-static int visible_line_count(GW_Window* win) {
+static int visible_line_count(NuiWindow* win) {
     int n = (window_height(win) - 30 - 22) / 24;
     return n > 1 ? n : 1;
 }
 
 // Ask to save if document is modified
 // Returns: 0 = cancel operation, 1 = proceed without saving, 2 = saved and proceed
-int ask_save_if_dirty(GW_Window* win) {
+int ask_save_if_dirty(NuiWindow* win) {
     if (!is_dirty) return 1;
     
     const wchar_t* buttons[] = { L"Guardar", L"No guardar", L"Cancelar" };
-    int choice = GW_ShowMessageBox(win, "Notepad", L"¿Desea guardar los cambios?", buttons, 3);
+    int choice = nui_wsi_show_message_box(win, "Notepad", L"¿Desea guardar los cambios?", buttons, 3);
     
     if (choice == 2) {
         return 0; // Cancel
@@ -324,10 +324,10 @@ int ask_save_if_dirty(GW_Window* win) {
     
     // Guardar
     if (current_filepath[0] == '\0') {
-        char* path = GW_ShowSaveFileDialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
+        char* path = nui_wsi_show_save_file_dialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
         if (path) {
             doc_save(path);
-            GW_Free(path);
+            nui_wsi_free(path);
             return 2;
         } else {
             return 0; // User cancelled save dialog -> cancel operation
@@ -339,45 +339,45 @@ int ask_save_if_dirty(GW_Window* win) {
 }
 
 int main(int argc, char** argv) {
-    GW_Window* win = GW_CreateWindow("LibGW Notepad Clone", 800, 600);
+    NuiWindow* win = nui_wsi_create_window("LibGW Notepad Clone", 800, 600);
     if (!win) {
         return 1;
     }
     
     editor_font = port_load_font(NULL, 16.0f, PORT_FONT_MONO);
     if (!editor_font) {
-        GW_DestroyWindow(win);
+        nui_wsi_destroy_window(win);
         return 1;
     }
     
     doc_reset();
-    GW_ShowWindow(win, 1);
+    nui_wsi_show_window(win, 1);
     
     // Initial draw
     draw_editor(win);
-    GW_Present(win);
+    nui_wsi_present(win);
     
-    GW_Event event;
+    NuiEvent event;
     int running = 1;
     
-    while (running && GW_WaitEvent(&event)) {
+    while (running && nui_evt_wait(&event)) {
         int needs_redraw = 0;
         
         switch (event.type) {
-            case GW_EVENT_QUIT: {
+            case NUI_EVT_TYPE_QUIT: {
                 if (ask_save_if_dirty(win)) {
                     running = 0;
                 }
                 break;
             }
             
-            case GW_EVENT_WINDOW_EXPOSE:
-            case GW_EVENT_WINDOW_RESIZE: {
+            case NUI_EVT_TYPE_WINDOW_EXPOSE:
+            case NUI_EVT_TYPE_WINDOW_RESIZE: {
                 needs_redraw = 1;
                 break;
             }
             
-            case GW_EVENT_MOUSE_MOTION: {
+            case NUI_EVT_TYPE_MOUSE_MOTION: {
                 mouse_x = event.mouse_motion.x;
                 mouse_y = event.mouse_motion.y;
                 
@@ -397,7 +397,7 @@ int main(int argc, char** argv) {
                 break;
             }
             
-            case GW_EVENT_MOUSE_BUTTON_DOWN: {
+            case NUI_EVT_TYPE_MOUSE_BUTTON_DOWN: {
                 if (event.mouse_button.button == 1) { // Left click
                     int x = event.mouse_button.x;
                     int y = event.mouse_button.y;
@@ -412,18 +412,18 @@ int main(int argc, char** argv) {
                                 }
                             } else if (item == 1) { // Abrir
                                 if (ask_save_if_dirty(win)) {
-                                    char* path = GW_ShowOpenFileDialog(win, "Abrir archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
+                                    char* path = nui_wsi_show_open_file_dialog(win, "Abrir archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
                                     if (path) {
                                         doc_load(path);
-                                        GW_Free(path);
+                                        nui_wsi_free(path);
                                     }
                                 }
                             } else if (item == 2) { // Guardar
                                 if (current_filepath[0] == '\0') {
-                                    char* path = GW_ShowSaveFileDialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
+                                    char* path = nui_wsi_show_save_file_dialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
                                     if (path) {
                                         doc_save(path);
-                                        GW_Free(path);
+                                        nui_wsi_free(path);
                                     }
                                 } else {
                                     doc_save(current_filepath);
@@ -460,7 +460,7 @@ int main(int argc, char** argv) {
                                             wchar_t* sub = (wchar_t*)malloc((col + 1) * sizeof(wchar_t));
                                             wcsncpy(sub, l->chars, col);
                                             sub[col] = L'\0';
-                                            GW_MeasureText(editor_font, sub, &width_to_col, NULL);
+                                            nui_gfx_measure_text(editor_font, sub, &width_to_col, NULL);
                                             free(sub);
                                         }
                                         int dist = abs(width_to_col - click_x);
@@ -479,7 +479,7 @@ int main(int argc, char** argv) {
                 break;
             }
             
-            case GW_EVENT_TEXT_INPUT: {
+            case NUI_EVT_TYPE_TEXT_INPUT: {
                 if (file_menu_open) break;
                 
                 wchar_t ch = event.text.character;
@@ -492,16 +492,16 @@ int main(int argc, char** argv) {
                     
                     // Horizontal scroll tracking
                     int w, h;
-                    GW_GetWindowSize(win, &w, &h);
+                    nui_wsi_get_window_size(win, &w, &h);
                     int text_w = 0;
-                    GW_MeasureText(editor_font, doc_lines[cursor_line].chars, &text_w, NULL);
+                    nui_gfx_measure_text(editor_font, doc_lines[cursor_line].chars, &text_w, NULL);
                     // If cursor goes off screen, scroll
                     int cursor_pos_x = 0;
                     if (cursor_col > 0) {
                         wchar_t* sub = (wchar_t*)malloc((cursor_col + 1) * sizeof(wchar_t));
                         wcsncpy(sub, doc_lines[cursor_line].chars, cursor_col);
                         sub[cursor_col] = L'\0';
-                        GW_MeasureText(editor_font, sub, &cursor_pos_x, NULL);
+                        nui_gfx_measure_text(editor_font, sub, &cursor_pos_x, NULL);
                         free(sub);
                     }
                     if (cursor_pos_x - (scroll_x * 8) > w - 40) { // simple estimation
@@ -511,9 +511,9 @@ int main(int argc, char** argv) {
                 break;
             }
             
-            case GW_EVENT_KEY_DOWN: {
+            case NUI_EVT_TYPE_KEY_DOWN: {
                 if (file_menu_open) {
-                    if (event.key.keycode == GW_KEY_ESCAPE) {
+                    if (event.key.keycode == NUI_EVT_KEY_ESCAPE) {
                         file_menu_open = 0;
                         needs_redraw = 1;
                     }
@@ -523,26 +523,26 @@ int main(int argc, char** argv) {
                 int key = event.key.keycode;
                 int mods = event.key.mod;
                 
-                if (mods & GW_MOD_CTRL) {
+                if (mods & NUI_EVT_MOD_CTRL) {
                     // Control shortcuts
                     if (key == 'N' || key == 'n') {
                         if (ask_save_if_dirty(win)) doc_reset();
                         needs_redraw = 1;
                     } else if (key == 'O' || key == 'o') {
                         if (ask_save_if_dirty(win)) {
-                            char* path = GW_ShowOpenFileDialog(win, "Abrir archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
+                            char* path = nui_wsi_show_open_file_dialog(win, "Abrir archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
                             if (path) {
                                 doc_load(path);
-                                GW_Free(path);
+                                nui_wsi_free(path);
                             }
                         }
                         needs_redraw = 1;
                     } else if (key == 'S' || key == 's') {
                         if (current_filepath[0] == '\0') {
-                            char* path = GW_ShowSaveFileDialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
+                            char* path = nui_wsi_show_save_file_dialog(win, "Guardar archivo", "Archivos de texto (*.txt)|*.txt|Todos los archivos (*.*)|*.*");
                             if (path) {
                                 doc_save(path);
-                                GW_Free(path);
+                                nui_wsi_free(path);
                             }
                         } else {
                             doc_save(current_filepath);
@@ -552,7 +552,7 @@ int main(int argc, char** argv) {
                     break;
                 }
                 
-                if (key == GW_KEY_LEFT) {
+                if (key == NUI_EVT_KEY_LEFT) {
                     if (cursor_col > 0) {
                         cursor_col--;
                     } else if (cursor_line > 0) {
@@ -560,7 +560,7 @@ int main(int argc, char** argv) {
                         cursor_col = doc_lines[cursor_line].length;
                     }
                     needs_redraw = 1;
-                } else if (key == GW_KEY_RIGHT) {
+                } else if (key == NUI_EVT_KEY_RIGHT) {
                     if (cursor_col < doc_lines[cursor_line].length) {
                         cursor_col++;
                     } else if (cursor_line < doc_line_count - 1) {
@@ -568,7 +568,7 @@ int main(int argc, char** argv) {
                         cursor_col = 0;
                     }
                     needs_redraw = 1;
-                } else if (key == GW_KEY_UP) {
+                } else if (key == NUI_EVT_KEY_UP) {
                     if (cursor_line > 0) {
                         cursor_line--;
                         if (cursor_col > doc_lines[cursor_line].length) {
@@ -576,7 +576,7 @@ int main(int argc, char** argv) {
                         }
                     }
                     needs_redraw = 1;
-                } else if (key == GW_KEY_DOWN) {
+                } else if (key == NUI_EVT_KEY_DOWN) {
                     if (cursor_line < doc_line_count - 1) {
                         cursor_line++;
                         if (cursor_col > doc_lines[cursor_line].length) {
@@ -584,13 +584,13 @@ int main(int argc, char** argv) {
                         }
                     }
                     needs_redraw = 1;
-                } else if (key == GW_KEY_HOME) {
+                } else if (key == NUI_EVT_KEY_HOME) {
                     cursor_col = 0;
                     needs_redraw = 1;
-                } else if (key == GW_KEY_END) {
+                } else if (key == NUI_EVT_KEY_END) {
                     cursor_col = doc_lines[cursor_line].length;
                     needs_redraw = 1;
-                } else if (key == GW_KEY_ENTER) {
+                } else if (key == NUI_EVT_KEY_ENTER) {
                     // Split line
                     Line* cur = &doc_lines[cursor_line];
                     doc_insert_line(cursor_line + 1);
@@ -614,7 +614,7 @@ int main(int argc, char** argv) {
                     cursor_col = 0;
                     is_dirty = 1;
                     needs_redraw = 1;
-                } else if (key == GW_KEY_BACKSPACE) {
+                } else if (key == NUI_EVT_KEY_BACKSPACE) {
                     Line* cur = &doc_lines[cursor_line];
                     if (cursor_col > 0) {
                         line_delete_char(cur, cursor_col - 1);
@@ -644,7 +644,7 @@ int main(int argc, char** argv) {
                         is_dirty = 1;
                         needs_redraw = 1;
                     }
-                } else if (key == GW_KEY_DELETE) {
+                } else if (key == NUI_EVT_KEY_DELETE) {
                     Line* cur = &doc_lines[cursor_line];
                     if (cursor_col < cur->length) {
                         line_delete_char(cur, cursor_col);
@@ -666,13 +666,13 @@ int main(int argc, char** argv) {
                         is_dirty = 1;
                         needs_redraw = 1;
                     }
-                } else if (key == GW_KEY_PAGEUP) {
+                } else if (key == NUI_EVT_KEY_PAGEUP) {
                     int visible_lines = visible_line_count(win);
                     cursor_line -= visible_lines;
                     if (cursor_line < 0) cursor_line = 0;
                     cursor_col = doc_lines[cursor_line].length < cursor_col ? doc_lines[cursor_line].length : cursor_col;
                     needs_redraw = 1;
-                } else if (key == GW_KEY_PAGEDOWN) {
+                } else if (key == NUI_EVT_KEY_PAGEDOWN) {
                     int visible_lines = visible_line_count(win);
                     cursor_line += visible_lines;
                     if (cursor_line >= doc_line_count) cursor_line = doc_line_count - 1;
@@ -699,12 +699,12 @@ int main(int argc, char** argv) {
         
         if (needs_redraw) {
             draw_editor(win);
-            GW_Present(win);
+            nui_wsi_present(win);
         }
     }
     
-    GW_FreeFont(editor_font);
-    GW_DestroyWindow(win);
+    nui_gfx_free_font(editor_font);
+    nui_wsi_destroy_window(win);
     
     // Free global doc memory
     for (int i = 0; i < doc_line_count; i++) {

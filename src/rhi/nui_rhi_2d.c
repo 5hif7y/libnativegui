@@ -518,7 +518,7 @@ void nui_rhi2d_draw_texture(NuiRhiDevice* r, NuiRhiTexture* tex, float x, float 
     textured_quad(d, tex, x1, y1, x2, y2, c);
 }
 
-void nui_rhi2d_draw_text(NuiRhiDevice* r, GW_Font* font, const char* utf8, float x, float y, NuiRhiColor color) {
+void nui_rhi2d_draw_text(NuiRhiDevice* r, NuiFont* font, const char* utf8, float x, float y, NuiRhiColor color) {
     R2D* d = frame_2d(r);
     if (!d || !font || !utf8 || !*utf8) return;
     int tw = 0, th = 0;

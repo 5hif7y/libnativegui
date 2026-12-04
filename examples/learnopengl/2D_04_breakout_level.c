@@ -30,23 +30,23 @@ static NuiRhiColor brick_color(int type) {
 
 int main(int argc, char* argv[]) {
     LoglOptions opt = logl_parse_args(argc, argv);
-    GW_Window* window = GW_CreateWindow("LearnOpenGL-style 2D_04 - Breakout level", 800, 600);
+    NuiWindow* window = nui_wsi_create_window("LearnOpenGL-style 2D_04 - Breakout level", 800, 600);
     if (!window) return 1;
     NuiRhiDevice* renderer = logl_create_renderer(window, &opt);
     if (!renderer) {
-        GW_DestroyWindow(window);
+        nui_wsi_destroy_window(window);
         return 1;
     }
-    GW_ShowWindow(window, 1);
+    nui_wsi_show_window(window, 1);
 
     NuiRhiColor bg = { 10, 10, 10, 255 };
     NuiRhiColor outline = { 0, 0, 0, 255 };
 
-    GW_Event ev;
-    while (GW_WaitEvent(&ev)) {
-        if (ev.type == GW_EVENT_QUIT) break;
-        if (ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == GW_KEY_ESCAPE) break;
-        if (ev.type != GW_EVENT_WINDOW_EXPOSE && ev.type != GW_EVENT_WINDOW_RESIZE) continue;
+    NuiEvent ev;
+    while (nui_evt_wait(&ev)) {
+        if (ev.type == NUI_EVT_TYPE_QUIT) break;
+        if (ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == NUI_EVT_KEY_ESCAPE) break;
+        if (ev.type != NUI_EVT_TYPE_WINDOW_EXPOSE && ev.type != NUI_EVT_TYPE_WINDOW_RESIZE) continue;
 
         int win_w, win_h;
         nui_rhi_get_size(renderer, &win_w, &win_h);
@@ -67,6 +67,6 @@ int main(int argc, char* argv[]) {
     }
 
     nui_rhi_destroy_device(renderer);
-    GW_DestroyWindow(window);
+    nui_wsi_destroy_window(window);
     return 0;
 }

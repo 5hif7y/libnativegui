@@ -30,7 +30,7 @@ typedef struct {
 } GW_Splitter;
 
 // El usuario llama a esta función que dibuja el separador y actualiza 'split_position' si se arrastra.
-void GW_DrawAndHandleSplitter(GW_Window* win, GW_Splitter* splitter, int mouse_x, int mouse_y, int mouse_down);
+void GW_DrawAndHandleSplitter(NuiWindow* win, GW_Splitter* splitter, int mouse_x, int mouse_y, int mouse_down);
 ```
 Con esto, el usuario simplemente crea el *struct* y deja que la librería maneje el *hit-box* (los ±5 píxeles) y el cambio del cursor al icono de redimensión.
 
@@ -51,7 +51,7 @@ typedef struct {
 } GW_Scrollbar;
 
 // Dibuja la barra gris y la "pestaña" interactiva. Retorna true si el scroll cambió.
-int GW_DrawAndHandleScrollbar(GW_Window* win, GW_Scrollbar* sb, int mx, int my, int m_down, int m_wheel);
+int GW_DrawAndHandleScrollbar(NuiWindow* win, GW_Scrollbar* sb, int mx, int my, int m_down, int m_wheel);
 ```
 Esto eliminaría docenas de líneas de código matemático complejo para calcular el tamaño de la pestaña del scroll (`thumb_size = view_size / content_size`) en cada aplicación.
 
@@ -74,7 +74,7 @@ typedef struct {
 
 // Retorna true si la selección cambió. 
 // Gestiona el dibujo Z-Index superpuesto automáticamente.
-int GW_DrawAndHandleComboBox(GW_Window* win, GW_ComboBox* combo, GW_Font* font, int mx, int my, int clicked);
+int GW_DrawAndHandleComboBox(NuiWindow* win, GW_ComboBox* combo, NuiFont* font, int mx, int my, int clicked);
 ```
 
 ### Conclusión Estratégica

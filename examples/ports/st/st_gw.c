@@ -1,11 +1,11 @@
 /* st_gw: a minimal terminal on LibGW, after suckless st
  * (https://st.suckless.org/). It shares no code with st: a fixed 100x30
  * grid, an ANSI subset (cursor moves, erase, 8 colors) and the shell from
- * GW_SpawnProcess (pipes + CREATE_NO_WINDOW on Win32, forkpty on X11).
+ * nui_wsi_spawn_process (pipes + CREATE_NO_WINDOW on Win32, forkpty on X11).
  * Shell: $NUI_SHELL (or the old $GW_SHELL), else %COMSPEC% / $SHELL.
  * Font: $NUI_FONT or a monospace system font. st's MIT/X LICENSE is kept
  * in this folder. */
-#include "gw.h"
+#include "nui.h"
 #include "../port_font.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -291,17 +291,17 @@ void parse_char(wchar_t ch) {
     }
 }
 
-void draw_terminal(GW_Window* win, GW_Font* font) {
+void draw_terminal(NuiWindow* win, NuiFont* font) {
     int w, h;
-    GW_GetWindowSize(win, &w, &h);
+    nui_wsi_get_window_size(win, &w, &h);
     
     // Clear entire window surface first
-    GW_Clear(win, 0x1E1E1E);
+    nui_gfx_clear(win, 0x1E1E1E);
     
     // Draw cells
     int char_w = 9;
     int char_h = 20;
-    GW_MeasureText(font, L"A", &char_w, &char_h);
+    nui_gfx_measure_text(font, L"A", &char_w, &char_h);
     
     // Adjust font line gap size if needed
     if (char_h <= 0) char_h = 20;
@@ -316,22 +316,22 @@ void draw_terminal(GW_Window* win, GW_Font* font) {
             if (draw_x >= w) break;
             
             // Draw cell background
-            GW_FillRect(win, draw_x, draw_y, char_w, char_h, bg_grid[r][c]);
+            nui_gfx_fill_rect(win, draw_x, draw_y, char_w, char_h, bg_grid[r][c]);
             
             // Draw character
             wchar_t cell_str[2] = { grid[r][c], L'\0' };
             if (cell_str[0] != L' ') {
-                GW_DrawText(win, font, draw_x, draw_y, cell_str, fg_grid[r][c]);
+                nui_gfx_draw_text(win, font, draw_x, draw_y, cell_str, fg_grid[r][c]);
             }
         }
     }
     
     // Draw terminal cursor
     if (cursor_x >= 0 && cursor_x < MAX_COLS && cursor_y >= 0 && cursor_y < MAX_ROWS) {
-        GW_FillRect(win, cursor_x * char_w, cursor_y * char_h, char_w, char_h, 0x569CD6);
+        nui_gfx_fill_rect(win, cursor_x * char_w, cursor_y * char_h, char_w, char_h, 0x569CD6);
         wchar_t cell_str[2] = { grid[cursor_y][cursor_x], L'\0' };
         if (cell_str[0] != L' ') {
-            GW_DrawText(win, font, cursor_x * char_w, cursor_y * char_h, cell_str, 0x1E1E1E);
+            nui_gfx_draw_text(win, font, cursor_x * char_w, cursor_y * char_h, cell_str, 0x1E1E1E);
         }
     }
 }
@@ -351,122 +351,122 @@ int main(int argc, char** argv) {
     }
     
     // 2. Search path for the shell executable
-    char* resolved_path = GW_SearchPath(env_shell);
+    char* resolved_path = nui_wsi_search_path(env_shell);
     if (!resolved_path) {
         wchar_t wshell[256];
         wchar_t error_msg[512];
-        GW_UTF8ToWide(env_shell, wshell, 256);
+        nui_wsi_utf8_to_wide(env_shell, wshell, 256);
         swprintf(error_msg, 512, L"Error: No se encontró la shell '%ls' en las rutas del PATH.", wshell);
-        GW_ShowMessageBox(NULL, "Error de Ejecución", error_msg, NULL, 1);
+        nui_wsi_show_message_box(NULL, "Error de Ejecución", error_msg, NULL, 1);
         return 1;
     }
     free(resolved_path);
 
     // 3. Create window
-    GW_Window* win = GW_CreateWindow("LibGW Terminal (st clone)", 900, 600);
+    NuiWindow* win = nui_wsi_create_window("LibGW Terminal (st clone)", 900, 600);
     if (!win) {
         return 1;
     }
 
-    GW_Font* font = port_load_font(NULL, 16.0f, PORT_FONT_MONO);
+    NuiFont* font = port_load_font(NULL, 16.0f, PORT_FONT_MONO);
     if (!font) {
-        GW_DestroyWindow(win);
+        nui_wsi_destroy_window(win);
         return 1;
     }
     
     clear_screen();
     
     // 4. Spawn PTY process
-    GW_Process* proc = GW_SpawnProcess(env_shell);
+    NuiProcess* proc = nui_wsi_spawn_process(env_shell);
     if (!proc) {
-        GW_ShowMessageBox(win, "Error", L"No se pudo iniciar el proceso de la shell.", NULL, 1);
-        GW_FreeFont(font);
-        GW_DestroyWindow(win);
+        nui_wsi_show_message_box(win, "Error", L"No se pudo iniciar el proceso de la shell.", NULL, 1);
+        nui_gfx_free_font(font);
+        nui_wsi_destroy_window(win);
         return 1;
     }
     
-    GW_ShowWindow(win, 1);
+    nui_wsi_show_window(win, 1);
     
     // Initial draw
     draw_terminal(win, font);
-    GW_Present(win);
+    nui_wsi_present(win);
     
     int running = 1;
     int needs_redraw = 0;
     
     while (running) {
         // Poll GUI Events
-        GW_Event event;
-        while (GW_PollEvent(&event)) {
-            if (event.type == GW_EVENT_QUIT) {
+        NuiEvent event;
+        while (nui_evt_poll(&event)) {
+            if (event.type == NUI_EVT_TYPE_QUIT) {
                 running = 0;
-            } else if (event.type == GW_EVENT_WINDOW_EXPOSE) {
+            } else if (event.type == NUI_EVT_TYPE_WINDOW_EXPOSE) {
                 needs_redraw = 1;
-            } else if (event.type == GW_EVENT_TEXT_INPUT) {
+            } else if (event.type == NUI_EVT_TYPE_TEXT_INPUT) {
                 wchar_t ch = event.text.character;
                 if (ch >= 32 && ch != 127) {
                     wchar_t wstr[2] = { ch, L'\0' };
                     char utf8_buf[8];
-                    int bytes = GW_WideToUTF8(wstr, utf8_buf, sizeof(utf8_buf));
+                    int bytes = nui_wsi_wide_to_utf8(wstr, utf8_buf, sizeof(utf8_buf));
                     if (bytes > 1) {
-                        GW_WriteProcess(proc, utf8_buf, bytes - 1);
+                        nui_wsi_write_process(proc, utf8_buf, bytes - 1);
 #ifdef _WIN32
                         parse_char(ch);
                         needs_redraw = 1;
 #endif
                     }
                 }
-            } else if (event.type == GW_EVENT_KEY_DOWN) {
+            } else if (event.type == NUI_EVT_TYPE_KEY_DOWN) {
                 int key = event.key.keycode;
-                if (key == GW_KEY_ENTER) {
+                if (key == NUI_EVT_KEY_ENTER) {
 #ifdef _WIN32
-                    GW_WriteProcess(proc, "\r\n", 2);
+                    nui_wsi_write_process(proc, "\r\n", 2);
                     parse_char(L'\r');
                     parse_char(L'\n');
 #else
-                    GW_WriteProcess(proc, "\n", 1);
+                    nui_wsi_write_process(proc, "\n", 1);
 #endif
                     needs_redraw = 1;
-                } else if (key == GW_KEY_BACKSPACE) {
+                } else if (key == NUI_EVT_KEY_BACKSPACE) {
 #ifdef _WIN32
-                    GW_WriteProcess(proc, "\x08", 1);
+                    nui_wsi_write_process(proc, "\x08", 1);
                     if (cursor_x > 0) {
                         cursor_x--;
                         grid[cursor_y][cursor_x] = L' ';
                     }
 #else
-                    GW_WriteProcess(proc, "\x7f", 1);
+                    nui_wsi_write_process(proc, "\x7f", 1);
 #endif
                     needs_redraw = 1;
-                } else if (key == GW_KEY_TAB) {
-                    GW_WriteProcess(proc, "\t", 1);
+                } else if (key == NUI_EVT_KEY_TAB) {
+                    nui_wsi_write_process(proc, "\t", 1);
 #ifdef _WIN32
                     parse_char(L'\t');
 #endif
                     needs_redraw = 1;
-                } else if (key == GW_KEY_ESCAPE) {
-                    GW_WriteProcess(proc, "\033", 1);
-                } else if (key == GW_KEY_UP) {
-                    GW_WriteProcess(proc, "\033[A", 3);
-                } else if (key == GW_KEY_DOWN) {
-                    GW_WriteProcess(proc, "\033[B", 3);
-                } else if (key == GW_KEY_RIGHT) {
-                    GW_WriteProcess(proc, "\033[C", 3);
-                } else if (key == GW_KEY_LEFT) {
-                    GW_WriteProcess(proc, "\033[D", 3);
-                } else if (key == GW_KEY_DELETE) {
-                    GW_WriteProcess(proc, "\033[3~", 4);
-                } else if (key == GW_KEY_HOME) {
-                    GW_WriteProcess(proc, "\033[H", 3);
-                } else if (key == GW_KEY_END) {
-                    GW_WriteProcess(proc, "\033[F", 3);
+                } else if (key == NUI_EVT_KEY_ESCAPE) {
+                    nui_wsi_write_process(proc, "\033", 1);
+                } else if (key == NUI_EVT_KEY_UP) {
+                    nui_wsi_write_process(proc, "\033[A", 3);
+                } else if (key == NUI_EVT_KEY_DOWN) {
+                    nui_wsi_write_process(proc, "\033[B", 3);
+                } else if (key == NUI_EVT_KEY_RIGHT) {
+                    nui_wsi_write_process(proc, "\033[C", 3);
+                } else if (key == NUI_EVT_KEY_LEFT) {
+                    nui_wsi_write_process(proc, "\033[D", 3);
+                } else if (key == NUI_EVT_KEY_DELETE) {
+                    nui_wsi_write_process(proc, "\033[3~", 4);
+                } else if (key == NUI_EVT_KEY_HOME) {
+                    nui_wsi_write_process(proc, "\033[H", 3);
+                } else if (key == NUI_EVT_KEY_END) {
+                    nui_wsi_write_process(proc, "\033[F", 3);
                 }
             }
         }
         
         // Read shell output
         char read_buf[2048];
-        int bytes = GW_ReadProcess(proc, read_buf, sizeof(read_buf));
+        int bytes = nui_wsi_read_process(proc, read_buf, sizeof(read_buf));
         if (bytes < 0) {
             // Process terminated
             running = 0;
@@ -482,7 +482,7 @@ int main(int argc, char** argv) {
         
         if (needs_redraw) {
             draw_terminal(win, font);
-            GW_Present(win);
+            nui_wsi_present(win);
             needs_redraw = 0;
         }
         
@@ -494,9 +494,9 @@ int main(int argc, char** argv) {
         #endif
     }
     
-    GW_CloseProcess(proc);
-    GW_FreeFont(font);
-    GW_DestroyWindow(win);
+    nui_wsi_close_process(proc);
+    nui_gfx_free_font(font);
+    nui_wsi_destroy_window(win);
     
     return 0;
 }

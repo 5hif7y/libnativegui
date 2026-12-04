@@ -1,0 +1,135 @@
+#ifndef NUI_INTERNAL_H
+#define NUI_INTERNAL_H
+
+#include "nui.h"
+
+// Define NuiWindow internally to be shared by backends
+struct NuiWindow {
+    uint32_t* backbuffer;
+    int width;
+    int height;
+
+#ifdef _WIN32
+    void* hwnd; // HWND
+    void* hdc;  // HDC
+    void* hbitmap; // HBITMAP for double buffering/blitting
+    void* old_bitmap;
+    void* mem_dc;
+    void* icon_big;   // HICON set by nui_wsi_set_window_icon (owned)
+    void* icon_small;
+    void* cursor;     // HCURSOR shown over the client area (shared, not owned)
+#else
+    void* dpy;      // Display*
+    unsigned long win; // Window
+    void* gc;       // GC
+    void* ximage;   // XImage*
+    void* xic;      // XIC of the input method (NULL without one)
+#endif
+
+    // Extensions (feat/portmaster-ui)
+    int clip_set;                  // 0 = whole window
+    int clip_x, clip_y, clip_w, clip_h;
+    int wheel_mode;                // NUI_EVT_WHEEL_AS_KEYS / NUI_EVT_WHEEL_EVENTS
+    int min_w, min_h;              // nui_wsi_set_min_window_size (client size)
+    volatile long wakeup_pending;  // a nui_evt_wakeup is on its way (atomic access only)
+};
+
+#ifndef _WIN32
+// X11: queues an event (ev.window must be set), e.g. from a modal loop.
+void nui__wsi_x11_push_event(NuiEvent ev);
+// X11: extension hooks get every X event first (an XEvent*); returning 1
+// consumes it. Used by the clipboard and the tray icon (nui_wsi_x11_ext.c).
+typedef int (*nui__wsi_x11_event_hook)(void* xevent);
+void nui__wsi_x11_add_event_hook(nui__wsi_x11_event_hook hook);
+#endif
+
+#ifdef _WIN32
+// Private window messages of the Win32 backend (WM_APP + n).
+#define NUI__WSI_WM_USER_EVENT (0x8000 + 1)
+#define NUI__WSI_WM_TRAY       (0x8000 + 2)
+#endif
+
+// Effective drawing bounds [x1, x2) x [y1, y2): the window, intersected
+// with the clip rectangle when one is set. Returns 0 if empty.
+static inline int nui__gfx_draw_bounds(const NuiWindow* win, int* x1, int* y1, int* x2, int* y2) {
+    int bx1 = 0, by1 = 0, bx2 = win->width, by2 = win->height;
+    if (win->clip_set) {
+        if (win->clip_x > bx1) bx1 = win->clip_x;
+        if (win->clip_y > by1) by1 = win->clip_y;
+        if (win->clip_x + win->clip_w < bx2) bx2 = win->clip_x + win->clip_w;
+        if (win->clip_y + win->clip_h < by2) by2 = win->clip_y + win->clip_h;
+    }
+    *x1 = bx1; *y1 = by1; *x2 = bx2; *y2 = by2;
+    return bx1 < bx2 && by1 < by2;
+}
+
+// Blends src (0xAARRGGBB, alpha scaled by cov/255) over *dst; the result
+// is opaque (the backbuffer has no meaningful alpha).
+static inline void nui__gfx_blend_pixel(uint32_t* dst, uint32_t src, unsigned cov) {
+    unsigned a = ((src >> 24) & 0xFF) * cov / 255;
+    if (a == 0) return;
+    if (a >= 255) { *dst = 0xFF000000u | (src & 0x00FFFFFFu); return; }
+    uint32_t d = *dst;
+    unsigned ia = 255 - a;
+    unsigned r = (((src >> 16) & 0xFF) * a + ((d >> 16) & 0xFF) * ia) / 255;
+    unsigned g = (((src >> 8) & 0xFF) * a + ((d >> 8) & 0xFF) * ia) / 255;
+    unsigned b = ((src & 0xFF) * a + (d & 0xFF) * ia) / 255;
+    *dst = 0xFF000000u | (r << 16) | (g << 8) | b;
+}
+
+// Native event source of the platform backend (nui_wsi_win32.c / nui_wsi_x11.c),
+// bypassing nui_evt_set_backend; the public GW_*Event calls
+// (nui_evt_backend.c) dispatch to these or to the installed backend. wake is
+// an extra OS wait object (Win32 HANDLE, POSIX fd) that also ends a wait, or
+// NUI__EVT_NO_WAKE: when it fires the wait returns 0 with NUI_EVT_TYPE_NONE.
+// Without windows the X11 wait returns at once unless a wake object is given.
+#define NUI__EVT_NO_WAKE ((intptr_t)-1)
+int nui__evt_native_poll_event(NuiEvent* event);
+int nui__evt_native_wait_event(NuiEvent* event);
+int nui__evt_native_wait_event_timeout(NuiEvent* event, int timeout_ms, intptr_t wake);
+
+// nui_wsi_show_save_file_dialog_ex where the system dialog does not do it (X11):
+// appends "." ext to path when its file name (the last component) has no
+// extension. ext may start with '.'; NULL or "" = nothing to do. As in
+// Python's splitext, leading dots of the name do not start an extension
+// (".config" has none) and a trailing dot does ("notes." keeps its name).
+// Returns 1 if appended, 0 if left as it is, -1 if the result would not fit
+// in cap bytes (path unchanged).
+static inline int nui__wsi_append_default_ext(char* path, size_t cap, const char* ext) {
+    if (!path || !ext) return 0;
+    while (*ext == '.') ext++;
+    if (!*ext) return 0;
+    size_t len = 0, name = 0;
+    for (; path[len]; len++) {
+        if (path[len] == '/') name = len + 1;
+#ifdef _WIN32
+        if (path[len] == '\\' || path[len] == ':') name = len + 1;
+#endif
+    }
+    size_t i = name;
+    while (path[i] == '.') i++;
+    if (!path[i]) return 0; // no file name: "", "dir/", ".."
+    for (; path[i]; i++)
+        if (path[i] == '.') return 0;
+    size_t ext_len = 0;
+    while (ext[ext_len]) ext_len++;
+    if (len + 1 + ext_len + 1 > cap) return -1;
+    path[len] = '.';
+    for (size_t k = 0; k <= ext_len; k++) path[len + 1 + k] = ext[k];
+    return 1;
+}
+
+// Text backends (nui_gfx_draw.c). nui_gfx_load_font* use stb_truetype, or FreeType in a
+// library built with NATIVEGUI_FREETYPE (stb_truetype again for data that
+// FreeType cannot open). Lets tests compare both in one program.
+#define NUI__GFX_TEXT_STB       1
+#define NUI__GFX_TEXT_FREETYPE  2
+#define NUI__GFX_TEXT_HARFBUZZ  4  // FreeType text shaped with HarfBuzz
+int nui__gfx_text_backends(void);           // NUI__GFX_TEXT_* bits built into the library
+int nui__gfx_font_backend(NuiFont* font);   // NUI__GFX_TEXT_STB, or NUI__GFX_TEXT_FREETYPE [| NUI__GFX_TEXT_HARFBUZZ]
+// nui_gfx_load_font_from_memory with backend 0 (the default, as above), NUI__GFX_TEXT_STB
+// or NUI__GFX_TEXT_FREETYPE (NULL if not built in or FreeType cannot open it).
+NuiFont* nui__gfx_load_font_from_memory_with(const unsigned char* data, int len, float font_size, int backend);
+
+
+#endif // NUI_INTERNAL_H

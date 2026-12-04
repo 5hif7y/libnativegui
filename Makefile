@@ -1,19 +1,21 @@
 # MSVC NMake Makefile for LibGW-Graph consolidated library
 # Sources in src\, headers in include\; objects and the library go to the
-# repo root (as before).
+# repo root (as before). nui_gw_compat.obj exports the old GW_* / GWUI_*
+# symbols (CMake: NATIVEGUI_GW_COMPAT); drop it to build without them.
 
 CC = cl
 CFLAGS = /nologo /O2 /Iinclude /D_CRT_SECURE_NO_WARNINGS /D_USE_MATH_DEFINES /D_WIN32 /EHsc
 LIB_TOOL = lib
 
 OBJS = \
-    gw_win32.obj \
-    gw_win32_ext.obj \
-    gw_draw.obj \
+    nui_wsi_win32.obj \
+    nui_wsi_win32_ext.obj \
+    nui_gfx_draw.obj \
     nui_evt_backend.obj \
-    gw_shapes.obj \
-    gw_ui.obj \
+    nui_gfx_shapes.obj \
+    nui_ui.obj \
     nui_gapbuf.obj \
+    nui_gw_compat.obj \
     antialiasing.obj \
     analyse.obj \
     color.obj \

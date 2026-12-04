@@ -1,6 +1,6 @@
 # Desacoplamiento de Interacciones y Eventos (Uso opcional de `libnativeueis`)
 
-Actualmente, `libnativegui` procesa sus eventos de usuario a través de funciones monolíticas definidas en `gw.h` como `GW_WaitEvent(GW_Event*)` y `GW_PollEvent(GW_Event*)`. Si un proyecto utiliza `libnativeueis` para manejar la interacción de manera avanzada, se genera un solapamiento o una dependencia rígida si intentamos integrarlo a la fuerza.
+Actualmente, `libnativegui` procesa sus eventos de usuario a través de funciones monolíticas definidas en `nui.h` como `nui_evt_wait(NuiEvent*)` y `nui_evt_poll(NuiEvent*)`. Si un proyecto utiliza `libnativeueis` para manejar la interacción de manera avanzada, se genera un solapamiento o una dependencia rígida si intentamos integrarlo a la fuerza.
 
 Para hacer que `libnativeueis` sea una **dependencia completamente opcional**, debemos aplicar un patrón de diseño de **Inversión de Control (IoC)** o un **Adaptador basado en punteros a función (Callbacks)** en C.
 
@@ -9,16 +9,16 @@ Para hacer que `libnativeueis` sea una **dependencia completamente opcional**, d
 En lugar de codificar la captura de eventos OS directamente (o exigir el uso de una u otra librería), `libnativegui` debe definir una estructura de *backend* de eventos:
 
 ```c
-// En libnativegui/include/gw_events.h
+// En libnativegui/include/nui_evt_backend.h
 
 typedef struct {
-    int (*WaitEvent)(GW_Event* event);
-    int (*PollEvent)(GW_Event* event);
+    int (*WaitEvent)(NuiEvent* event);
+    int (*PollEvent)(NuiEvent* event);
     void* user_data; // Contexto opcional
-} GW_EventBackend;
+} NuiEventBackend;
 
 // Función para reemplazar el motor de eventos interno
-void GW_SetEventBackend(GW_EventBackend* backend);
+void nui_evt_set_backend(NuiEventBackend* backend);
 ```
 
 ### 1. Comportamiento por defecto (Standalone)
@@ -30,37 +30,37 @@ Cuando el usuario quiera usar `libnativeueis`, en el `main.c` de su aplicación 
 ```c
 // En main.c del proyecto cliente
 
-#include "gw.h"
+#include "nui.h"
 #include "libnativeueis.h" // Incluido SOLO en la app, NO en libnativegui
 
-// Adaptadores para encajar la firma de funciones de UEIS a GW_Event
-int UEIS_WaitEvent_Adapter(GW_Event* event) {
+// Adaptadores para encajar la firma de funciones de UEIS a NuiEvent
+int UEIS_WaitEvent_Adapter(NuiEvent* event) {
     UEIS_Event ue_event;
     int result = UEIS_WaitForNext(&ue_event);
     
-    // Traducir UEIS_Event a GW_Event...
+    // Traducir UEIS_Event a NuiEvent...
     // event->type = ue_event.type ...
     
     return result;
 }
 
 int main() {
-    GW_Window* win = GW_CreateWindow("My App", 800, 600);
+    NuiWindow* win = nui_wsi_create_window("My App", 800, 600);
     
     // 1. Inicializar el motor avanzado de eventos (UEIS)
     UEIS_Init();
     
     // 2. Crear la estructura adaptadora
-    GW_EventBackend ue_backend;
+    NuiEventBackend ue_backend;
     ue_backend.WaitEvent = UEIS_WaitEvent_Adapter;
     ue_backend.PollEvent = UEIS_PollEvent_Adapter; // similar
     
     // 3. Desacoplar: Inyectar el nuevo backend en libnativegui
-    GW_SetEventBackend(&ue_backend);
+    nui_evt_set_backend(&ue_backend);
     
     // 4. Bucle principal
-    GW_Event ev;
-    while (GW_WaitEvent(&ev)) {
+    NuiEvent ev;
+    while (nui_evt_wait(&ev)) {
         // ...
     }
 }

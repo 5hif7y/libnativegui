@@ -2,7 +2,7 @@
 // recorded commands with client-side vertex arrays (OpenGL 1.1), so the
 // same command buffers as the software backend draw on any OpenGL driver.
 //
-// Win32 only (WGL on the GW_Window's HWND). Built with
+// Win32 only (WGL on the NuiWindow's HWND). Built with
 // -DNATIVEGUI_RENDERER_GL1=ON. On X11 this file is not compiled and
 // nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1) returns NULL.
 //
@@ -17,7 +17,7 @@
 //
 // Caveat: LibGW repaints its GDI backbuffer on WM_PAINT; with OpenGL on the
 // same window that paint shows the backbuffer until the next Present.
-// Render loops that redraw on GW_EVENT_WINDOW_EXPOSE are unaffected.
+// Render loops that redraw on NUI_EVT_TYPE_WINDOW_EXPOSE are unaffected.
 //
 // Ported from recreating-learnopengl-book/renderer_explicit_gl1.c (WGL
 // setup, NuiRhiFrontFace mapping, swap interval), with draws turned from
@@ -28,7 +28,7 @@
 #ifdef _WIN32
 
 #include "nui_rhi_internal.h"
-#include "gw_internal.h"
+#include "nui_internal.h"
 #include <windows.h>
 #include <GL/gl.h>
 #include <stdio.h>
@@ -61,7 +61,7 @@ static int make_current(NuiRhiDevice* r) {
 }
 
 static void gl1_get_size(NuiRhiDevice* r, int* w, int* h) {
-    GW_GetWindowSize(r->window, w, h);
+    nui_wsi_get_window_size(r->window, w, h);
 }
 
 static int is_pot(int v) {
@@ -383,7 +383,7 @@ static const NuiRhiBackendOps k_gl1_ops = {
     gl1_set_vsync
 };
 
-int nui__rhi_gl1_init_window(NuiRhiDevice* r, GW_Window* win) {
+int nui__rhi_gl1_init_window(NuiRhiDevice* r, NuiWindow* win) {
     GL1State* s = (GL1State*)calloc(1, sizeof(GL1State));
     if (!s) return 0;
     s->hwnd = (HWND)win->hwnd;

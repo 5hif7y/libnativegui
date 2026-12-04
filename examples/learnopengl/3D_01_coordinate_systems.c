@@ -17,10 +17,10 @@ typedef struct {
     int running, depth, cull;
 } State;
 
-static void handle(State* s, const GW_Event* ev) {
-    if (ev->type == GW_EVENT_QUIT) s->running = 0;
-    if (ev->type == GW_EVENT_KEY_DOWN) {
-        if (ev->key.keycode == GW_KEY_ESCAPE) s->running = 0;
+static void handle(State* s, const NuiEvent* ev) {
+    if (ev->type == NUI_EVT_TYPE_QUIT) s->running = 0;
+    if (ev->type == NUI_EVT_TYPE_KEY_DOWN) {
+        if (ev->key.keycode == NUI_EVT_KEY_ESCAPE) s->running = 0;
         if (ev->key.keycode == 'Z') s->depth = !s->depth;
         if (ev->key.keycode == 'C') s->cull = !s->cull;
     }
@@ -28,15 +28,15 @@ static void handle(State* s, const GW_Event* ev) {
 
 int main(int argc, char* argv[]) {
     LoglOptions opt = logl_parse_args(argc, argv);
-    GW_Window* window = GW_CreateWindow("LearnOpenGL-style 3D_01 - Coordinate systems", 800, 600);
+    NuiWindow* window = nui_wsi_create_window("LearnOpenGL-style 3D_01 - Coordinate systems", 800, 600);
     if (!window) return 1;
     NuiRhiDevice* renderer = logl_create_renderer(window, &opt);
     if (!renderer) {
-        GW_DestroyWindow(window);
+        nui_wsi_destroy_window(window);
         return 1;
     }
-    GW_ShowWindow(window, 1);
-    GW_Font* font = logl_load_font(16.0f);
+    nui_wsi_show_window(window, 1);
+    NuiFont* font = logl_load_font(16.0f);
 
     // Resources are created once, up front.
     float cube[LOGL_CUBE_VERTICES * 7];
@@ -63,8 +63,8 @@ int main(int argc, char* argv[]) {
     logl_clock_init(&clock, opt.max_fps);
 
     while (s.running) {
-        GW_Event ev;
-        while (s.running && GW_PollEvent(&ev)) handle(&s, &ev);
+        NuiEvent ev;
+        while (s.running && nui_evt_poll(&ev)) handle(&s, &ev);
         if (!s.running) break;
 
         int w, h;
@@ -105,8 +105,8 @@ int main(int argc, char* argv[]) {
         for (int c = 0; c < 2; c++) nui_rhi_destroy_pipeline(renderer, pipelines[d][c]);
     }
     nui_rhi_destroy_buffer(renderer, vbo);
-    if (font) GW_FreeFont(font);
+    if (font) nui_gfx_free_font(font);
     nui_rhi_destroy_device(renderer);
-    GW_DestroyWindow(window);
+    nui_wsi_destroy_window(window);
     return 0;
 }

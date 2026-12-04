@@ -18,8 +18,8 @@ int main(void) { printf("Win32 only (X11 has no pen gesture handling)\n"); retur
 #include <windows.h>
 #include <stdio.h>
 #include <string.h>
-#include "gw.h"
-#include "gw_internal.h" // the HWND of a GW_Window
+#include "nui.h"
+#include "nui_internal.h" // the HWND of a NuiWindow
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -33,11 +33,11 @@ static int fails = 0, checks = 0;
 #define TABLET_DISABLE_FLICKS              0x00010000
 
 int main(void) {
-    GW_Window* w = GW_CreateWindow("gw_tablet_test", 200, 120);
+    NuiWindow* w = nui_wsi_create_window("gw_tablet_test", 200, 120);
     if (!w) { printf("FAIL: no window\n"); return 1; }
     HWND hwnd = (HWND)w->hwnd;
-    GW_Event ev;
-    while (GW_PollEvent(&ev)) {}
+    NuiEvent ev;
+    while (nui_evt_poll(&ev)) {}
 
     /* system gestures off for the pen */
     LRESULT r = SendMessageW(hwnd, WM_TABLET_QUERYSYSTEMGESTURESTATUS, 0, MAKELPARAM(20, 30));
@@ -45,27 +45,27 @@ int main(void) {
     CHECK(r & TABLET_DISABLE_FLICKS, "flicks off (0x%lx)", (unsigned long)r);
     CHECK((r & TABLET_DISABLE_PENTAPFEEDBACK) && (r & TABLET_DISABLE_PENBARRELFEEDBACK), "tap / barrel feedback off (0x%lx)", (unsigned long)r);
     CHECK(!(r & TABLET_DISABLE_TOUCHUIFORCEON), "touch UI left alone (0x%lx)", (unsigned long)r);
-    CHECK(!GW_PollEvent(&ev), "the query queues no event (%d)", ev.type);
+    CHECK(!nui_evt_poll(&ev), "the query queues no event (%d)", ev.type);
 
     /* a stroke: down inside, motion outside the window, up */
     SendMessageW(hwnd, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(20, 30));
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_MOUSE_BUTTON_DOWN && ev.mouse_button.button == 1 &&
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN && ev.mouse_button.button == 1 &&
           ev.mouse_button.x == 20 && ev.mouse_button.y == 30, "pen down -> left DOWN at 20,30 (%d)", ev.type);
     CHECK(GetCapture() == hwnd, "capture taken on DOWN");
     SendMessageW(hwnd, WM_MOUSEMOVE, MK_LBUTTON, MAKELPARAM((WORD)(short)-15, 300));
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_MOUSE_MOTION && ev.mouse_motion.x == -15 && ev.mouse_motion.y == 300,
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_MOUSE_MOTION && ev.mouse_motion.x == -15 && ev.mouse_motion.y == 300,
           "motion outside the window keeps its coordinates (%d: %d,%d)", ev.type, ev.mouse_motion.x, ev.mouse_motion.y);
     // The barrel button (right) pressed during the stroke, released first.
     SendMessageW(hwnd, WM_RBUTTONDOWN, MK_LBUTTON | MK_RBUTTON, MAKELPARAM(25, 30));
     SendMessageW(hwnd, WM_RBUTTONUP, MK_LBUTTON, MAKELPARAM(25, 30));
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_MOUSE_BUTTON_DOWN && ev.mouse_button.button == 3, "right DOWN");
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_MOUSE_BUTTON_UP && ev.mouse_button.button == 3, "right UP");
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN && ev.mouse_button.button == 3, "right DOWN");
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_UP && ev.mouse_button.button == 3, "right UP");
     CHECK(GetCapture() == hwnd, "capture kept while the left button is still down");
     SendMessageW(hwnd, WM_LBUTTONUP, 0, MAKELPARAM((WORD)(short)-15, 300));
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_MOUSE_BUTTON_UP && ev.mouse_button.button == 1, "pen up -> left UP");
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_UP && ev.mouse_button.button == 1, "pen up -> left UP");
     CHECK(GetCapture() == NULL, "capture released with the last button");
 
-    GW_DestroyWindow(w);
+    nui_wsi_destroy_window(w);
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -14,7 +14,7 @@ Nakst plantea una arquitectura para construir aplicaciones de propósito general
 - **Caso de uso ideal:** Crear aplicaciones de escritorio (editores de texto, herramientas de diseño, utilidades).
 
 ### LibNativeGUI Original (Menús Declarativos Científicos/Técnicos)
-La arquitectura original de `libnativegui` (`menu.h`, `gw_draw.c`, `mydraw_2d.c`) parece estar fuertemente inspirada en herramientas de visualización científica, análisis de datos y ploteo de gráficos (como gnuplot).
+La arquitectura original de `libnativegui` (`menu.h`, `nui_gfx_draw.c`, `mydraw_2d.c`) parece estar fuertemente inspirada en herramientas de visualización científica, análisis de datos y ploteo de gráficos (como gnuplot).
 - **Estructura Interna:** En lugar de tener "Cajas, Paneles y Botones" flotantes, el usuario define un árbol declarativo de variables y acciones (`DefineInt()`, `DefineDouble()`, `DefineFunction()`). La librería genera automáticamente una interfaz (Menú) espartana para manipular esas variables.
 - **Caso de uso ideal:** Aplicaciones de ingeniería, matemáticas, graficación de contornos y superficies donde la UI es un simple panel lateral para controlar parámetros de simulación o dibujo.
 
@@ -42,9 +42,9 @@ La arquitectura original de `libnativegui` (`menu.h`, `gw_draw.c`, `mydraw_2d.c`
 - La plataforma (Win32 o X11) solo se contacta en un único punto al final del fotograma para hacer *blitting* a la pantalla (ej. `StretchDIBits`).
 
 ### LibNativeGUI Original (Drawables Acoplados / X11 Legacy)
-- La librería original de LibNativeGUI expone primitivas de dibujo directo (`GW_DrawLine`, `GW_FillRect`, o en Linux usando `mydraw.c` / `menu.h`).
+- La librería original de LibNativeGUI expone primitivas de dibujo directo (`nui_gfx_draw_line`, `nui_gfx_fill_rect`, o en Linux usando `mydraw.c` / `menu.h`).
 - Sin embargo, las estructuras internas en C (como `mywindowstruct` en `menu.h`) están altamente acopladas a la API nativa, incluyendo punteros directos a tipos de X11 como `Display *myd`, `Drawable zeichenw`, `GC zeichengc` y `XFontStruct`.
-- Esto obliga a usar `#ifdef` agresivos o a reescribir la lógica completa del menú por plataforma, careciendo de un *Backbuffer* verdaderamente independiente (salvo cuando se introdujo la envoltura `gw.h` más tarde).
+- Esto obliga a usar `#ifdef` agresivos o a reescribir la lógica completa del menú por plataforma, careciendo de un *Backbuffer* verdaderamente independiente (salvo cuando se introdujo la envoltura `nui.h` más tarde).
 
 ---
 
@@ -55,7 +55,7 @@ La arquitectura original de `libnativegui` (`menu.h`, `gw_draw.c`, `mydraw_2d.c`
 - **Eventos:** Captura eventos del mouse a nivel píxel para manejar colisiones con contenedores de forma precisa (Hit-Testing) detectando `Hovered` y `Pressed`.
 
 ### LibNativeGUI Original
-- **Eventos (`GW_PollEvent` / `menuaction`):** Atrapa eventos crudos del sistema operativo y los despacha. En lugar de un hit-testing complejo jerárquico, procesa los clics en la grilla matemática del menú lateral, cambiando instantáneamente los punteros `int*` o ejecutando las rutinas `void (*myfuncp)(void)`.
+- **Eventos (`nui_evt_poll` / `menuaction`):** Atrapa eventos crudos del sistema operativo y los despacha. En lugar de un hit-testing complejo jerárquico, procesa los clics en la grilla matemática del menú lateral, cambiando instantáneamente los punteros `int*` o ejecutando las rutinas `void (*myfuncp)(void)`.
 - **Reactividad:** Es un sistema de "Modo Retenido Estático". Si una variable en memoria cambia, el motor redibuja (neu_zeichnen) el menú de forma bruta. No hay concepto de Undo/Redo nativo en la UI.
 
 ---

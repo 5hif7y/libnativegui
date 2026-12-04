@@ -17,29 +17,29 @@ static uint32_t utf8_first(const char* text) {
     return cp;
 }
 
-int nui_input_evt_translate(const NuiInputEvent* in, GW_Event out[2], GW_Window* window) {
-    GW_Event* e = &out[0];
+int nui_input_evt_translate(const NuiInputEvent* in, NuiEvent out[2], NuiWindow* window) {
+    NuiEvent* e = &out[0];
     memset(e, 0, sizeof(*e));
     e->window = window;
     switch (in->type) {
         case NUI_INPUT_EVENT_QUIT:
-            e->type = GW_EVENT_QUIT;
+            e->type = NUI_EVT_TYPE_QUIT;
             return 1;
         case NUI_INPUT_EVENT_WINDOW_RESIZED:
-            e->type = GW_EVENT_WINDOW_RESIZE;
+            e->type = NUI_EVT_TYPE_WINDOW_RESIZE;
             e->resize.width = in->data.window.w;
             e->resize.height = in->data.window.h;
             return 1;
         case NUI_INPUT_EVENT_KEY_DOWN:
         case NUI_INPUT_EVENT_KEY_UP:
-            e->type = in->type == NUI_INPUT_EVENT_KEY_DOWN ? GW_EVENT_KEY_DOWN : GW_EVENT_KEY_UP;
+            e->type = in->type == NUI_INPUT_EVENT_KEY_DOWN ? NUI_EVT_TYPE_KEY_DOWN : NUI_EVT_TYPE_KEY_UP;
             e->key.keycode = in->data.key.keycode;
-            e->key.mod = (int)in->data.key.mod; // NUI_INPUT_MOD_* == GW_MOD_*
+            e->key.mod = (int)in->data.key.mod; // NUI_INPUT_MOD_* == NUI_EVT_MOD_*
             return 1;
         case NUI_INPUT_EVENT_TEXT_INPUT: {
             uint32_t cp = utf8_first(in->data.text);
             if (!cp) return 0;
-            e->type = GW_EVENT_TEXT_INPUT;
+            e->type = NUI_EVT_TYPE_TEXT_INPUT;
             if (sizeof(wchar_t) == 2 && cp > 0xFFFF) {
                 cp -= 0x10000;
                 e->text.character = (wchar_t)(0xD800 + (cp >> 10));
@@ -51,13 +51,13 @@ int nui_input_evt_translate(const NuiInputEvent* in, GW_Event out[2], GW_Window*
             return 1;
         }
         case NUI_INPUT_EVENT_MOUSE_MOVE:
-            e->type = GW_EVENT_MOUSE_MOTION;
+            e->type = NUI_EVT_TYPE_MOUSE_MOTION;
             e->mouse_motion.x = in->data.mouse_move.x;
             e->mouse_motion.y = in->data.mouse_move.y;
             return 1;
         case NUI_INPUT_EVENT_MOUSE_DOWN:
         case NUI_INPUT_EVENT_MOUSE_UP:
-            e->type = in->type == NUI_INPUT_EVENT_MOUSE_DOWN ? GW_EVENT_MOUSE_BUTTON_DOWN : GW_EVENT_MOUSE_BUTTON_UP;
+            e->type = in->type == NUI_INPUT_EVENT_MOUSE_DOWN ? NUI_EVT_TYPE_MOUSE_BUTTON_DOWN : NUI_EVT_TYPE_MOUSE_BUTTON_UP;
             e->mouse_button.x = in->data.mouse_btn.x;
             e->mouse_button.y = in->data.mouse_btn.y;
             e->mouse_button.button = in->data.mouse_btn.button;
@@ -67,7 +67,7 @@ int nui_input_evt_translate(const NuiInputEvent* in, GW_Event out[2], GW_Window*
         case NUI_INPUT_EVENT_MOUSE_WHEEL: {
             float d = in->data.wheel.dy != 0.0f ? in->data.wheel.dy : in->data.wheel.dx;
             if (d == 0.0f) return 0;
-            e->type = GW_EVENT_MOUSE_WHEEL;
+            e->type = NUI_EVT_TYPE_MOUSE_WHEEL;
             e->wheel.x = in->data.wheel.x;
             e->wheel.y = in->data.wheel.y;
             e->wheel.delta = (int)(d * 120.0f + (d > 0 ? 0.5f : -0.5f));
@@ -78,7 +78,7 @@ int nui_input_evt_translate(const NuiInputEvent* in, GW_Event out[2], GW_Window*
     return 0;
 }
 
-static int bridge_poll(void* user_data, GW_Event* event) {
+static int bridge_poll(void* user_data, NuiEvent* event) {
     NuiInputEvtBridge* b = (NuiInputEvtBridge*)user_data;
     if (b->has_pending) {
         *event = b->pending;
@@ -86,7 +86,7 @@ static int bridge_poll(void* user_data, GW_Event* event) {
         return 1;
     }
     NuiInputEvent ne;
-    GW_Event out[2];
+    NuiEvent out[2];
     while (nui_input_poll_event(&ne)) {
         int n = nui_input_evt_translate(&ne, out, b->window);
         if (n == 0) continue;
@@ -100,7 +100,7 @@ static int bridge_poll(void* user_data, GW_Event* event) {
     return 0;
 }
 
-static int bridge_wait(void* user_data, GW_Event* event, int timeout_ms) {
+static int bridge_wait(void* user_data, NuiEvent* event, int timeout_ms) {
     NuiInputEvtBridge* b = (NuiInputEvtBridge*)user_data;
     if (bridge_poll(b, event)) return 1;
     uint64_t deadline = timeout_ms >= 0 ? nui_input_get_ticks() + (uint64_t)timeout_ms : 0;
@@ -112,7 +112,7 @@ static int bridge_wait(void* user_data, GW_Event* event, int timeout_ms) {
             left = (int)(deadline - now);
         }
         NuiInputEvent ne;
-        GW_Event out[2];
+        NuiEvent out[2];
         if (!nui_input_wait_event_timeout(&ne, left)) return 0;
         int n = nui_input_evt_translate(&ne, out, b->window);
         if (n == 0) continue;
@@ -125,7 +125,7 @@ static int bridge_wait(void* user_data, GW_Event* event, int timeout_ms) {
     }
 }
 
-void nui_input_evt_backend(NuiEventBackend* backend, NuiInputEvtBridge* bridge, GW_Window* window, int flags) {
+void nui_input_evt_backend(NuiEventBackend* backend, NuiInputEvtBridge* bridge, NuiWindow* window, int flags) {
     memset(bridge, 0, sizeof(*bridge));
     bridge->window = window;
     memset(backend, 0, sizeof(*backend));

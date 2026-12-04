@@ -3,7 +3,7 @@
 
 // Shared helpers of the learnopengl examples: backend choice from the
 // command line, a frame clock with an optional FPS cap (portable: LibGW
-// ticks and GW_WaitEventTimeout), a generated cube, a procedural texture
+// ticks and nui_evt_wait_timeout), a generated cube, a procedural texture
 // and a small text overlay drawn with the 2D layer (nui_rhi2d).
 //
 // Command line (every example):
@@ -17,7 +17,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw.h"
+#include "nui.h"
 #include "nui_rhi.h"
 #include "nui_rhi2d.h"
 
@@ -43,7 +43,7 @@ static inline LoglOptions logl_parse_args(int argc, char** argv) {
 
 // Creates a device for the requested backend, or a software one when it
 // fails (the API itself never falls back silently).
-static inline NuiRhiDevice* logl_create_renderer(GW_Window* win, const LoglOptions* o) {
+static inline NuiRhiDevice* logl_create_renderer(NuiWindow* win, const LoglOptions* o) {
     NuiRhiDevice* r = nui_rhi_create_device(win, o->backend);
     if (!r && o->backend != NUI_RHI_BACKEND_SOFTWARE) {
         printf("Backend %d not available, using the software renderer.\n", (int)o->backend);
@@ -59,7 +59,7 @@ static inline NuiRhiDevice* logl_create_renderer(GW_Window* win, const LoglOptio
 
 // ---------------------------------------------------------------------------
 // Frame clock: delta time and an FPS cap that keeps handling events while
-// it waits (GW_WaitEventTimeout instead of a blind sleep).
+// it waits (nui_evt_wait_timeout instead of a blind sleep).
 // ---------------------------------------------------------------------------
 
 typedef struct {
@@ -73,13 +73,13 @@ typedef struct {
 
 static inline void logl_clock_init(LoglClock* c, int max_fps) {
     memset(c, 0, sizeof(*c));
-    c->last = c->frame_start = c->fps_since = GW_GetTicks();
+    c->last = c->frame_start = c->fps_since = nui_wsi_get_ticks();
     c->max_fps = max_fps;
 }
 
 // Seconds since the previous call (clamped to 0.1 s after a stall).
 static inline float logl_clock_tick(LoglClock* c) {
-    uint64_t now = GW_GetTicks();
+    uint64_t now = nui_wsi_get_ticks();
     float dt = (float)(now - c->last) / 1000.0f;
     c->last = c->frame_start = now;
     if (dt > 0.1f) dt = 0.1f;
@@ -94,21 +94,21 @@ static inline float logl_clock_tick(LoglClock* c) {
 
 // Waits for the rest of the frame. Returns 1 with *ev filled when an event
 // arrived meanwhile (handle it like the polled ones).
-static inline int logl_clock_wait(LoglClock* c, GW_Event* ev) {
+static inline int logl_clock_wait(LoglClock* c, NuiEvent* ev) {
     memset(ev, 0, sizeof(*ev));
     if (c->max_fps <= 0) return 0;
     uint64_t end = c->frame_start + (uint64_t)(1000 / c->max_fps);
-    uint64_t now = GW_GetTicks();
+    uint64_t now = nui_wsi_get_ticks();
     if (now >= end) return 0;
-    GW_WaitEventTimeout(ev, (int)(end - now));
-    return ev->type != GW_EVENT_NONE;
+    nui_evt_wait_timeout(ev, (int)(end - now));
+    return ev->type != NUI_EVT_TYPE_NONE;
 }
 
 // ---------------------------------------------------------------------------
 // Overlay text (nui_rhi2d layer over whatever the frame drew)
 // ---------------------------------------------------------------------------
 
-static inline GW_Font* logl_load_font(float size) {
+static inline NuiFont* logl_load_font(float size) {
     const char* env = getenv("LOGL_FONT");
     const char* paths[] = {
         env,
@@ -123,7 +123,7 @@ static inline GW_Font* logl_load_font(float size) {
     };
     for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
         if (!paths[i] || !*paths[i]) continue;
-        GW_Font* f = GW_LoadFont(paths[i], size);
+        NuiFont* f = nui_gfx_load_font(paths[i], size);
         if (f) return f;
     }
     return NULL;
@@ -131,10 +131,10 @@ static inline GW_Font* logl_load_font(float size) {
 
 // Draws one line of text with a translucent backdrop in the top-left corner,
 // on top of what was submitted already. Call before nui_rhi_present.
-static inline void logl_overlay(NuiRhiDevice* r, GW_Font* font, const char* text) {
+static inline void logl_overlay(NuiRhiDevice* r, NuiFont* font, const char* text) {
     if (!font || !text) return;
     int tw = 0, th = 0;
-    GW_MeasureTextUTF8(font, text, &tw, &th);
+    nui_gfx_measure_text_utf8(font, text, &tw, &th);
     NuiRhiColor shade = { 0, 0, 0, 150 };
     NuiRhiColor white = { 255, 255, 255, 255 };
     nui_rhi2d_begin_frame(r);

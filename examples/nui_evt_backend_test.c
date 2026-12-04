@@ -2,7 +2,7 @@
 // Win32 and X11. A test injector (a locked ring buffer, optionally with a
 // wake handle: a Win32 event or a POSIX pipe) feeds the GW event loop, in
 // merge and replace mode, from the main thread and from a helper thread.
-// The native source is exercised with GW_PostUserEvent and a timer. Never
+// The native source is exercised with nui_evt_post_user and a timer. Never
 // shows the window.
 //
 // Build (Developer prompt, from the repo root, after building the library):
@@ -20,7 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "nui_evt_backend.h"   // includes gw.h
+#include "nui_evt_backend.h"   // includes nui.h
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -28,7 +28,7 @@ static int fails = 0, checks = 0;
 /* ---- Test injector: a thread-safe event queue with a wake handle -------- */
 
 typedef struct {
-    GW_Event q[64];
+    NuiEvent q[64];
     int head, tail;
     int polls, waits, last_timeout;
 #ifdef _WIN32
@@ -79,7 +79,7 @@ static intptr_t inj_handle(void) {
 #endif
 }
 
-static void inj_push(GW_Event ev) {
+static void inj_push(NuiEvent ev) {
     inj_lock();
     int next = (inj.head + 1) % 64;
     if (next != inj.tail) {
@@ -95,7 +95,7 @@ static void inj_push(GW_Event ev) {
     inj_unlock();
 }
 
-static int inj_poll(void* user_data, GW_Event* ev) {
+static int inj_poll(void* user_data, NuiEvent* ev) {
     (void)user_data;
     inj_lock();
     inj.polls++;
@@ -119,7 +119,7 @@ static int inj_poll(void* user_data, GW_Event* ev) {
 }
 
 // For NUI_EVT_BACKEND_REPLACE: blocks on the wake handle.
-static int inj_wait(void* user_data, GW_Event* ev, int timeout_ms) {
+static int inj_wait(void* user_data, NuiEvent* ev, int timeout_ms) {
     inj.waits++;
     inj.last_timeout = timeout_ms;
     if (inj_poll(user_data, ev)) return 1;
@@ -152,10 +152,10 @@ static void set_injector(int flags, int with_wait) {
     inj.polls = inj.waits = 0;
 }
 
-static GW_Event key_event(GW_Window* w, int keycode) {
-    GW_Event ev;
+static NuiEvent key_event(NuiWindow* w, int keycode) {
+    NuiEvent ev;
     memset(&ev, 0, sizeof(ev));
-    ev.type = GW_EVENT_KEY_DOWN;
+    ev.type = NUI_EVT_TYPE_KEY_DOWN;
     ev.window = w;
     ev.key.keycode = keycode;
     return ev;
@@ -163,7 +163,7 @@ static GW_Event key_event(GW_Window* w, int keycode) {
 
 /* ---- Helper thread: pushes an injected event or posts a user event ------ */
 
-typedef struct { int delay_ms; int inject; GW_Event ev; GW_Window* win; int code; } Job;
+typedef struct { int delay_ms; int inject; NuiEvent ev; NuiWindow* win; int code; } Job;
 
 static void sleep_ms(int ms) {
 #ifdef _WIN32
@@ -181,7 +181,7 @@ static void* job_thread(void* p) {
     Job* j = (Job*)p;
     sleep_ms(j->delay_ms);
     if (j->inject) inj_push(j->ev);
-    else GW_PostUserEvent(j->win, j->code, NULL);
+    else nui_evt_post_user(j->win, j->code, NULL);
 #ifdef _WIN32
     return 0;
 #else
@@ -200,39 +200,39 @@ static void join(Thread t) { pthread_join(t, NULL); }
 #endif
 
 // Waits for an event of this type (others are skipped).
-static int wait_for(GW_Event* ev, GW_EventType type, int timeout_ms) {
-    uint64_t end = GW_GetTicks() + timeout_ms;
-    while (GW_GetTicks() < end) {
-        int left = (int)(end - GW_GetTicks());
-        if (GW_WaitEventTimeout(ev, left > 0 ? left : 0) && ev->type == type) return 1;
+static int wait_for(NuiEvent* ev, NuiEventType type, int timeout_ms) {
+    uint64_t end = nui_wsi_get_ticks() + timeout_ms;
+    while (nui_wsi_get_ticks() < end) {
+        int left = (int)(end - nui_wsi_get_ticks());
+        if (nui_evt_wait_timeout(ev, left > 0 ? left : 0) && ev->type == type) return 1;
     }
     return 0;
 }
 
 static void drain(void) {
-    GW_Event ev;
-    while (GW_PollEvent(&ev)) {}
+    NuiEvent ev;
+    while (nui_evt_poll(&ev)) {}
 }
 
 /* ---- A wrapping backend: reads the native source from inside the callback */
 
 static int wrapped_calls = 0;
-static int wrap_poll(void* user_data, GW_Event* ev) {
+static int wrap_poll(void* user_data, NuiEvent* ev) {
     (void)user_data;
     wrapped_calls++;
-    if (!GW_PollEvent(ev)) return 0;   // native, not this backend again
-    if (ev->type == GW_EVENT_USER) ev->user.code += 100;
+    if (!nui_evt_poll(ev)) return 0;   // native, not this backend again
+    if (ev->type == NUI_EVT_TYPE_USER) ev->user.code += 100;
     return 1;
 }
 
-static int oneshot_poll(void* user_data, GW_Event* ev) {
+static int oneshot_poll(void* user_data, NuiEvent* ev) {
     nui_evt_set_backend(NULL);          // removes itself from inside the callback
-    *ev = key_event((GW_Window*)user_data, 'Z');
+    *ev = key_event((NuiWindow*)user_data, 'Z');
     return 1;
 }
 
 int main(void) {
-    GW_Event ev;
+    NuiEvent ev;
     NuiEventBackend b;
     inj_init();
 
@@ -244,7 +244,7 @@ int main(void) {
     nui_evt_set_backend(&b);
     CHECK(nui_evt_get_backend(NULL) == 0, "a NULL poll_event installs nothing");
 
-    GW_Window* w = GW_CreateWindow("event backend test", 160, 100);
+    NuiWindow* w = nui_wsi_create_window("event backend test", 160, 100);
     if (!w) { printf("FAIL: no window\n"); return 1; }
     drain();
 
@@ -252,31 +252,31 @@ int main(void) {
     set_injector(NUI_EVT_BACKEND_MERGE, 0);
     CHECK(nui_evt_get_backend(&b) == 1 && b.poll_event == inj_poll && b.user_data == &inj && b.flags == NUI_EVT_BACKEND_MERGE, "backend copied");
     inj_push(key_event(w, 'A'));
-    GW_Event mv;
+    NuiEvent mv;
     memset(&mv, 0, sizeof(mv));
-    mv.type = GW_EVENT_MOUSE_MOTION;
+    mv.type = NUI_EVT_TYPE_MOUSE_MOTION;
     mv.mouse_motion.x = 5;
     mv.mouse_motion.y = 6;
     inj_push(mv);
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'A' && ev.window == w, "poll: injected key (%d)", ev.type);
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_MOUSE_MOTION && ev.mouse_motion.x == 5 && ev.mouse_motion.y == 6 && ev.window == NULL, "poll: injected motion, window kept NULL");
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == 'A' && ev.window == w, "poll: injected key (%d)", ev.type);
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_MOUSE_MOTION && ev.mouse_motion.x == 5 && ev.mouse_motion.y == 6 && ev.window == NULL, "poll: injected motion, window kept NULL");
     drain();
-    CHECK(GW_PollEvent(&ev) == 0, "poll: empty");
+    CHECK(nui_evt_poll(&ev) == 0, "poll: empty");
 
     // Injected events come before native ones already waiting.
-    GW_PostUserEvent(w, 1, NULL);
+    nui_evt_post_user(w, 1, NULL);
     inj_push(key_event(w, 'B'));
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'B', "injected first (%d)", ev.type);
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == 'B', "injected first (%d)", ev.type);
     int got_user = 0;
     for (int i = 0; i < 20 && !got_user; i++)
-        if (GW_PollEvent(&ev) && ev.type == GW_EVENT_USER && ev.user.code == 1) got_user = 1;
-    CHECK(got_user, "merge: native user event still delivered by GW_PollEvent");
+        if (nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_USER && ev.user.code == 1) got_user = 1;
+    CHECK(got_user, "merge: native user event still delivered by nui_evt_poll");
 
     // ---- Merge mode, waiting -------------------------------------------
     inj_push(key_event(w, 'C'));
-    uint64_t t0 = GW_GetTicks();
-    CHECK(GW_WaitEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'C', "GW_WaitEvent: pending injected event");
-    CHECK(GW_GetTicks() - t0 < 500, "pending injected event without waiting");
+    uint64_t t0 = nui_wsi_get_ticks();
+    CHECK(nui_evt_wait(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == 'C', "nui_evt_wait: pending injected event");
+    CHECK(nui_wsi_get_ticks() - t0 < 500, "pending injected event without waiting");
 
     Job job;
     memset(&job, 0, sizeof(job));
@@ -284,14 +284,14 @@ int main(void) {
     job.win = w;
     job.code = 42;
     Thread th = start_job(&job);
-    CHECK(wait_for(&ev, GW_EVENT_USER, 2000) && ev.user.code == 42 && ev.window == w, "merge wait: native user event from a thread");
+    CHECK(wait_for(&ev, NUI_EVT_TYPE_USER, 2000) && ev.user.code == 42 && ev.window == w, "merge wait: native user event from a thread");
     join(th);
 
     drain();
-    t0 = GW_GetTicks();
-    int r = GW_WaitEventTimeout(&ev, 80);
-    uint64_t dt = GW_GetTicks() - t0;
-    CHECK(r == 0 && ev.type == GW_EVENT_NONE, "merge: idle wait -> NONE (%d, %d)", r, ev.type);
+    t0 = nui_wsi_get_ticks();
+    int r = nui_evt_wait_timeout(&ev, 80);
+    uint64_t dt = nui_wsi_get_ticks() - t0;
+    CHECK(r == 0 && ev.type == NUI_EVT_TYPE_NONE, "merge: idle wait -> NONE (%d, %d)", r, ev.type);
     CHECK(dt >= 70 && dt < 1000, "merge: timeout took %llu ms", (unsigned long long)dt);
 
     // Injected from another thread, no wake handle: found by re-polling.
@@ -300,10 +300,10 @@ int main(void) {
     job.inject = 1;
     job.ev = key_event(w, 'D');
     inj.polls = 0;
-    t0 = GW_GetTicks();
+    t0 = nui_wsi_get_ticks();
     th = start_job(&job);
-    CHECK(wait_for(&ev, GW_EVENT_KEY_DOWN, 3000) && ev.key.keycode == 'D', "merge, no wake handle: event from a thread");
-    dt = GW_GetTicks() - t0;
+    CHECK(wait_for(&ev, NUI_EVT_TYPE_KEY_DOWN, 3000) && ev.key.keycode == 'D', "merge, no wake handle: event from a thread");
+    dt = nui_wsi_get_ticks() - t0;
     join(th);
     CHECK(dt >= 150 && dt < 1500, "no wake handle: took %llu ms", (unsigned long long)dt);
     CHECK(inj.polls >= 5, "no wake handle: re-polled every slice (%d polls)", inj.polls);
@@ -311,54 +311,54 @@ int main(void) {
     // Same with a wake handle: the wait sleeps on it, no periodic polling.
     set_injector(NUI_EVT_BACKEND_MERGE | NUI_EVT_BACKEND_WAKE_HANDLE, 0);
     job.ev = key_event(w, 'E');
-    t0 = GW_GetTicks();
+    t0 = nui_wsi_get_ticks();
     th = start_job(&job);
-    CHECK(wait_for(&ev, GW_EVENT_KEY_DOWN, 3000) && ev.key.keycode == 'E', "merge + wake handle: event from a thread");
-    dt = GW_GetTicks() - t0;
+    CHECK(wait_for(&ev, NUI_EVT_TYPE_KEY_DOWN, 3000) && ev.key.keycode == 'E', "merge + wake handle: event from a thread");
+    dt = nui_wsi_get_ticks() - t0;
     join(th);
     CHECK(dt >= 150 && dt < 1500, "wake handle: took %llu ms", (unsigned long long)dt);
     CHECK(inj.polls <= 4, "wake handle: no periodic polling (%d polls)", inj.polls);
 
     // Timers keep working while merging.
-    CHECK(GW_SetTimer(w, 3, 20), "set timer");
-    CHECK(wait_for(&ev, GW_EVENT_TIMER, 1000) && ev.timer.id == 3, "merge: native timer");
-    GW_KillTimer(w, 3);
+    CHECK(nui_wsi_set_timer(w, 3, 20), "set timer");
+    CHECK(wait_for(&ev, NUI_EVT_TYPE_TIMER, 1000) && ev.timer.id == 3, "merge: native timer");
+    nui_wsi_kill_timer(w, 3);
     drain();
 
     // ---- Replace mode --------------------------------------------------
     set_injector(NUI_EVT_BACKEND_REPLACE, 0);
-    GW_PostUserEvent(w, 7, NULL);
-    CHECK(GW_PollEvent(&ev) == 0, "replace: the native queue is not read (%d)", ev.type);
+    nui_evt_post_user(w, 7, NULL);
+    CHECK(nui_evt_poll(&ev) == 0, "replace: the native queue is not read (%d)", ev.type);
     inj_push(key_event(w, 'F'));
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'F', "replace: injected event");
-    t0 = GW_GetTicks();
-    r = GW_WaitEventTimeout(&ev, 60);
-    dt = GW_GetTicks() - t0;
-    CHECK(r == 0 && ev.type == GW_EVENT_NONE && dt >= 50 && dt < 1000, "replace, no wait_event: times out (%d, %llu ms)", r, (unsigned long long)dt);
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == 'F', "replace: injected event");
+    t0 = nui_wsi_get_ticks();
+    r = nui_evt_wait_timeout(&ev, 60);
+    dt = nui_wsi_get_ticks() - t0;
+    CHECK(r == 0 && ev.type == NUI_EVT_TYPE_NONE && dt >= 50 && dt < 1000, "replace, no wait_event: times out (%d, %llu ms)", r, (unsigned long long)dt);
     CHECK(inj.polls >= 3, "replace, no wait_event: re-polled (%d)", inj.polls);
 
     set_injector(NUI_EVT_BACKEND_REPLACE, 1);
-    r = GW_WaitEventTimeout(&ev, 70);
+    r = nui_evt_wait_timeout(&ev, 70);
     CHECK(r == 0 && inj.waits >= 1 && inj.last_timeout > 0 && inj.last_timeout <= 70, "replace: wait_event gets the timeout (%d, %d waits, %d ms)", r, inj.waits, inj.last_timeout);
     job.ev = key_event(w, 'G');
     job.delay_ms = 30;
     th = start_job(&job);
-    CHECK(GW_WaitEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'G', "replace: GW_WaitEvent blocks in wait_event");
+    CHECK(nui_evt_wait(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == 'G', "replace: nui_evt_wait blocks in wait_event");
     join(th);
-    CHECK(inj.last_timeout < 0, "replace: GW_WaitEvent waits without a limit (%d)", inj.last_timeout);
+    CHECK(inj.last_timeout < 0, "replace: nui_evt_wait waits without a limit (%d)", inj.last_timeout);
 
     // Back to native: the user event posted meanwhile is still there.
     nui_evt_set_backend(NULL);
     CHECK(nui_evt_get_backend(NULL) == 0, "native restored");
-    CHECK(wait_for(&ev, GW_EVENT_USER, 1000) && ev.user.code == 7, "user event kept while replaced");
+    CHECK(wait_for(&ev, NUI_EVT_TYPE_USER, 1000) && ev.user.code == 7, "user event kept while replaced");
 
     // ---- A backend wrapping the native source ---------------------------
     memset(&b, 0, sizeof(b));
     b.poll_event = wrap_poll;
     b.flags = NUI_EVT_BACKEND_REPLACE;
     nui_evt_set_backend(&b);
-    GW_PostUserEvent(w, 5, NULL);
-    CHECK(wait_for(&ev, GW_EVENT_USER, 1000) && ev.user.code == 105, "wrapping backend filters native events (%d)", ev.user.code);
+    nui_evt_post_user(w, 5, NULL);
+    CHECK(wait_for(&ev, NUI_EVT_TYPE_USER, 1000) && ev.user.code == 105, "wrapping backend filters native events (%d)", ev.user.code);
     CHECK(wrapped_calls > 0, "wrapping backend called");
     nui_evt_set_backend(NULL);
 
@@ -367,32 +367,32 @@ int main(void) {
     b.poll_event = oneshot_poll;
     b.user_data = w;
     nui_evt_set_backend(&b);
-    CHECK(GW_PollEvent(&ev) && ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == 'Z', "one-shot backend");
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == 'Z', "one-shot backend");
     CHECK(nui_evt_get_backend(NULL) == 0, "one-shot backend removed itself");
 
-    GW_DestroyWindow(w);
+    nui_wsi_destroy_window(w);
 
     // ---- Without windows (X11: no display connection) -------------------
     set_injector(NUI_EVT_BACKEND_MERGE, 0);
 #ifdef _WIN32
     // Destroying the last window posts WM_QUIT: a merged wait reports it.
-    r = GW_WaitEventTimeout(&ev, 500);
-    CHECK(r == 0 && ev.type == GW_EVENT_QUIT, "merge: native quit ends the wait (%d, %d)", r, ev.type);
+    r = nui_evt_wait_timeout(&ev, 500);
+    CHECK(r == 0 && ev.type == NUI_EVT_TYPE_QUIT, "merge: native quit ends the wait (%d, %d)", r, ev.type);
 #endif
     inj.polls = 0;
-    t0 = GW_GetTicks();
-    r = GW_WaitEventTimeout(&ev, 60);
-    dt = GW_GetTicks() - t0;
+    t0 = nui_wsi_get_ticks();
+    r = nui_evt_wait_timeout(&ev, 60);
+    dt = nui_wsi_get_ticks() - t0;
     CHECK(r == 0 && dt >= 50 && dt < 1000, "no windows: merge wait times out (%d, %llu ms)", r, (unsigned long long)dt);
     CHECK(inj.polls >= 2 && inj.polls < 60, "no windows: no busy loop (%d polls)", inj.polls);
     job.ev = key_event(NULL, 'H');
     job.delay_ms = 50;
     th = start_job(&job);
-    CHECK(wait_for(&ev, GW_EVENT_KEY_DOWN, 2000) && ev.key.keycode == 'H', "no windows: injected event from a thread");
+    CHECK(wait_for(&ev, NUI_EVT_TYPE_KEY_DOWN, 2000) && ev.key.keycode == 'H', "no windows: injected event from a thread");
     join(th);
     set_injector(NUI_EVT_BACKEND_MERGE | NUI_EVT_BACKEND_WAKE_HANDLE, 0);
     th = start_job(&job);
-    CHECK(wait_for(&ev, GW_EVENT_KEY_DOWN, 2000) && ev.key.keycode == 'H', "no windows: wake handle");
+    CHECK(wait_for(&ev, NUI_EVT_TYPE_KEY_DOWN, 2000) && ev.key.keycode == 'H', "no windows: wake handle");
     join(th);
     nui_evt_set_backend(NULL);
 

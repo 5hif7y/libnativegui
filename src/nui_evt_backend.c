@@ -1,6 +1,6 @@
 // Pluggable event backend (module evt): nui_evt_set_backend and the public
-// GW_PollEvent / GW_WaitEvent / GW_WaitEventTimeout, which read the
-// platform's native source (nui__evt_native_* in gw_win32.c / gw_x11.c) or
+// nui_evt_poll / nui_evt_wait / nui_evt_wait_timeout, which read the
+// platform's native source (nui__evt_native_* in nui_wsi_win32.c / nui_wsi_x11.c) or
 // the installed backend. See nui_evt_backend.h for the contract.
 #include <string.h>
 #ifdef _WIN32
@@ -12,7 +12,7 @@
 #include <time.h>
 #include <errno.h>
 #endif
-#include "gw_internal.h"
+#include "nui_internal.h"
 #include "nui_evt_backend.h"
 
 static NuiEventBackend backend;
@@ -52,39 +52,39 @@ static void sleep_ms(int ms) {
 }
 
 // The callbacks get a copy, so they may replace or remove the backend.
-static int call_poll(const NuiEventBackend* b, GW_Event* event) {
+static int call_poll(const NuiEventBackend* b, NuiEvent* event) {
     in_backend++;
     int r = b->poll_event(b->user_data, event);
     in_backend--;
     return r;
 }
 
-static int call_wait(const NuiEventBackend* b, GW_Event* event, int timeout_ms) {
+static int call_wait(const NuiEventBackend* b, NuiEvent* event, int timeout_ms) {
     in_backend++;
     int r = b->wait_event(b->user_data, event, timeout_ms);
     in_backend--;
     return r;
 }
 
-static void set_none(GW_Event* event) {
+static void set_none(NuiEvent* event) {
     memset(event, 0, sizeof(*event));
-    event->type = GW_EVENT_NONE;
+    event->type = NUI_EVT_TYPE_NONE;
 }
 
 // Waits up to timeout_ms (< 0 = no limit) on the backend (and, when
 // merging, the native source). Returns 1 with an event, 0 on timeout
-// (GW_EVENT_NONE) or on a native quit (GW_EVENT_QUIT).
-static int backend_wait(GW_Event* event, int timeout_ms) {
+// (NUI_EVT_TYPE_NONE) or on a native quit (NUI_EVT_TYPE_QUIT).
+static int backend_wait(NuiEvent* event, int timeout_ms) {
     NuiEventBackend b = backend;
     int replace = (b.flags & NUI_EVT_BACKEND_REPLACE) != 0;
     int has_wake = !replace && (b.flags & NUI_EVT_BACKEND_WAKE_HANDLE) != 0;
-    uint64_t deadline = timeout_ms >= 0 ? GW_GetTicks() + (uint64_t)timeout_ms : 0;
+    uint64_t deadline = timeout_ms >= 0 ? nui_wsi_get_ticks() + (uint64_t)timeout_ms : 0;
     for (;;) {
         if (call_poll(&b, event)) return 1;
 
         int left = -1;
         if (timeout_ms >= 0) {
-            uint64_t now = GW_GetTicks();
+            uint64_t now = nui_wsi_get_ticks();
             if (now >= deadline) break;
             left = (int)(deadline - now);
         }
@@ -102,14 +102,14 @@ static int backend_wait(GW_Event* event, int timeout_ms) {
         // Merge: sleep on the window system (and the wake handle). Without a
         // wake handle, wake up every slice to re-poll the backend.
         int native_wait = has_wake ? left : slice;
-        uint64_t t0 = GW_GetTicks();
+        uint64_t t0 = nui_wsi_get_ticks();
         set_none(event);
         if (nui__evt_native_wait_event_timeout(event, native_wait, has_wake ? b.wake_handle : NUI__EVT_NO_WAKE)) return 1;
-        if (event->type == GW_EVENT_QUIT) return 0;
+        if (event->type == NUI_EVT_TYPE_QUIT) return 0;
         if (!has_wake) {
             // The native wait can return early with nothing (X11 without
             // windows): sleep the rest of the slice instead of spinning.
-            uint64_t spent = GW_GetTicks() - t0;
+            uint64_t spent = nui_wsi_get_ticks() - t0;
             if (spent < (uint64_t)native_wait) sleep_ms(native_wait - (int)spent);
         }
     }
@@ -121,7 +121,7 @@ static int backend_active(void) {
     return backend_set && in_backend == 0;
 }
 
-int GW_PollEvent(GW_Event* event) {
+int nui_evt_poll(NuiEvent* event) {
     if (!event) return 0;
     if (!backend_active()) return nui__evt_native_poll_event(event);
     NuiEventBackend b = backend;
@@ -130,13 +130,13 @@ int GW_PollEvent(GW_Event* event) {
     return nui__evt_native_poll_event(event);
 }
 
-int GW_WaitEvent(GW_Event* event) {
+int nui_evt_wait(NuiEvent* event) {
     if (!event) return 0;
     if (!backend_active()) return nui__evt_native_wait_event(event);
     return backend_wait(event, -1);
 }
 
-int GW_WaitEventTimeout(GW_Event* event, int timeout_ms) {
+int nui_evt_wait_timeout(NuiEvent* event, int timeout_ms) {
     if (!event) return 0;
     if (!backend_active()) return nui__evt_native_wait_event_timeout(event, timeout_ms, NUI__EVT_NO_WAKE);
     return backend_wait(event, timeout_ms);

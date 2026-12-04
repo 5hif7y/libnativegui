@@ -1,7 +1,7 @@
 # Arquitectura Agnóstica: Immediate Mode vs Retained Mode
 
 Actualmente, `libnativegui` expone dos formas de trabajar que parecen estar en conflicto o incompletas:
-1. **Un núcleo básico (en `gw.h`):** Que funciona más como una capa de abstracción del SO (manejo de ventanas y bucle de eventos) y sobre la cual los proyectos (como `FTIRdex` o `native-mail`) construyen algo parecido a un **Immediate Mode** pero rudimentario (dibujando y evaluando clicks de forma manual en bucles).
+1. **Un núcleo básico (en `nui.h`):** Que funciona más como una capa de abstracción del SO (manejo de ventanas y bucle de eventos) y sobre la cual los proyectos (como `FTIRdex` o `native-mail`) construyen algo parecido a un **Immediate Mode** pero rudimentario (dibujando y evaluando clicks de forma manual en bucles).
 2. **Un sistema Retained (`menu.h`):** Que mantiene árboles de estado (`menudat`), jerarquías (`parentmenu`) y dibuja en función de datos preexistentes.
 
 Para lograr una **arquitectura verdaderamente agnóstica**, `libnativegui` debe separar sus responsabilidades en capas claras:

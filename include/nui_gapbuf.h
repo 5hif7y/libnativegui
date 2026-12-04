@@ -5,7 +5,7 @@
  * point, so inserting or deleting next to the previous edit costs O(1)
  * amortized and only moving the edit point copies bytes. Positions are
  * byte offsets in the logical text [0, length); the library treats the
- * bytes as opaque (GWUI_TextArea keeps them UTF-8). Not thread-safe. */
+ * bytes as opaque (nui_ui_text_area keeps them UTF-8). Not thread-safe. */
 
 #include <stddef.h>
 
@@ -25,7 +25,7 @@ char   nui_gapbuf_at(const NuiGapBuf* gb, size_t pos);
 // Copies up to n bytes from pos into out (not NUL-terminated); returns the
 // number copied.
 size_t nui_gapbuf_copy(const NuiGapBuf* gb, size_t pos, size_t n, char* out);
-// The whole text, NUL-terminated; free with GW_Free. NULL if out of memory.
+// The whole text, NUL-terminated; free with nui_wsi_free. NULL if out of memory.
 char*  nui_gapbuf_get_text(const NuiGapBuf* gb);
 
 // Edits (pos is clamped to the text). Return 1 on success, 0 if out of

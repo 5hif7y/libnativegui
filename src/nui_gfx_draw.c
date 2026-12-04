@@ -1,34 +1,34 @@
 #define STB_TRUETYPE_IMPLEMENTATION
 #include "stb_truetype.h"
-#include "gw_internal.h"
-#include "gw_text_ft.h"
+#include "nui_internal.h"
+#include "nui_gfx_text_ft.h"
 #include "antialiasing.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-// Definition of GW_Glyph
+// Definition of nui__gfx_glyph
 typedef struct {
     int width, height;
     int xoff, yoff;
     unsigned char* pixels;
-} GW_Glyph;
+} nui__gfx_glyph;
 
-// Definition of GW_Font
-struct GW_Font {
+// Definition of NuiFont
+struct NuiFont {
     unsigned char* font_buffer;
     stbtt_fontinfo info;
     float size;
     float scale;
     int ascent, descent, line_gap;
-    GW_Glyph ascii_cache[128];
-#ifdef GW_USE_FREETYPE
-    gw_ft_font* ft; // set: FreeType draws this font (gw_text_ft.c), stb is unused
+    nui__gfx_glyph ascii_cache[128];
+#ifdef NUI_GFX_USE_FREETYPE
+    nui__gfx_ft_font* ft; // set: FreeType draws this font (nui_gfx_text_ft.c), stb is unused
 #endif
 };
 
 // Drawing Helpers
-void GW_Clear(GW_Window* win, uint32_t color) {
+void nui_gfx_clear(NuiWindow* win, uint32_t color) {
     if (!win || !win->backbuffer) return;
     int total_pixels = win->width * win->height;
     for (int i = 0; i < total_pixels; i++) {
@@ -36,21 +36,21 @@ void GW_Clear(GW_Window* win, uint32_t color) {
     }
 }
 
-void GW_DrawPixel(GW_Window* win, int x, int y, uint32_t color) {
+void nui_gfx_draw_pixel(NuiWindow* win, int x, int y, uint32_t color) {
     if (!win || !win->backbuffer) return;
     int bx1, by1, bx2, by2;
-    if (!gw_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
+    if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
     if (x >= bx1 && x < bx2 && y >= by1 && y < by2) {
         win->backbuffer[y * win->width + x] = color;
     }
 }
 
-void GW_FillRect(GW_Window* win, int x, int y, int w, int h, uint32_t color) {
+void nui_gfx_fill_rect(NuiWindow* win, int x, int y, int w, int h, uint32_t color) {
     if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
 
     // Clip rectangle to the window and the clip rect
     int bx1, by1, bx2, by2;
-    if (!gw_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
+    if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
     int x1 = x;
     int y1 = y;
     int x2 = x + w;
@@ -69,15 +69,15 @@ void GW_FillRect(GW_Window* win, int x, int y, int w, int h, uint32_t color) {
     }
 }
 
-void GW_DrawRect(GW_Window* win, int x, int y, int w, int h, uint32_t color) {
+void nui_gfx_draw_rect(NuiWindow* win, int x, int y, int w, int h, uint32_t color) {
     if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
-    GW_FillRect(win, x, y, w, 1, color);             // Top
-    GW_FillRect(win, x, y + h - 1, w, 1, color);     // Bottom
-    GW_FillRect(win, x, y + 1, 1, h - 2, color);     // Left
-    GW_FillRect(win, x + w - 1, y + 1, 1, h - 2, color); // Right
+    nui_gfx_fill_rect(win, x, y, w, 1, color);             // Top
+    nui_gfx_fill_rect(win, x, y + h - 1, w, 1, color);     // Bottom
+    nui_gfx_fill_rect(win, x, y + 1, 1, h - 2, color);     // Left
+    nui_gfx_fill_rect(win, x + w - 1, y + 1, 1, h - 2, color); // Right
 }
 
-void GW_DrawLine(GW_Window* win, int x1, int y1, int x2, int y2, uint32_t color) {
+void nui_gfx_draw_line(NuiWindow* win, int x1, int y1, int x2, int y2, uint32_t color) {
     if (!win || !win->backbuffer) return;
     
     int dx = abs(x2 - x1);
@@ -87,7 +87,7 @@ void GW_DrawLine(GW_Window* win, int x1, int y1, int x2, int y2, uint32_t color)
     int err = dx - dy;
     
     while (1) {
-        GW_DrawPixel(win, x1, y1, color);
+        nui_gfx_draw_pixel(win, x1, y1, color);
         if (x1 == x2 && y1 == y2) break;
         int e2 = 2 * err;
         if (e2 > -dy) {
@@ -118,16 +118,16 @@ static unsigned char* load_file(const char* path, size_t* out_size) {
     return buf;
 }
 
-static GW_Font* font_from_buffer(unsigned char* font_data, size_t len, float font_size, int backend);
+static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float font_size, int backend);
 
-GW_Font* GW_LoadFontFromMemory(const unsigned char* data, int len, float font_size) {
-    return gw_load_font_from_memory_with(data, len, font_size, 0);
+NuiFont* nui_gfx_load_font_from_memory(const unsigned char* data, int len, float font_size) {
+    return nui__gfx_load_font_from_memory_with(data, len, font_size, 0);
 }
 
-GW_Font* gw_load_font_from_memory_with(const unsigned char* data, int len, float font_size, int backend) {
+NuiFont* nui__gfx_load_font_from_memory_with(const unsigned char* data, int len, float font_size, int backend) {
     if (!data || len <= 0) return NULL;
-#ifndef GW_USE_FREETYPE
-    if (backend == GW_TEXT_FREETYPE) return NULL;
+#ifndef NUI_GFX_USE_FREETYPE
+    if (backend == NUI__GFX_TEXT_FREETYPE) return NULL;
 #endif
     unsigned char* copy = (unsigned char*)malloc((size_t)len);
     if (!copy) return NULL;
@@ -135,7 +135,7 @@ GW_Font* gw_load_font_from_memory_with(const unsigned char* data, int len, float
     return font_from_buffer(copy, (size_t)len, font_size, backend);
 }
 
-GW_Font* GW_LoadFont(const char* font_path, float font_size) {
+NuiFont* nui_gfx_load_font(const char* font_path, float font_size) {
     unsigned char* font_data = NULL;
     size_t font_size_bytes = 0;
     
@@ -165,22 +165,22 @@ GW_Font* GW_LoadFont(const char* font_path, float font_size) {
 
 // Takes ownership of font_data (malloc'ed); frees it on failure. backend:
 // 0 = the library's default (FreeType when built with it, stb_truetype if
-// FreeType cannot open the data), or GW_TEXT_STB / GW_TEXT_FREETYPE only.
-static GW_Font* font_from_buffer(unsigned char* font_data, size_t len, float font_size, int backend) {
-    GW_Font* font = (GW_Font*)malloc(sizeof(GW_Font));
+// FreeType cannot open the data), or NUI__GFX_TEXT_STB / NUI__GFX_TEXT_FREETYPE only.
+static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float font_size, int backend) {
+    NuiFont* font = (NuiFont*)malloc(sizeof(NuiFont));
     if (!font) {
         free(font_data);
         return NULL;
     }
-    memset(font, 0, sizeof(GW_Font));
+    memset(font, 0, sizeof(NuiFont));
     font->font_buffer = font_data;
     font->size = font_size;
     
-#ifdef GW_USE_FREETYPE
-    if (backend != GW_TEXT_STB) {
-        font->ft = gw_ft_load(font_data, len, font_size); // keeps using font_buffer
+#ifdef NUI_GFX_USE_FREETYPE
+    if (backend != NUI__GFX_TEXT_STB) {
+        font->ft = nui__gfx_ft_load(font_data, len, font_size); // keeps using font_buffer
         if (font->ft) return font;
-        if (backend == GW_TEXT_FREETYPE) {
+        if (backend == NUI__GFX_TEXT_FREETYPE) {
             free(font->font_buffer);
             free(font);
             return NULL;
@@ -214,10 +214,10 @@ static GW_Font* font_from_buffer(unsigned char* font_data, size_t len, float fon
     return font;
 }
 
-void GW_FreeFont(GW_Font* font) {
+void nui_gfx_free_font(NuiFont* font) {
     if (!font) return;
-#ifdef GW_USE_FREETYPE
-    gw_ft_free(font->ft);
+#ifdef NUI_GFX_USE_FREETYPE
+    nui__gfx_ft_free(font->ft);
 #endif
     for (int i = 32; i < 128; i++) {
         if (font->ascii_cache[i].pixels) {
@@ -228,14 +228,14 @@ void GW_FreeFont(GW_Font* font) {
     free(font);
 }
 
-static GW_Glyph get_glyph(GW_Font* font, int codepoint, int* needs_free) {
+static nui__gfx_glyph get_glyph(NuiFont* font, int codepoint, int* needs_free) {
     *needs_free = 0;
     if (codepoint >= 32 && codepoint < 128) {
         return font->ascii_cache[codepoint];
     }
     
     // Render on the fly for unicode/accents
-    GW_Glyph glyph;
+    nui__gfx_glyph glyph;
     int w, h, xoff, yoff;
     glyph.pixels = stbtt_GetCodepointBitmap(&font->info, 0, font->scale, codepoint, &w, &h, &xoff, &yoff);
     glyph.width = w;
@@ -249,9 +249,9 @@ static GW_Glyph get_glyph(GW_Font* font, int codepoint, int* needs_free) {
 // Text core: works on Unicode codepoints, so UTF-16 surrogate pairs
 // (wchar_t on Windows) and UTF-8 both reach stb_truetype as real
 // codepoints. Tab = 4 spaces, as before.
-static void text_draw_cps(GW_Window* win, GW_Font* font, int x, int y, const uint32_t* cps, int n, uint32_t color) {
-#ifdef GW_USE_FREETYPE
-    if (font->ft) { gw_ft_draw(win, font->ft, x, y, cps, n, color); return; }
+static void text_draw_cps(NuiWindow* win, NuiFont* font, int x, int y, const uint32_t* cps, int n, uint32_t color) {
+#ifdef NUI_GFX_USE_FREETYPE
+    if (font->ft) { nui__gfx_ft_draw(win, font->ft, x, y, cps, n, color); return; }
 #endif
     int cur_x = x;
     int base_y = y + (int)(font->ascent * font->scale);
@@ -261,7 +261,7 @@ static void text_draw_cps(GW_Window* win, GW_Font* font, int x, int y, const uin
     uint8_t text_b = color & 0xFF;
 
     int bx1, by1, bx2, by2;
-    if (!gw_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
+    if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
 
     for (int i = 0; i < n; i++) {
         int codepoint = (int)cps[i];
@@ -278,7 +278,7 @@ static void text_draw_cps(GW_Window* win, GW_Font* font, int x, int y, const uin
         if (cur_x > bx2) break;
 
         int needs_free = 0;
-        GW_Glyph glyph = get_glyph(font, codepoint, &needs_free);
+        nui__gfx_glyph glyph = get_glyph(font, codepoint, &needs_free);
 
         int draw_x = cur_x + glyph.xoff;
         int draw_y = base_y + glyph.yoff;
@@ -336,9 +336,9 @@ static void text_draw_cps(GW_Window* win, GW_Font* font, int x, int y, const uin
     }
 }
 
-static void text_measure_cps(GW_Font* font, const uint32_t* cps, int n, int* width, int* height) {
-#ifdef GW_USE_FREETYPE
-    if (font->ft) { gw_ft_measure(font->ft, cps, n, width, height); return; }
+static void text_measure_cps(NuiFont* font, const uint32_t* cps, int n, int* width, int* height) {
+#ifdef NUI_GFX_USE_FREETYPE
+    if (font->ft) { nui__gfx_ft_measure(font->ft, cps, n, width, height); return; }
 #endif
     int cur_x = 0;
     for (int i = 0; i < n; i++) {
@@ -369,11 +369,11 @@ static void text_measure_cps(GW_Font* font, const uint32_t* cps, int n, int* wid
 
 // Decoders into a codepoint buffer: on the stack for short strings, on the
 // heap otherwise. Invalid UTF-8 and lone surrogates become U+FFFD.
-#define GW_TEXT_STACK 256
+#define NUI__GFX_TEXT_STACK 256
 static uint32_t* cps_from_wide(const wchar_t* text, uint32_t* stack, int* out_n) {
     int len = 0;
     while (text[len]) len++;
-    uint32_t* buf = (len <= GW_TEXT_STACK) ? stack : (uint32_t*)malloc(sizeof(uint32_t) * len);
+    uint32_t* buf = (len <= NUI__GFX_TEXT_STACK) ? stack : (uint32_t*)malloc(sizeof(uint32_t) * len);
     if (!buf) { *out_n = 0; return stack; }
     int n = 0;
     for (int i = 0; i < len; i++) {
@@ -394,7 +394,7 @@ static uint32_t* cps_from_wide(const wchar_t* text, uint32_t* stack, int* out_n)
 static uint32_t* cps_from_utf8(const char* text, uint32_t* stack, int* out_n) {
     const unsigned char* s = (const unsigned char*)text;
     int len = (int)strlen(text);
-    uint32_t* buf = (len <= GW_TEXT_STACK) ? stack : (uint32_t*)malloc(sizeof(uint32_t) * len);
+    uint32_t* buf = (len <= NUI__GFX_TEXT_STACK) ? stack : (uint32_t*)malloc(sizeof(uint32_t) * len);
     if (!buf) { *out_n = 0; return stack; }
     int n = 0, i = 0;
     while (i < len) {
@@ -418,83 +418,83 @@ static uint32_t* cps_from_utf8(const char* text, uint32_t* stack, int* out_n) {
     return buf;
 }
 
-void GW_DrawText(GW_Window* win, GW_Font* font, int x, int y, const wchar_t* text, uint32_t color) {
+void nui_gfx_draw_text(NuiWindow* win, NuiFont* font, int x, int y, const wchar_t* text, uint32_t color) {
     if (!win || !win->backbuffer || !font || !text) return;
-    uint32_t stack[GW_TEXT_STACK];
+    uint32_t stack[NUI__GFX_TEXT_STACK];
     int n = 0;
     uint32_t* cps = cps_from_wide(text, stack, &n);
     text_draw_cps(win, font, x, y, cps, n, color);
     if (cps != stack) free(cps);
 }
 
-void GW_MeasureText(GW_Font* font, const wchar_t* text, int* width, int* height) {
+void nui_gfx_measure_text(NuiFont* font, const wchar_t* text, int* width, int* height) {
     if (!font || !text) {
         if (width) *width = 0;
         if (height) *height = 0;
         return;
     }
-    uint32_t stack[GW_TEXT_STACK];
+    uint32_t stack[NUI__GFX_TEXT_STACK];
     int n = 0;
     uint32_t* cps = cps_from_wide(text, stack, &n);
     text_measure_cps(font, cps, n, width, height);
     if (cps != stack) free(cps);
 }
 
-void GW_DrawTextUTF8(GW_Window* win, GW_Font* font, int x, int y, const char* text, uint32_t color) {
+void nui_gfx_draw_text_utf8(NuiWindow* win, NuiFont* font, int x, int y, const char* text, uint32_t color) {
     if (!win || !win->backbuffer || !font || !text) return;
-    uint32_t stack[GW_TEXT_STACK];
+    uint32_t stack[NUI__GFX_TEXT_STACK];
     int n = 0;
     uint32_t* cps = cps_from_utf8(text, stack, &n);
     text_draw_cps(win, font, x, y, cps, n, color);
     if (cps != stack) free(cps);
 }
 
-void GW_MeasureTextUTF8(GW_Font* font, const char* text, int* width, int* height) {
+void nui_gfx_measure_text_utf8(NuiFont* font, const char* text, int* width, int* height) {
     if (!font || !text) {
         if (width) *width = 0;
         if (height) *height = 0;
         return;
     }
-    uint32_t stack[GW_TEXT_STACK];
+    uint32_t stack[NUI__GFX_TEXT_STACK];
     int n = 0;
     uint32_t* cps = cps_from_utf8(text, stack, &n);
     text_measure_cps(font, cps, n, width, height);
     if (cps != stack) free(cps);
 }
 
-void GW_GetFontMetrics(GW_Font* font, int* ascent, int* descent, int* line_height) {
+void nui_gfx_get_font_metrics(NuiFont* font, int* ascent, int* descent, int* line_height) {
     if (!font) {
         if (ascent) *ascent = 0;
         if (descent) *descent = 0;
         if (line_height) *line_height = 0;
         return;
     }
-#ifdef GW_USE_FREETYPE
-    if (font->ft) { gw_ft_metrics(font->ft, ascent, descent, line_height); return; }
+#ifdef NUI_GFX_USE_FREETYPE
+    if (font->ft) { nui__gfx_ft_metrics(font->ft, ascent, descent, line_height); return; }
 #endif
     if (ascent) *ascent = (int)(font->ascent * font->scale + 0.5f);
     if (descent) *descent = (int)(font->descent * font->scale - 0.5f);
     if (line_height) *line_height = (int)((font->ascent - font->descent + font->line_gap) * font->scale + 0.5f);
 }
 
-// Text backends (gw_internal.h): what this build has and what a font uses.
-int gw_text_backends(void) {
-    int b = GW_TEXT_STB;
-#ifdef GW_USE_FREETYPE
-    b |= GW_TEXT_FREETYPE;
-#ifdef GW_USE_HARFBUZZ
-    b |= GW_TEXT_HARFBUZZ;
+// Text backends (nui_internal.h): what this build has and what a font uses.
+int nui__gfx_text_backends(void) {
+    int b = NUI__GFX_TEXT_STB;
+#ifdef NUI_GFX_USE_FREETYPE
+    b |= NUI__GFX_TEXT_FREETYPE;
+#ifdef NUI_GFX_USE_HARFBUZZ
+    b |= NUI__GFX_TEXT_HARFBUZZ;
 #endif
 #endif
     return b;
 }
 
-int gw_font_backend(GW_Font* font) {
+int nui__gfx_font_backend(NuiFont* font) {
     if (!font) return 0;
-#ifdef GW_USE_FREETYPE
-    if (font->ft) return GW_TEXT_FREETYPE | (gw_ft_shaped(font->ft) ? GW_TEXT_HARFBUZZ : 0);
+#ifdef NUI_GFX_USE_FREETYPE
+    if (font->ft) return NUI__GFX_TEXT_FREETYPE | (nui__gfx_ft_shaped(font->ft) ? NUI__GFX_TEXT_HARFBUZZ : 0);
 #endif
-    return GW_TEXT_STB;
+    return NUI__GFX_TEXT_STB;
 }
 
 #define STB_IMAGE_IMPLEMENTATION
@@ -510,7 +510,7 @@ int gw_font_backend(GW_Font* font) {
 
 // Decodes PNG/JPG/BMP/GIF/... bytes into img (frames for animated GIFs).
 // Silent: on failure img->pixels and img->frames stay NULL.
-static void decode_raster(GW_Image* img, const unsigned char* file_data, size_t size) {
+static void decode_raster(NuiImage* img, const unsigned char* file_data, size_t size) {
     // Try GIF first
     int* delays = NULL;
     int w = 0, h = 0, frames = 0;
@@ -568,7 +568,7 @@ static void decode_raster(GW_Image* img, const unsigned char* file_data, size_t 
     }
 }
 
-GW_Image* GW_LoadImage(const char* filepath) {
+NuiImage* nui_gfx_load_image(const char* filepath) {
     if (!filepath) return NULL;
     
     // Check file extension to see if it's SVG
@@ -580,16 +580,16 @@ GW_Image* GW_LoadImage(const char* filepath) {
     if (!file_data) {
         wchar_t wmsg[512];
         swprintf(wmsg, 512, L"No se pudo abrir el archivo: %hs", filepath);
-        GW_ShowMessageBox(NULL, "Error al Cargar Imagen", wmsg, NULL, 1);
+        nui_wsi_show_message_box(NULL, "Error al Cargar Imagen", wmsg, NULL, 1);
         return NULL;
     }
     
-    GW_Image* img = (GW_Image*)malloc(sizeof(GW_Image));
+    NuiImage* img = (NuiImage*)malloc(sizeof(NuiImage));
     if (!img) {
         free(file_data);
         return NULL;
     }
-    memset(img, 0, sizeof(GW_Image));
+    memset(img, 0, sizeof(NuiImage));
     
     if (is_svg) {
         // Parse SVG using NanoSVG
@@ -637,7 +637,7 @@ GW_Image* GW_LoadImage(const char* filepath) {
     if (!img->pixels && !img->frames) {
         wchar_t wmsg[512];
         swprintf(wmsg, 512, L"El formato de imagen no está soportado actualmente.");
-        GW_ShowMessageBox(NULL, "Formato no soportado", wmsg, NULL, 1);
+        nui_wsi_show_message_box(NULL, "Formato no soportado", wmsg, NULL, 1);
         free(img);
         return NULL;
     }
@@ -645,7 +645,7 @@ GW_Image* GW_LoadImage(const char* filepath) {
     return img;
 }
 
-void GW_FreeImage(GW_Image* img) {
+void nui_gfx_free_image(NuiImage* img) {
     if (!img) return;
     if (img->frames) {
         for (int f = 0; f < img->frame_count; f++) {
@@ -663,7 +663,7 @@ void GW_FreeImage(GW_Image* img) {
     free(img);
 }
 
-void GW_DrawImage(GW_Window* win, GW_Image* img, int dx, int dy, int dw, int dh, int sx, int sy, int sw, int sh, int rotation, int flip) {
+void nui_gfx_draw_image(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, int dh, int sx, int sy, int sw, int sh, int rotation, int flip) {
     if (!win || !win->backbuffer || !img || dw <= 0 || dh <= 0) return;
     
     uint32_t* img_pixels = img->pixels;
@@ -683,7 +683,7 @@ void GW_DrawImage(GW_Window* win, GW_Image* img, int dx, int dy, int dw, int dh,
     
     // Target clipping to the window and the clip rect
     int bx1, by1, bx2, by2;
-    if (!gw_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
+    if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
     int tx1 = dx;
     int ty1 = dy;
     int tx2 = dx + dw;
@@ -769,11 +769,11 @@ void GW_DrawImage(GW_Window* win, GW_Image* img, int dx, int dy, int dw, int dh,
 
 /* ---- Extensions (feat/portmaster-ui): images from memory ---------------- */
 
-GW_Image* GW_LoadImageFromMemory(const unsigned char* data, int len) {
+NuiImage* nui_gfx_load_image_from_memory(const unsigned char* data, int len) {
     if (!data || len <= 0) return NULL;
-    GW_Image* img = (GW_Image*)malloc(sizeof(GW_Image));
+    NuiImage* img = (NuiImage*)malloc(sizeof(NuiImage));
     if (!img) return NULL;
-    memset(img, 0, sizeof(GW_Image));
+    memset(img, 0, sizeof(NuiImage));
     decode_raster(img, data, (size_t)len);
     if (!img->pixels && !img->frames) {
         free(img);
@@ -784,7 +784,7 @@ GW_Image* GW_LoadImageFromMemory(const unsigned char* data, int len) {
 
 // Rasterizes SVG text at width x height (<= 0: the SVG's own size, scaled
 // proportionally if only one side is given).
-GW_Image* GW_LoadSVGFromMemory(const char* svg_text, int len, int width, int height) {
+NuiImage* nui_gfx_load_svg_from_memory(const char* svg_text, int len, int width, int height) {
     if (!svg_text || len <= 0) return NULL;
     char* str = (char*)malloc((size_t)len + 1);
     if (!str) return NULL;
@@ -802,7 +802,7 @@ GW_Image* GW_LoadSVGFromMemory(const char* svg_text, int len, int width, int hei
     else { float sx = width / sw, sy = height / sh; scale = sx < sy ? sx : sy; }
     if (width <= 0 || height <= 0) { nsvgDelete(svg); return NULL; }
 
-    GW_Image* img = (GW_Image*)malloc(sizeof(GW_Image));
+    NuiImage* img = (NuiImage*)malloc(sizeof(NuiImage));
     uint32_t* px = (uint32_t*)calloc((size_t)width * height, sizeof(uint32_t));
     NSVGrasterizer* rast = nsvgCreateRasterizer();
     if (!img || !px || !rast) {
@@ -821,7 +821,7 @@ GW_Image* GW_LoadSVGFromMemory(const char* svg_text, int len, int width, int hei
         uint8_t r = rgba[i * 4 + 0], g = rgba[i * 4 + 1], b = rgba[i * 4 + 2], a = rgba[i * 4 + 3];
         px[i] = ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
     }
-    memset(img, 0, sizeof(GW_Image));
+    memset(img, 0, sizeof(NuiImage));
     img->w = width;
     img->h = height;
     img->frame_count = 1;
@@ -829,14 +829,14 @@ GW_Image* GW_LoadSVGFromMemory(const char* svg_text, int len, int width, int hei
     return img;
 }
 
-GW_Image* GW_CreateImage(int w, int h, const uint32_t* pixels) {
+NuiImage* nui_gfx_create_image(int w, int h, const uint32_t* pixels) {
     if (w <= 0 || h <= 0) return NULL;
-    GW_Image* img = (GW_Image*)malloc(sizeof(GW_Image));
+    NuiImage* img = (NuiImage*)malloc(sizeof(NuiImage));
     uint32_t* px = (uint32_t*)malloc((size_t)w * h * sizeof(uint32_t));
     if (!img || !px) { free(img); free(px); return NULL; }
     if (pixels) memcpy(px, pixels, (size_t)w * h * sizeof(uint32_t));
     else memset(px, 0, (size_t)w * h * sizeof(uint32_t));
-    memset(img, 0, sizeof(GW_Image));
+    memset(img, 0, sizeof(NuiImage));
     img->w = w;
     img->h = h;
     img->frame_count = 1;
@@ -846,7 +846,7 @@ GW_Image* GW_CreateImage(int w, int h, const uint32_t* pixels) {
 
 // Nearest-neighbour scaled, alpha from the image times tint's alpha, color
 // from tint. Meant for monochrome icons (e.g. SVGs rasterized once).
-void GW_DrawImageTinted(GW_Window* win, GW_Image* img, int dx, int dy, int dw, int dh, uint32_t tint) {
+void nui_gfx_draw_image_tinted(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, int dh, uint32_t tint) {
     if (!win || !win->backbuffer || !img || dw <= 0 || dh <= 0) return;
     uint32_t* src = img->pixels;
     if (img->frames && img->current_frame >= 0 && img->current_frame < img->frame_count) {
@@ -854,7 +854,7 @@ void GW_DrawImageTinted(GW_Window* win, GW_Image* img, int dx, int dy, int dw, i
     }
     if (!src || img->w <= 0 || img->h <= 0) return;
     int bx1, by1, bx2, by2;
-    if (!gw_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
+    if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
     int x1 = dx < bx1 ? bx1 : dx, y1 = dy < by1 ? by1 : dy;
     int x2 = dx + dw > bx2 ? bx2 : dx + dw, y2 = dy + dh > by2 ? by2 : dy + dh;
     unsigned ta = (tint >> 24) & 0xFF;
@@ -866,7 +866,7 @@ void GW_DrawImageTinted(GW_Window* win, GW_Image* img, int dx, int dy, int dw, i
             int sx = (int)((int64_t)(x - dx) * img->w / dw);
             unsigned a = (src[sy * img->w + sx] >> 24) & 0xFF;
             if (a == 0) continue;
-            gw_blend_pixel(&row[x], ((uint32_t)(a * ta / 255) << 24) | rgb, 255);
+            nui__gfx_blend_pixel(&row[x], ((uint32_t)(a * ta / 255) << 24) | rgb, 255);
         }
     }
 }

@@ -37,7 +37,7 @@ Actualmente este motor vive solo en `native-excalidraw`. Para que puedas usarlo 
     `IRenderer* CreateVulkanRenderer(void* gw_window);`
     
     Al estar dentro de `libnativegui`, la firma debería cambiar a ser estricta con el tipo de ventana, por ejemplo:
-    `IRenderer* GW_CreateRenderer(GW_Window* win, GW_RendererBackend backend_type);`
+    `IRenderer* GW_CreateRenderer(NuiWindow* win, GW_RendererBackend backend_type);`
 
     Donde el `enum GW_RendererBackend` te permita elegir entre:
     *   `GW_RENDERER_SOFTWARE` (Seguro, funciona en todas las PCs sin drivers gráficos, ideal para UI de ofimática).

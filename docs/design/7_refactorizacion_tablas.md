@@ -9,9 +9,9 @@ Al revisar `gui_render.c` de `FTIRdex`, he podido observar cómo gestionas la vi
 
 Al igual que ocurrió con los botones, la "Tabla" en `FTIRdex` no existe como una entidad de datos real. En su lugar, es un concepto visual que armas manualmente fotograma a fotograma utilizando bucles `for`:
 
-*   **Cabeceras Manuales**: Dibujas un gran rectángulo gris oscuro (`COLOR_DARK_HEADER`) y manualmente calculas e insertas el texto de cada columna (`GW_DrawText`) sumando anchos (`tx + col_width * 2`).
+*   **Cabeceras Manuales**: Dibujas un gran rectángulo gris oscuro (`COLOR_DARK_HEADER`) y manualmente calculas e insertas el texto de cada columna (`nui_gfx_draw_text`) sumando anchos (`tx + col_width * 2`).
 *   **Filas y Celdas Manuales**: Iteras sobre los datos (ej. `csv_rows`), y por cada uno:
-    *   Dibujas el fondo de la fila de forma alternada (rayas de cebra) usando la condición matemática `if (i % 2 == 0) { GW_FillRect(..., COLOR_DARK_HOVER); }`.
+    *   Dibujas el fondo de la fila de forma alternada (rayas de cebra) usando la condición matemática `if (i % 2 == 0) { nui_gfx_fill_rect(..., COLOR_DARK_HOVER); }`.
     *   Dibujas el contenido de cada celda manualmente en la posición "X" de cada columna.
 *   **Desplazamiento (Scroll) Manual**: Llevas un control de índices de desplazamiento (`csv_horizontal_scroll`, `r_scroll`) y rompes el bucle prematuramente si se sobrepasan los límites de la pantalla (`if (sy + row_height > wh - 80) break;`).
 
@@ -45,7 +45,7 @@ typedef struct {
     
     // Datos (Callback para abstraer el origen de los datos)
     int num_rows;
-    void (*draw_cell_callback)(GW_Window* win, int row, int col, int cx, int cy, int cw, int ch);
+    void (*draw_cell_callback)(NuiWindow* win, int row, int col, int cx, int cy, int cw, int ch);
     
     // Estado del Scroll
     int scroll_y; // Índice de la fila superior visible
@@ -64,9 +64,9 @@ typedef struct {
 Se crearía una función única que tome esta estructura y haga todo el trabajo pesado:
 
 ```c
-void GW_DrawTable(GW_Window* win, GW_Table* table, GW_Font* font) {
+void GW_DrawTable(NuiWindow* win, GW_Table* table, NuiFont* font) {
     // 1. Dibujar Cabeceras
-    GW_FillRect(win, table->x, table->y, table->w, table->row_height, table->header_bg_color);
+    nui_gfx_fill_rect(win, table->x, table->y, table->w, table->row_height, table->header_bg_color);
     int current_x = table->x - table->scroll_x;
     
     for (int c = 0; c < table->num_columns; c++) {
@@ -87,7 +87,7 @@ void GW_DrawTable(GW_Window* win, GW_Table* table, GW_Font* font) {
     
     for (int r = table->scroll_y; r < end_row; r++) {
         uint32_t bg = (r % 2 == 0) ? table->row_bg_color_1 : table->row_bg_color_2;
-        GW_FillRect(win, table->x, sy, table->w, table->row_height, bg);
+        nui_gfx_fill_rect(win, table->x, sy, table->w, table->row_height, bg);
         
         current_x = table->x - table->scroll_x;
         for (int c = 0; c < table->num_columns; c++) {

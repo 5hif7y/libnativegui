@@ -14,14 +14,14 @@
 
 int main(int argc, char* argv[]) {
     LoglOptions opt = logl_parse_args(argc, argv);
-    GW_Window* window = GW_CreateWindow("LearnOpenGL-style 2D_02 - Hello Triangle (explicit API, Space: 2D layer)", 800, 600);
+    NuiWindow* window = nui_wsi_create_window("LearnOpenGL-style 2D_02 - Hello Triangle (explicit API, Space: 2D layer)", 800, 600);
     if (!window) return 1;
     NuiRhiDevice* renderer = logl_create_renderer(window, &opt);
     if (!renderer) {
-        GW_DestroyWindow(window);
+        nui_wsi_destroy_window(window);
         return 1;
     }
-    GW_ShowWindow(window, 1);
+    nui_wsi_show_window(window, 1);
 
     // Normalized device coordinates, x y z + r g b a (orange).
     const float vertices[] = {
@@ -40,15 +40,15 @@ int main(int argc, char* argv[]) {
     NuiRhiColor orange = { 255, 128, 51, 255 };
     int use_2d = 0;
 
-    GW_Event ev;
-    while (GW_WaitEvent(&ev)) {
-        if (ev.type == GW_EVENT_QUIT) break;
-        if (ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == GW_KEY_ESCAPE) break;
-        if (ev.type == GW_EVENT_KEY_DOWN && ev.key.keycode == ' ') {
+    NuiEvent ev;
+    while (nui_evt_wait(&ev)) {
+        if (ev.type == NUI_EVT_TYPE_QUIT) break;
+        if (ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == NUI_EVT_KEY_ESCAPE) break;
+        if (ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == ' ') {
             use_2d = !use_2d;
-            GW_SetWindowTitle(window, use_2d ? "LearnOpenGL-style 2D_02 - Hello Triangle (2D layer, Space: explicit API)"
+            nui_wsi_set_window_title(window, use_2d ? "LearnOpenGL-style 2D_02 - Hello Triangle (2D layer, Space: explicit API)"
                                              : "LearnOpenGL-style 2D_02 - Hello Triangle (explicit API, Space: 2D layer)");
-        } else if (ev.type != GW_EVENT_WINDOW_EXPOSE && ev.type != GW_EVENT_WINDOW_RESIZE) {
+        } else if (ev.type != NUI_EVT_TYPE_WINDOW_EXPOSE && ev.type != NUI_EVT_TYPE_WINDOW_RESIZE) {
             continue;
         }
 
@@ -82,6 +82,6 @@ int main(int argc, char* argv[]) {
     nui_rhi_destroy_pipeline(renderer, pipeline);
     nui_rhi_destroy_buffer(renderer, vbo);
     nui_rhi_destroy_device(renderer);
-    GW_DestroyWindow(window);
+    nui_wsi_destroy_window(window);
     return 0;
 }

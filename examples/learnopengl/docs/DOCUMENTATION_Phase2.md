@@ -35,7 +35,7 @@ La ventana (GDI/X11) tiene el eje Y hacia abajo y OpenGL lo tiene hacia arriba. 
 ### Delta time (dt)
 
 - **Original:** `QueryPerformanceCounter`, que sólo existe en Windows.
-- **Hoy:** `GW_GetTicks()` de LibGW, que funciona en Win32 y X11 (`logl_clock_tick` en `common/logl_common.h`).
+- **Hoy:** `nui_wsi_get_ticks()` de LibGW, que funciona en Win32 y X11 (`logl_clock_tick` en `common/logl_common.h`).
 
 El tiempo entre fotogramas escala las animaciones (la rotación del cubo, la pelota del Breakout), independientemente de si la PC corre a 15 FPS o a 300.
 
@@ -44,7 +44,7 @@ El tiempo entre fotogramas escala las animaciones (la rotación del cubo, la pel
 Se activa por consola con `-fps N` (por defecto 60, y 0 lo desactiva).
 
 - **Original:** `Sleep(ms)`.
-- **Hoy:** `GW_WaitEventTimeout`. Espera el resto del fotograma pero sigue atendiendo eventos, así que el teclado no se siente "muerto" mientras tanto. Igual que antes, cede CPU al sistema operativo, algo importante en equipos de gama baja y portátiles.
+- **Hoy:** `nui_evt_wait_timeout`. Espera el resto del fotograma pero sigue atendiendo eventos, así que el teclado no se siente "muerto" mientras tanto. Igual que antes, cede CPU al sistema operativo, algo importante en equipos de gama baja y portátiles.
 
 ### Sincronización vertical (V-Sync)
 
@@ -67,7 +67,7 @@ Al principio, el renderizador suponía que todos los buffers eran tríos de `flo
 
 - **Original:** se integró `stb_image.h` para leer `container.jpg`. Si fallaba, se generaba un tablero de ajedrez.
 - **Hoy:** la textura es siempre procedural (`logl_make_texture`: un tablero con marco y una franja diagonal). No se trae ninguna imagen del libro, porque sus assets son CC BY-NC.
-- Para imágenes propias existe `nui_rhi_create_texture_from_image`, que toma un `GW_Image` de `GW_LoadImage`.
+- Para imágenes propias existe `nui_rhi_create_texture_from_image`, que toma un `NuiImage` de `nui_gfx_load_image`.
 
 ## 4. Mapeo de texturas en los backends
 

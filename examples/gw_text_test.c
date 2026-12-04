@@ -20,8 +20,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw.h"
-#include "gw_internal.h" // the text backend hooks
+#include "nui.h"
+#include "nui_internal.h" // the text backend hooks
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -79,14 +79,14 @@ typedef struct {
     int pure;           // 1 if every inked pixel is fully dark (1-bit glyphs)
 } Ink;
 
-static int darkness(GW_Window* w, int x, int y) {
+static int darkness(NuiWindow* w, int x, int y) {
     int bw, bh;
-    uint32_t* bb = GW_GetBackbuffer(w, &bw, &bh);
+    uint32_t* bb = nui_wsi_get_backbuffer(w, &bw, &bh);
     return 255 - (int)(bb[y * bw + x] & 0xFF);
 }
 
 // Ink of the pixels at least min_dark dark (1 = any ink).
-static Ink ink_at(GW_Window* w, int rx, int ry, int rw, int rh, int min_dark) {
+static Ink ink_at(NuiWindow* w, int rx, int ry, int rw, int rh, int min_dark) {
     Ink k;
     memset(&k, 0, sizeof(k));
     k.pure = 1;
@@ -106,37 +106,37 @@ static Ink ink_at(GW_Window* w, int rx, int ry, int rw, int rh, int min_dark) {
     return k;
 }
 
-static Ink ink_in(GW_Window* w, int rx, int ry, int rw, int rh) {
+static Ink ink_in(NuiWindow* w, int rx, int ry, int rw, int rh) {
     return ink_at(w, rx, ry, rw, rh, 1);
 }
 
-static Ink draw_ink(GW_Window* w, GW_Font* f, int x, int y, const char* s) {
-    GW_Clear(w, 0xFFFFFF);
-    GW_DrawTextUTF8(w, f, x, y, s, 0x000000);
+static Ink draw_ink(NuiWindow* w, NuiFont* f, int x, int y, const char* s) {
+    nui_gfx_clear(w, 0xFFFFFF);
+    nui_gfx_draw_text_utf8(w, f, x, y, s, 0x000000);
     return ink_in(w, 0, 0, W, H);
 }
 
-static int text_w(GW_Font* f, const char* s) {
+static int text_w(NuiFont* f, const char* s) {
     int w = 0, h = 0;
-    GW_MeasureTextUTF8(f, s, &w, &h);
+    nui_gfx_measure_text_utf8(f, s, &w, &h);
     return w;
 }
 
 /* ---- checks every backend must pass -------------------------------------- */
 
-static void check_font(GW_Window* w, GW_Font* f, const char* name) {
+static void check_font(NuiWindow* w, NuiFont* f, const char* name) {
     int a, d, lh, tw, th;
-    GW_GetFontMetrics(f, &a, &d, &lh);
+    nui_gfx_get_font_metrics(f, &a, &d, &lh);
     CHECK(a > 0 && d < 0 && lh >= a - d && lh <= 2 * (a - d), "%s: metrics %d %d %d", name, a, d, lh);
 
     const char* hello = "Hello, World";
-    GW_MeasureTextUTF8(f, hello, &tw, &th);
+    nui_gfx_measure_text_utf8(f, hello, &tw, &th);
     CHECK(tw > 0 && iabs(th - lh) <= 1, "%s: measure %d x %d (line %d)", name, tw, th, lh);
     CHECK(text_w(f, "Hello, World!") > tw, "%s: longer text is wider", name);
     CHECK(text_w(f, "") == 0, "%s: empty text has no width", name);
 
     int ww = 0, wh = 0;
-    GW_MeasureText(f, L"Gr\x00fc\x00df" L"e \x20ac", &ww, &wh);
+    nui_gfx_measure_text(f, L"Gr\x00fc\x00df" L"e \x20ac", &ww, &wh);
     CHECK(ww == text_w(f, "Gr\xc3\xbc\xc3\x9f" "e \xe2\x82\xac") && ww > 0, "%s: UTF-8 vs wide width %d", name, ww);
 
     int sp = text_w(f, " ");
@@ -161,18 +161,18 @@ static void check_font(GW_Window* w, GW_Font* f, const char* name) {
     // Drawing is repeatable (glyph caches) and the clip rect is honoured.
     Ink k2 = draw_ink(w, f, 20, 30, hello);
     CHECK(k2.sum == k.sum && k2.count == k.count, "%s: same text, same pixels (%ld vs %ld)", name, k.sum, k2.sum);
-    GW_Clear(w, 0xFFFFFF);
-    GW_SetClipRect(w, 0, 0, 20 + tw / 2, H);
-    GW_DrawTextUTF8(w, f, 20, 30, hello, 0x000000);
-    GW_ResetClipRect(w);
+    nui_gfx_clear(w, 0xFFFFFF);
+    nui_gfx_set_clip_rect(w, 0, 0, 20 + tw / 2, H);
+    nui_gfx_draw_text_utf8(w, f, 20, 30, hello, 0x000000);
+    nui_gfx_reset_clip_rect(w);
     Ink in = ink_in(w, 0, 0, 20 + tw / 2, H), out = ink_in(w, 20 + tw / 2, 0, W - (20 + tw / 2), H);
     CHECK(in.count > 0 && out.count == 0, "%s: clip, in %d out %d", name, in.count, out.count);
 
     // Color: red over white keeps R at 255 and G = B.
-    GW_Clear(w, 0xFFFFFF);
-    GW_DrawTextUTF8(w, f, 20, 30, "HHH", 0xFF0000);
+    nui_gfx_clear(w, 0xFFFFFF);
+    nui_gfx_draw_text_utf8(w, f, 20, 30, "HHH", 0xFF0000);
     int red = 0, off = 0, bw, bh;
-    uint32_t* bb = GW_GetBackbuffer(w, &bw, &bh);
+    uint32_t* bb = nui_wsi_get_backbuffer(w, &bw, &bh);
     for (int i = 0; i < bw * bh; i++) {
         uint32_t p = bb[i] & 0xFFFFFF;
         if (p == 0xFFFFFF) continue;
@@ -211,17 +211,17 @@ static int overlap_pct(const unsigned char* a, const unsigned char* b, int rw, i
 
 // Draws s at (10, 10); *k is the box of its solid ink (darkness >= 96: the
 // faint antialiased fringe moves with hinting) with the total ink of all.
-static void grab(GW_Window* w, GW_Font* f, const char* s, int rw, int rh, unsigned char* out, Ink* k) {
+static void grab(NuiWindow* w, NuiFont* f, const char* s, int rw, int rh, unsigned char* out, Ink* k) {
     long sum = draw_ink(w, f, 10, 10, s).sum;
     *k = ink_at(w, 0, 0, W, H, 96);
     k->sum = sum;
     for (int y = 0; y < rh; y++) for (int x = 0; x < rw; x++) out[y * rw + x] = (unsigned char)darkness(w, x, y);
 }
 
-static void compare_backends(GW_Window* w, GW_Font* stb, GW_Font* ft, float size) {
+static void compare_backends(NuiWindow* w, NuiFont* stb, NuiFont* ft, float size) {
     int as, ds, ls, af, df, lf;
-    GW_GetFontMetrics(stb, &as, &ds, &ls);
-    GW_GetFontMetrics(ft, &af, &df, &lf);
+    nui_gfx_get_font_metrics(stb, &as, &ds, &ls);
+    nui_gfx_get_font_metrics(ft, &af, &df, &lf);
     printf("size %4.1f  metrics stb %d %d %d  ft %d %d %d\n", size, as, ds, ls, af, df, lf);
     CHECK(close_to(af, as, 10, 1) && close_to(df, ds, 10, 1) && close_to(lf, ls, 10, 1),
           "size %.0f: metrics stb %d %d %d vs ft %d %d %d", size, as, ds, ls, af, df, lf);
@@ -261,28 +261,28 @@ static void compare_backends(GW_Window* w, GW_Font* stb, GW_Font* ft, float size
 
 // Draws s whole and then one character at a time (each at its measured
 // offset); returns how many pixels differ.
-static int ligature_diff(GW_Window* w, GW_Font* f, const char* s) {
+static int ligature_diff(NuiWindow* w, NuiFont* f, const char* s) {
     static uint32_t whole[W * H];
     int bw, bh;
-    GW_Clear(w, 0xFFFFFF);
-    GW_DrawTextUTF8(w, f, 10, 10, s, 0x000000);
-    memcpy(whole, GW_GetBackbuffer(w, &bw, &bh), sizeof(whole));
-    GW_Clear(w, 0xFFFFFF);
+    nui_gfx_clear(w, 0xFFFFFF);
+    nui_gfx_draw_text_utf8(w, f, 10, 10, s, 0x000000);
+    memcpy(whole, nui_wsi_get_backbuffer(w, &bw, &bh), sizeof(whole));
+    nui_gfx_clear(w, 0xFFFFFF);
     char pre[16], one[2] = { 0, 0 };
     int n = (int)strlen(s);
     for (int i = 0; i < n && i < 15; i++) {
         memcpy(pre, s, (size_t)i);
         pre[i] = 0;
         one[0] = s[i];
-        GW_DrawTextUTF8(w, f, 10 + text_w(f, pre), 10, one, 0x000000);
+        nui_gfx_draw_text_utf8(w, f, 10 + text_w(f, pre), 10, one, 0x000000);
     }
-    uint32_t* bb = GW_GetBackbuffer(w, &bw, &bh);
+    uint32_t* bb = nui_wsi_get_backbuffer(w, &bw, &bh);
     int diff = 0;
     for (int i = 0; i < W * H; i++) diff += (bb[i] & 0xFFFFFF) != (whole[i] & 0xFFFFFF);
     return diff;
 }
 
-static void check_shaping(GW_Window* w, GW_Font* ft) {
+static void check_shaping(NuiWindow* w, NuiFont* ft) {
     // e + U+0301 COMBINING ACUTE is laid out like the precomposed e-acute.
     int dec = text_w(ft, "e\xcc\x81"), pre = text_w(ft, "\xc3\xa9");
     Ink kd = draw_ink(w, ft, 20, 30, "e\xcc\x81");
@@ -306,8 +306,8 @@ static void check_shaping(GW_Window* w, GW_Font* ft) {
         printf("ligatures: no font with ligatures (NUI_TEST_LIGA_FONT), skipped\n");
         return;
     }
-    GW_Font* lft = gw_load_font_from_memory_with(data, len, 20.0f, GW_TEXT_FREETYPE);
-    GW_Font* lstb = gw_load_font_from_memory_with(data, len, 20.0f, GW_TEXT_STB);
+    NuiFont* lft = nui__gfx_load_font_from_memory_with(data, len, 20.0f, NUI__GFX_TEXT_FREETYPE);
+    NuiFont* lstb = nui__gfx_load_font_from_memory_with(data, len, 20.0f, NUI__GFX_TEXT_STB);
     free(data);
     CHECK(lft && lstb, "ligature font %s loads with both backends", lp);
     if (lft && lstb) {
@@ -323,12 +323,12 @@ static void check_shaping(GW_Window* w, GW_Font* ft) {
         CHECK(shaped >= 2, "ligatures replace glyphs (%d of 4) (%s)", shaped, lp);
         CHECK(plain == 0, "stb_truetype draws one glyph per character (%d differ)", plain);
     }
-    GW_FreeFont(lft);
-    GW_FreeFont(lstb);
+    nui_gfx_free_font(lft);
+    nui_gfx_free_font(lstb);
 }
 
 // A bitmap-only font (Windows .fon, 1-bit glyphs): FreeType only.
-static void check_bitmap_font(GW_Window* w) {
+static void check_bitmap_font(NuiWindow* w) {
     static const char* paths[] = {
 #ifdef _WIN32
         "C:\\Windows\\Fonts\\sserife.fon",
@@ -344,82 +344,82 @@ static void check_bitmap_font(GW_Window* w) {
         return;
     }
     printf("bitmap font %s (stb_truetype is expected to refuse it)\n", bp);
-    GW_Font* stb = gw_load_font_from_memory_with(data, len, 16.0f, GW_TEXT_STB);
-    GW_Font* def = GW_LoadFontFromMemory(data, len, 16.0f);
+    NuiFont* stb = nui__gfx_load_font_from_memory_with(data, len, 16.0f, NUI__GFX_TEXT_STB);
+    NuiFont* def = nui_gfx_load_font_from_memory(data, len, 16.0f);
     free(data);
     CHECK(stb == NULL, "stb_truetype cannot read %s", bp);
-    CHECK(def && gw_font_backend(def) == GW_TEXT_FREETYPE, "bitmap font %s with FreeType, unshaped (%d)", bp, gw_font_backend(def));
+    CHECK(def && nui__gfx_font_backend(def) == NUI__GFX_TEXT_FREETYPE, "bitmap font %s with FreeType, unshaped (%d)", bp, nui__gfx_font_backend(def));
     if (def) {
         int a, d, lh;
-        GW_GetFontMetrics(def, &a, &d, &lh);
+        nui_gfx_get_font_metrics(def, &a, &d, &lh);
         Ink k = draw_ink(w, def, 20, 30, "Hello");
         CHECK(a > 0 && lh >= a - d && k.count > 20 && k.pure && k.y0 >= 30 && k.y1 <= 30 + a - d && k.x1 <= 20 + text_w(def, "Hello") + 1,
               "bitmap font: metrics %d %d %d, %d pixels (all solid: %d) in [%d,%d)x[%d,%d)", a, d, lh, k.count, k.pure, k.x0, k.x1, k.y0, k.y1);
     }
-    GW_FreeFont(stb);
-    GW_FreeFont(def);
+    nui_gfx_free_font(stb);
+    nui_gfx_free_font(def);
 }
 
 int main(void) {
-    GW_Window* w = GW_CreateWindow("gw_text_test", W, H);
+    NuiWindow* w = nui_wsi_create_window("gw_text_test", W, H);
     CHECK(w != NULL, "window");
     if (!w) { printf("%d checks, %d failures\n", checks, fails); return 1; }
 
-    int backends = gw_text_backends();
+    int backends = nui__gfx_text_backends();
     printf("text backends built in: stb_truetype%s%s\n",
-           (backends & GW_TEXT_FREETYPE) ? ", FreeType" : "", (backends & GW_TEXT_HARFBUZZ) ? " + HarfBuzz" : "");
+           (backends & NUI__GFX_TEXT_FREETYPE) ? ", FreeType" : "", (backends & NUI__GFX_TEXT_HARFBUZZ) ? " + HarfBuzz" : "");
     int len = 0;
     unsigned char* data = read_file(test_font(), &len);
     CHECK(data != NULL, "read %s", test_font());
     if (!data) { printf("%d checks, %d failures\n", checks, fails); return 1; }
 
     // The default backend: FreeType when built in.
-    GW_Font* def = GW_LoadFontFromMemory(data, len, 16.0f);
-    GW_Font* file = GW_LoadFont(test_font(), 16.0f);
-    int want = (backends & GW_TEXT_FREETYPE) ? GW_TEXT_FREETYPE : GW_TEXT_STB;
-    CHECK(def && file && (gw_font_backend(def) & want) && (gw_font_backend(file) & want),
-          "default backend %d (font %d)", want, def ? gw_font_backend(def) : 0);
+    NuiFont* def = nui_gfx_load_font_from_memory(data, len, 16.0f);
+    NuiFont* file = nui_gfx_load_font(test_font(), 16.0f);
+    int want = (backends & NUI__GFX_TEXT_FREETYPE) ? NUI__GFX_TEXT_FREETYPE : NUI__GFX_TEXT_STB;
+    CHECK(def && file && (nui__gfx_font_backend(def) & want) && (nui__gfx_font_backend(file) & want),
+          "default backend %d (font %d)", want, def ? nui__gfx_font_backend(def) : 0);
     if (def) check_font(w, def, "default");
     if (def && file) CHECK(text_w(def, "Hello, World") == text_w(file, "Hello, World"), "file = memory");
-    GW_FreeFont(file);
+    nui_gfx_free_font(file);
 
-    GW_Font* stb = gw_load_font_from_memory_with(data, len, 16.0f, GW_TEXT_STB);
-    GW_Font* ft = gw_load_font_from_memory_with(data, len, 16.0f, GW_TEXT_FREETYPE);
-    CHECK(stb && gw_font_backend(stb) == GW_TEXT_STB, "stb_truetype on request");
-    if (!(backends & GW_TEXT_FREETYPE)) {
+    NuiFont* stb = nui__gfx_load_font_from_memory_with(data, len, 16.0f, NUI__GFX_TEXT_STB);
+    NuiFont* ft = nui__gfx_load_font_from_memory_with(data, len, 16.0f, NUI__GFX_TEXT_FREETYPE);
+    CHECK(stb && nui__gfx_font_backend(stb) == NUI__GFX_TEXT_STB, "stb_truetype on request");
+    if (!(backends & NUI__GFX_TEXT_FREETYPE)) {
         CHECK(ft == NULL, "no FreeType font without NATIVEGUI_FREETYPE");
         printf("FreeType backend not built in: comparisons skipped\n");
     } else {
-        CHECK(ft && (gw_font_backend(ft) & GW_TEXT_FREETYPE), "FreeType on request");
+        CHECK(ft && (nui__gfx_font_backend(ft) & NUI__GFX_TEXT_FREETYPE), "FreeType on request");
         if (stb) check_font(w, stb, "stb");
         if (ft) check_font(w, ft, "freetype");
         const float sizes[] = { 12.0f, 16.0f, 24.0f, 32.0f };
         for (int i = 0; i < 4; i++) {
-            GW_Font* s = gw_load_font_from_memory_with(data, len, sizes[i], GW_TEXT_STB);
-            GW_Font* f = gw_load_font_from_memory_with(data, len, sizes[i], GW_TEXT_FREETYPE);
+            NuiFont* s = nui__gfx_load_font_from_memory_with(data, len, sizes[i], NUI__GFX_TEXT_STB);
+            NuiFont* f = nui__gfx_load_font_from_memory_with(data, len, sizes[i], NUI__GFX_TEXT_FREETYPE);
             CHECK(s && f, "size %.0f loads with both", sizes[i]);
             if (s && f) compare_backends(w, s, f, sizes[i]);
-            GW_FreeFont(s);
-            GW_FreeFont(f);
+            nui_gfx_free_font(s);
+            nui_gfx_free_font(f);
         }
-        if (ft && (gw_font_backend(ft) & GW_TEXT_HARFBUZZ)) check_shaping(w, ft);
+        if (ft && (nui__gfx_font_backend(ft) & NUI__GFX_TEXT_HARFBUZZ)) check_shaping(w, ft);
         else printf("HarfBuzz not built in: shaping checks skipped\n");
         check_bitmap_font(w);
     }
-    GW_FreeFont(stb);
-    GW_FreeFont(ft);
-    GW_FreeFont(def);
+    nui_gfx_free_font(stb);
+    nui_gfx_free_font(ft);
+    nui_gfx_free_font(def);
     free(data);
 
     // NULL fonts and texts are harmless.
     int nw = -1, nh = -1;
-    GW_MeasureTextUTF8(NULL, "x", &nw, &nh);
+    nui_gfx_measure_text_utf8(NULL, "x", &nw, &nh);
     CHECK(nw == 0 && nh == 0, "NULL font measures 0");
-    GW_DrawTextUTF8(w, NULL, 0, 0, "x", 0);
-    GW_FreeFont(NULL);
-    CHECK(gw_font_backend(NULL) == 0 && GW_LoadFontFromMemory(NULL, 0, 16.0f) == NULL, "NULL font / data");
+    nui_gfx_draw_text_utf8(w, NULL, 0, 0, "x", 0);
+    nui_gfx_free_font(NULL);
+    CHECK(nui__gfx_font_backend(NULL) == 0 && nui_gfx_load_font_from_memory(NULL, 0, 16.0f) == NULL, "NULL font / data");
 
-    GW_DestroyWindow(w);
+    nui_wsi_destroy_window(w);
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;
 }

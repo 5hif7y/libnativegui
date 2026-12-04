@@ -20,8 +20,8 @@
 //
 // Backends:
 //   NUI_RHI_BACKEND_SOFTWARE  CPU rasterizer. Always built, the reference
-//                             backend. Renders into a GW_Window's
-//                             backbuffer (Present = GW_Present) or into an
+//                             backend. Renders into a NuiWindow's
+//                             backbuffer (Present = nui_wsi_present) or into an
 //                             offscreen buffer
 //                             (nui_rhi_create_offscreen_device).
 //   NUI_RHI_BACKEND_OPENGL1   Fixed-function OpenGL 1.1 (client vertex
@@ -50,12 +50,12 @@
 //   - Fixed-function shading: fragment = tint * vertex colour * texture
 //     (each factor 1 when absent). Blending, when enabled, is source alpha
 //     over destination; the target stays opaque (alpha 255).
-//   - Pixels are 0xAARRGGBB, rows top-down, like GW_GetBackbuffer.
+//   - Pixels are 0xAARRGGBB, rows top-down, like nui_wsi_get_backbuffer.
 //   - Resources must be destroyed before their device.
 
 #include <stddef.h>
 #include <stdint.h>
-#include "gw.h"
+#include "nui.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -82,7 +82,7 @@ typedef enum {
 // Device drawing into a window. NULL if the backend is not available
 // (not built, or no OpenGL on this system); no silent fallback: try
 // another backend yourself.
-NuiRhiDevice* nui_rhi_create_device(GW_Window* win, NuiRhiBackend backend);
+NuiRhiDevice* nui_rhi_create_device(NuiWindow* win, NuiRhiBackend backend);
 // Device drawing into its own pixel buffer (no window). Only
 // NUI_RHI_BACKEND_SOFTWARE; NULL for other backends.
 NuiRhiDevice* nui_rhi_create_offscreen_device(NuiRhiBackend backend, int width, int height);
@@ -95,13 +95,13 @@ const char* nui_rhi_get_backend_name(NuiRhiDevice* r);   // "software", "opengl1
 void nui_rhi_get_size(NuiRhiDevice* r, int* width, int* height);
 int  nui_rhi_resize(NuiRhiDevice* r, int width, int height);
 // Hardware backends: wait for vertical blank on Present. Software: no-op
-// (pace the loop yourself, e.g. GW_WaitEventTimeout).
+// (pace the loop yourself, e.g. nui_evt_wait_timeout).
 void nui_rhi_set_vsync(NuiRhiDevice* r, int on);
 // Copies the target (width*height pixels, 0xAARRGGBB, top-down) into dst.
 // Call after Submit and before Present (OpenGL's back buffer is undefined
 // after a swap). Returns 0 on failure.
 int  nui_rhi_read_pixels(NuiRhiDevice* r, uint32_t* dst);
-// Shows the frame: GW_Present for software window targets, SwapBuffers for
+// Shows the frame: nui_wsi_present for software window targets, SwapBuffers for
 // OpenGL, nothing for offscreen targets.
 void nui_rhi_present(NuiRhiDevice* r);
 
@@ -130,12 +130,12 @@ void nui_rhi_destroy_buffer(NuiRhiDevice* r, NuiRhiBuffer* buf);
 // 3 = RGB, 1 = alpha (colour white, for masks such as text). v = 0 is the
 // first row. flags: NUI_RHI_TEXTURE_*.
 NuiRhiTexture* nui_rhi_create_texture(NuiRhiDevice* r, const void* pixels, int width, int height, int channels, unsigned flags);
-// From a GW_Image (0xAARRGGBB; current frame of an animated image).
-NuiRhiTexture* nui_rhi_create_texture_from_image(NuiRhiDevice* r, const GW_Image* img, unsigned flags);
+// From a NuiImage (0xAARRGGBB; current frame of an animated image).
+NuiRhiTexture* nui_rhi_create_texture_from_image(NuiRhiDevice* r, const NuiImage* img, unsigned flags);
 // A white-on-transparent text mask (alpha = coverage) of one line of UTF-8
-// text, rendered with GW_DrawTextUTF8; tint it when drawing. Optional
+// text, rendered with nui_gfx_draw_text_utf8; tint it when drawing. Optional
 // width/height receive its size. Cache it for text that does not change.
-NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, GW_Font* font, const char* utf8, int* width, int* height);
+NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, NuiFont* font, const char* utf8, int* width, int* height);
 void nui_rhi_get_texture_size(NuiRhiTexture* tex, int* width, int* height);
 void nui_rhi_destroy_texture(NuiRhiDevice* r, NuiRhiTexture* tex);
 

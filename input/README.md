@@ -26,8 +26,8 @@ This module was imported as **libnativeueis** (`ueis/`, `ueis.h`, `ue_*`,
 ## Features
 - Non-blocking polling (`nui_input_poll_event`), blocking waits with or
   without a timeout (`nui_input_wait_event`, `nui_input_wait_event_timeout`).
-- Keyboard (key codes = Win32 virtual keys = libnativegui's `GW_KEY_*`,
-  modifiers `NUI_INPUT_MOD_*` = `GW_MOD_*`), UTF-8 text, mouse buttons,
+- Keyboard (key codes = Win32 virtual keys = libnativegui's `NUI_EVT_KEY_*`,
+  modifiers `NUI_INPUT_MOD_*` = `NUI_EVT_MOD_*`), UTF-8 text, mouse buttons,
   motion and wheel, resize, quit (window close, Ctrl+C).
 - Backends:
   - **Win32 GUI** (`NUI_INPUT_SUBSYS_GUI`): the thread's window messages.
@@ -40,7 +40,7 @@ This module was imported as **libnativeueis** (`ueis/`, `ueis.h`, `ue_*`,
     window system): only events pushed with `nui_input_push_event`.
 - Bridge to the event loop (`include/nui_input_evt.h`, target
   `nui_input_evt_backend`): `nui_input_evt_backend` fills a
-  `NuiEventBackend`, so `GW_WaitEvent` returns terminal input next to window
+  `NuiEventBackend`, so `nui_evt_wait` returns terminal input next to window
   events (`NUI_EVT_BACKEND_MERGE`) or input events only
   (`NUI_EVT_BACKEND_REPLACE`).
 
@@ -87,8 +87,8 @@ NuiInputEvtBridge bridge;
 NuiEventBackend backend;
 nui_input_evt_backend(&backend, &bridge, NULL, NUI_EVT_BACKEND_MERGE);
 nui_evt_set_backend(&backend);
-GW_Event ev;
-while (GW_WaitEvent(&ev)) { /* window and terminal events */ }
+NuiEvent ev;
+while (nui_evt_wait(&ev)) { /* window and terminal events */ }
 ```
 
 Tests: `tests/nui_input_test.c`, CTest `nui_input_test` (queue, parser,

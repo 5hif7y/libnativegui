@@ -30,37 +30,37 @@ static void update_front(Camera* c) {
     glm_vec3_normalize_to(f, c->front);
 }
 
-static void handle(Camera* c, const GW_Event* ev) {
+static void handle(Camera* c, const NuiEvent* ev) {
     switch (ev->type) {
-        case GW_EVENT_QUIT:
+        case NUI_EVT_TYPE_QUIT:
             c->running = 0;
             break;
-        case GW_EVENT_KEY_DOWN:
-        case GW_EVENT_KEY_UP: {
-            int down = ev->type == GW_EVENT_KEY_DOWN;
+        case NUI_EVT_TYPE_KEY_DOWN:
+        case NUI_EVT_TYPE_KEY_UP: {
+            int down = ev->type == NUI_EVT_TYPE_KEY_DOWN;
             int k = ev->key.keycode;
-            if (down && k == GW_KEY_ESCAPE) c->running = 0;
-            if (k == 'W' || k == GW_KEY_UP) c->fwd = down;
-            if (k == 'S' || k == GW_KEY_DOWN) c->back = down;
-            if (k == 'A' || k == GW_KEY_LEFT) c->left = down;
-            if (k == 'D' || k == GW_KEY_RIGHT) c->right = down;
+            if (down && k == NUI_EVT_KEY_ESCAPE) c->running = 0;
+            if (k == 'W' || k == NUI_EVT_KEY_UP) c->fwd = down;
+            if (k == 'S' || k == NUI_EVT_KEY_DOWN) c->back = down;
+            if (k == 'A' || k == NUI_EVT_KEY_LEFT) c->left = down;
+            if (k == 'D' || k == NUI_EVT_KEY_RIGHT) c->right = down;
             break;
         }
-        case GW_EVENT_FOCUS_LOST:
+        case NUI_EVT_TYPE_FOCUS_LOST:
             c->fwd = c->back = c->left = c->right = 0;
             c->dragging = 0;
             break;
-        case GW_EVENT_MOUSE_BUTTON_DOWN:
+        case NUI_EVT_TYPE_MOUSE_BUTTON_DOWN:
             if (ev->mouse_button.button == 1) {
                 c->dragging = 1;
                 c->last_x = ev->mouse_button.x;
                 c->last_y = ev->mouse_button.y;
             }
             break;
-        case GW_EVENT_MOUSE_BUTTON_UP:
+        case NUI_EVT_TYPE_MOUSE_BUTTON_UP:
             if (ev->mouse_button.button == 1) c->dragging = 0;
             break;
-        case GW_EVENT_MOUSE_MOTION:
+        case NUI_EVT_TYPE_MOUSE_MOTION:
             if (c->dragging) {
                 float sens = 0.15f;
                 c->yaw += (ev->mouse_motion.x - c->last_x) * sens;
@@ -72,7 +72,7 @@ static void handle(Camera* c, const GW_Event* ev) {
                 update_front(c);
             }
             break;
-        case GW_EVENT_MOUSE_WHEEL:
+        case NUI_EVT_TYPE_MOUSE_WHEEL:
             c->fov -= ev->wheel.delta / 120.0f * 2.0f;
             if (c->fov < 10.0f) c->fov = 10.0f;
             if (c->fov > 75.0f) c->fov = 75.0f;
@@ -95,16 +95,16 @@ static void move(Camera* c, float dt) {
 
 int main(int argc, char* argv[]) {
     LoglOptions opt = logl_parse_args(argc, argv);
-    GW_Window* window = GW_CreateWindow("LearnOpenGL-style 3D_02 - Camera", 800, 600);
+    NuiWindow* window = nui_wsi_create_window("LearnOpenGL-style 3D_02 - Camera", 800, 600);
     if (!window) return 1;
     NuiRhiDevice* renderer = logl_create_renderer(window, &opt);
     if (!renderer) {
-        GW_DestroyWindow(window);
+        nui_wsi_destroy_window(window);
         return 1;
     }
-    GW_SetWheelMode(window, GW_WHEEL_EVENTS);
-    GW_ShowWindow(window, 1);
-    GW_Font* font = logl_load_font(16.0f);
+    nui_evt_set_wheel_mode(window, NUI_EVT_WHEEL_EVENTS);
+    nui_wsi_show_window(window, 1);
+    NuiFont* font = logl_load_font(16.0f);
 
     float cube[LOGL_CUBE_VERTICES * 7];
     logl_make_cube(cube, 0, 1);
@@ -142,8 +142,8 @@ int main(int argc, char* argv[]) {
     logl_clock_init(&clock, opt.max_fps);
 
     while (cam.running) {
-        GW_Event ev;
-        while (cam.running && GW_PollEvent(&ev)) handle(&cam, &ev);
+        NuiEvent ev;
+        while (cam.running && nui_evt_poll(&ev)) handle(&cam, &ev);
         if (!cam.running) break;
 
         int w, h;
@@ -188,8 +188,8 @@ int main(int argc, char* argv[]) {
     nui_rhi_destroy_cmd_buffer(renderer, cmd);
     nui_rhi_destroy_pipeline(renderer, pipeline);
     nui_rhi_destroy_buffer(renderer, vbo);
-    if (font) GW_FreeFont(font);
+    if (font) nui_gfx_free_font(font);
     nui_rhi_destroy_device(renderer);
-    GW_DestroyWindow(window);
+    nui_wsi_destroy_window(window);
     return 0;
 }

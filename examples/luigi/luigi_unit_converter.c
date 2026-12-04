@@ -1,9 +1,9 @@
-// luigi_unit_converter: luigi's unit_converter_example.c on gw_ui
+// luigi_unit_converter: luigi's unit_converter_example.c on nui_ui
 // (GWUI_*). Pick a category and the "from" / "to" units, type a value.
 //
 // Inspired by nakst/luigi (https://github.com/nakst/luigi), MIT or public
 // domain (Unlicense); see README.md. The unit table (ratio + bias) follows
-// luigi's example; the UI is gw_ui panels, selectable rows and a text field.
+// luigi's example; the UI is nui_ui panels, selectable rows and a text field.
 #include <string.h>
 #include "luigi_common.h"
 
@@ -47,84 +47,84 @@ static void convert(const App* a, char* out, int cap) {
 
 // A one-column table: a panel with a header and selectable rows. Returns 1
 // when *sel changed.
-static int table(GWUI* ui, GWUI_Rect r, const char* title, const char** items, int count, int* sel) {
-    const GWUI_Theme* t = GWUI_GetTheme(ui);
+static int table(NuiUiContext* ui, NuiUiRect r, const char* title, const char** items, int count, int* sel) {
+    const NuiUiTheme* t = nui_ui_get_theme(ui);
     int changed = 0;
-    GWUI_BeginPanel(ui, r, t->panel);
-    GWUI_LabelEx(ui, title, NULL, t->text_dim, GWUI_ALIGN_LEFT);
-    GWUI_Separator(ui);
-    GWUI_PushID(ui, title); // "From" and "To" show the same labels
+    nui_ui_begin_panel(ui, r, t->panel);
+    nui_ui_label_ex(ui, title, NULL, t->text_dim, NUI_UI_ALIGN_LEFT);
+    nui_ui_separator(ui);
+    nui_ui_push_id(ui, title); // "From" and "To" show the same labels
     for (int i = 0; i < count; i++) {
-        if (GWUI_Selectable(ui, items[i], *sel == i) && *sel != i) { *sel = i; changed = 1; }
+        if (nui_ui_selectable(ui, items[i], *sel == i) && *sel != i) { *sel = i; changed = 1; }
     }
-    GWUI_PopID(ui);
-    GWUI_EndPanel(ui);
+    nui_ui_pop_id(ui);
+    nui_ui_end_panel(ui);
     return changed;
 }
 
-static void frame(GWUI* ui, App* a) {
-    const GWUI_Theme* t = GWUI_GetTheme(ui);
+static void frame(NuiUiContext* ui, App* a) {
+    const NuiUiTheme* t = nui_ui_get_theme(ui);
     const char* cat_names[NCAT];
     for (int i = 0; i < NCAT; i++) cat_names[i] = CATEGORIES[i].name;
     do {
-        GWUI_Begin(ui);
-        GWUI_Rect body = GWUI_ContentRect(ui);
+        nui_ui_begin(ui);
+        NuiUiRect body = nui_ui_content_rect(ui);
         int table_h = body.h - t->row_height - t->spacing;
-        GWUI_Row(ui, 3, NULL, table_h);
-        if (table(ui, GWUI_NextRect(ui), "Category", cat_names, NCAT, &a->category)) {
+        nui_ui_row(ui, 3, NULL, table_h);
+        if (table(ui, nui_ui_next_rect(ui), "Category", cat_names, NCAT, &a->category)) {
             a->from = a->to = -1;
-            GWUI_RequestFrame(ui);
+            nui_ui_request_frame(ui);
         }
         const char* units[MAX_UNITS];
         int nunits = a->category >= 0 ? CATEGORIES[a->category].count : 0;
         for (int i = 0; i < nunits; i++) units[i] = CATEGORIES[a->category].units[i].name;
-        table(ui, GWUI_NextRect(ui), "From", units, nunits, &a->from);
-        table(ui, GWUI_NextRect(ui), "To", units, nunits, &a->to);
+        table(ui, nui_ui_next_rect(ui), "From", units, nunits, &a->from);
+        table(ui, nui_ui_next_rect(ui), "To", units, nunits, &a->to);
 
         int widths[3] = { 180, 40, 0 };
-        GWUI_Row(ui, 3, widths, 0);
-        if (a->focus_input) { GWUI_FocusText(ui, "input"); a->focus_input = 0; }
-        GWUI_TextInput(ui, "input", a->input, (int)sizeof(a->input), "Value");
-        GWUI_LabelEx(ui, "-->", NULL, t->text_dim, GWUI_ALIGN_CENTER);
+        nui_ui_row(ui, 3, widths, 0);
+        if (a->focus_input) { nui_ui_focus_text(ui, "input"); a->focus_input = 0; }
+        nui_ui_text_input(ui, "input", a->input, (int)sizeof(a->input), "Value");
+        nui_ui_label_ex(ui, "-->", NULL, t->text_dim, NUI_UI_ALIGN_CENTER);
         char out[128];
         convert(a, out, (int)sizeof(out));
-        GWUI_Label(ui, out);
-    } while (GWUI_End(ui));
-    GW_Present(GWUI_GetWindow(ui));
+        nui_ui_label(ui, out);
+    } while (nui_ui_end(ui));
+    nui_wsi_present(nui_ui_get_window(ui));
 }
 
 int main(void) {
-    GW_Window* win = GW_CreateWindow("Converter (gw_ui)", 560, 320);
+    NuiWindow* win = nui_wsi_create_window("Converter (nui_ui)", 560, 320);
     if (!win) return 1;
-    GW_Font* font = demo_load_font(15.0f);
-    GWUI* ui = font ? GWUI_Create(win, font, NULL) : NULL;
+    NuiFont* font = demo_load_font(15.0f);
+    NuiUiContext* ui = font ? nui_ui_create(win, font, NULL) : NULL;
     if (!ui) {
         fprintf(stderr, "luigi_unit_converter: no font (set NUI_FONT to a .ttf file)\n");
-        GW_DestroyWindow(win);
+        nui_wsi_destroy_window(win);
         return 1;
     }
-    GW_SetMinWindowSize(win, 480, 300);
+    nui_wsi_set_min_window_size(win, 480, 300);
 
     App a;
     memset(&a, 0, sizeof(a));
     a.category = a.from = a.to = -1;
     a.focus_input = 1;
 
-    GW_ShowWindow(win, 1);
-    GW_SetTimer(win, TIMER_CARET, 530);
+    nui_wsi_show_window(win, 1);
+    nui_wsi_set_timer(win, TIMER_CARET, 530);
     frame(ui, &a);
 
-    GW_Event ev;
+    NuiEvent ev;
     int running = 1;
-    while (running && GW_WaitEvent(&ev)) {
-        GWUI_HandleEvent(ui, &ev);
-        if (ev.type == GW_EVENT_QUIT) { running = 0; continue; }
-        if (ev.type == GW_EVENT_TIMER && !GWUI_TextFocused(ui)) continue;
+    while (running && nui_evt_wait(&ev)) {
+        nui_ui_handle_event(ui, &ev);
+        if (ev.type == NUI_EVT_TYPE_QUIT) { running = 0; continue; }
+        if (ev.type == NUI_EVT_TYPE_TIMER && !nui_ui_text_focused(ui)) continue;
         frame(ui, &a);
     }
-    GW_KillTimer(win, TIMER_CARET);
-    GWUI_Destroy(ui);
-    GW_FreeFont(font);
-    GW_DestroyWindow(win);
+    nui_wsi_kill_timer(win, TIMER_CARET);
+    nui_ui_destroy(ui);
+    nui_gfx_free_font(font);
+    nui_wsi_destroy_window(win);
     return 0;
 }

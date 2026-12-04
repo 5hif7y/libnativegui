@@ -2,7 +2,7 @@
 
 Has mencionado un objetivo muy ambicioso y profesional: **"Tener una API y arquitectura extremadamente explícita para lograr el máximo rendimiento, normalizando el diseño explícito de Vulkan con las demás APIs"**.
 
-Evaluando el estado actual de tu librería (específicamente `IRenderer.h` y `gw.h`), aquí tienes mi diagnóstico sincero de si vamos por el buen camino y qué pasos faltan.
+Evaluando el estado actual de tu librería (específicamente `IRenderer.h` y `nui.h`), aquí tienes mi diagnóstico sincero de si vamos por el buen camino y qué pasos faltan.
 
 ## Diagnóstico: ¿Vamos por el buen camino?
 

@@ -4,7 +4,7 @@
 // terminal backend fed through a pipe on stdin (keys, a lone ESC, SIGINT,
 // end of input), the Win32 console backend when a console is attached
 // (records written with WriteConsoleInput; skipped otherwise) and the
-// NuiInputEvent -> GW_Event bridge in merge and replace mode. Needs no window.
+// NuiInputEvent -> NuiEvent bridge in merge and replace mode. Needs no window.
 //
 // Build: CMake target nui_input_test (input/CMakeLists.txt, with libnativegui), or
 //   cc -Iinclude -Iinput/include input/tests/nui_input_test.c build/input/libnui_input_evt_backend.a build/input/libnui_input.a build/libnativegui.a -lX11 -lm -o build/nui_input_test
@@ -18,7 +18,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw.h"
+#include "nui.h"
 #include "nui_input.h"
 #include "nui_input_evt.h"
 
@@ -63,8 +63,8 @@ static void test_layout(void) {
     NuiInputEvent e;
     CHECK((char*)&e.data.wheel.dy - (char*)&e.data == 4 && (char*)&e.data.wheel.x - (char*)&e.data == 8, "wheel: dx/dy where they were, x/y after");
     CHECK((char*)&e.data.mouse_btn.button - (char*)&e.data == 4 && (char*)&e.data.mouse_btn.mod - (char*)&e.data == 6, "mouse_btn: mod after clicks");
-    CHECK(NUI_INPUT_MOD_SHIFT == GW_MOD_SHIFT && NUI_INPUT_MOD_CTRL == GW_MOD_CTRL && NUI_INPUT_MOD_ALT == GW_MOD_ALT, "NUI_INPUT_MOD_* == GW_MOD_*");
-    CHECK(NUI_INPUT_KEY_LEFT == GW_KEY_LEFT && NUI_INPUT_KEY_ENTER == GW_KEY_ENTER && NUI_INPUT_KEY_DELETE == GW_KEY_DELETE && NUI_INPUT_KEY_PAGEDOWN == GW_KEY_PAGEDOWN, "NUI_INPUT_KEY_* == GW_KEY_*");
+    CHECK(NUI_INPUT_MOD_SHIFT == NUI_EVT_MOD_SHIFT && NUI_INPUT_MOD_CTRL == NUI_EVT_MOD_CTRL && NUI_INPUT_MOD_ALT == NUI_EVT_MOD_ALT, "NUI_INPUT_MOD_* == NUI_EVT_MOD_*");
+    CHECK(NUI_INPUT_KEY_LEFT == NUI_EVT_KEY_LEFT && NUI_INPUT_KEY_ENTER == NUI_EVT_KEY_ENTER && NUI_INPUT_KEY_DELETE == NUI_EVT_KEY_DELETE && NUI_INPUT_KEY_PAGEDOWN == NUI_EVT_KEY_PAGEDOWN, "NUI_INPUT_KEY_* == NUI_EVT_KEY_*");
 }
 
 static void test_queue(void) {
@@ -211,12 +211,12 @@ static void test_posix_tui(void) {
     nui_input_evt_backend(&b, &bridge, NULL, NUI_EVT_BACKEND_MERGE);
     CHECK((b.flags & NUI_EVT_BACKEND_WAKE_HANDLE) && b.wake_handle == STDIN_FILENO, "bridge uses stdin as wake handle");
     nui_evt_set_backend(&b);
-    GW_Event ge;
+    NuiEvent ge;
     if (write(fds[1], "\x1b[1;5A", 6) != 6) {}
     int found = 0;
     for (int i = 0; i < 5 && !found; i++)
-        if (GW_WaitEventTimeout(&ge, 1000) && ge.type == GW_EVENT_KEY_DOWN && ge.key.keycode == GW_KEY_UP && ge.key.mod == GW_MOD_CTRL) found = 1;
-    CHECK(found, "GW_WaitEventTimeout gets Ctrl+Up from the terminal");
+        if (nui_evt_wait_timeout(&ge, 1000) && ge.type == NUI_EVT_TYPE_KEY_DOWN && ge.key.keycode == NUI_EVT_KEY_UP && ge.key.mod == NUI_EVT_MOD_CTRL) found = 1;
+    CHECK(found, "nui_evt_wait_timeout gets Ctrl+Up from the terminal");
     nui_evt_set_backend(NULL);
 
     // Ctrl+C (SIGINT) is a QUIT event, not the end of the program.
@@ -296,14 +296,14 @@ static void test_win32_console(void) {
 #endif
 
 static void test_bridge(void) {
-    GW_Event out[2];
+    NuiEvent out[2];
     NuiInputEvent e = make(NUI_INPUT_EVENT_KEY_DOWN);
-    e.data.key.keycode = GW_KEY_LEFT;
+    e.data.key.keycode = NUI_EVT_KEY_LEFT;
     e.data.key.mod = NUI_INPUT_MOD_SHIFT | NUI_INPUT_MOD_CTRL;
-    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == GW_EVENT_KEY_DOWN && out[0].key.keycode == GW_KEY_LEFT && out[0].key.mod == (GW_MOD_SHIFT | GW_MOD_CTRL), "translate key");
+    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == NUI_EVT_TYPE_KEY_DOWN && out[0].key.keycode == NUI_EVT_KEY_LEFT && out[0].key.mod == (NUI_EVT_MOD_SHIFT | NUI_EVT_MOD_CTRL), "translate key");
     e = make(NUI_INPUT_EVENT_TEXT_INPUT);
     strcpy(e.data.text, "\xc3\xb1");
-    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == GW_EVENT_TEXT_INPUT && out[0].text.character == 0xF1, "translate text");
+    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == NUI_EVT_TYPE_TEXT_INPUT && out[0].text.character == 0xF1, "translate text");
     strcpy(e.data.text, "\xf0\x9f\x98\x80");
     int n = nui_input_evt_translate(&e, out, NULL);
     if (sizeof(wchar_t) == 2)
@@ -313,7 +313,7 @@ static void test_bridge(void) {
     e = make(NUI_INPUT_EVENT_MOUSE_WHEEL);
     e.data.wheel.dy = -1.0f;
     e.data.wheel.x = 7;
-    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == GW_EVENT_MOUSE_WHEEL && out[0].wheel.delta == -120 && !out[0].wheel.horizontal && out[0].wheel.x == 7, "translate wheel");
+    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == NUI_EVT_TYPE_MOUSE_WHEEL && out[0].wheel.delta == -120 && !out[0].wheel.horizontal && out[0].wheel.x == 7, "translate wheel");
     e.data.wheel.dy = 0.0f;
     e.data.wheel.dx = 2.0f;
     CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].wheel.delta == 240 && out[0].wheel.horizontal, "translate horizontal wheel");
@@ -321,11 +321,11 @@ static void test_bridge(void) {
     e.data.mouse_btn.button = 3;
     e.data.mouse_btn.x = 11;
     e.data.mouse_btn.clicks = 2;
-    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == GW_EVENT_MOUSE_BUTTON_DOWN && out[0].mouse_button.button == 3 && out[0].mouse_button.x == 11 && out[0].mouse_button.clicks == 2, "translate button");
+    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN && out[0].mouse_button.button == 3 && out[0].mouse_button.x == 11 && out[0].mouse_button.clicks == 2, "translate button");
     e = make(NUI_INPUT_EVENT_WINDOW_RESIZED);
     e.data.window.w = 120;
     e.data.window.h = 40;
-    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == GW_EVENT_WINDOW_RESIZE && out[0].resize.width == 120 && out[0].resize.height == 40, "translate resize");
+    CHECK(nui_input_evt_translate(&e, out, NULL) == 1 && out[0].type == NUI_EVT_TYPE_WINDOW_RESIZE && out[0].resize.width == 120 && out[0].resize.height == 40, "translate resize");
     e = make(NUI_INPUT_EVENT_NONE);
     CHECK(nui_input_evt_translate(&e, out, NULL) == 0, "NONE has no GW equivalent");
 
@@ -333,7 +333,7 @@ static void test_bridge(void) {
     drain();
     NuiInputEvtBridge bridge;
     NuiEventBackend b;
-    GW_Window* tag = (GW_Window*)&bridge; // any pointer: only stored
+    NuiWindow* tag = (NuiWindow*)&bridge; // any pointer: only stored
     nui_input_evt_backend(&b, &bridge, tag, NUI_EVT_BACKEND_MERGE);
     CHECK(b.poll_event && b.wait_event && b.user_data == &bridge && b.flags == NUI_EVT_BACKEND_MERGE, "GUI mode: merge without wake handle");
     nui_evt_set_backend(&b);
@@ -347,26 +347,26 @@ static void test_bridge(void) {
     nui_input_push_event(&e);
     e = make(NUI_INPUT_EVENT_QUIT);
     nui_input_push_event(&e);
-    GW_Event ge;
-    CHECK(GW_PollEvent(&ge) && ge.type == GW_EVENT_KEY_DOWN && ge.key.keycode == 'K' && ge.window == tag, "GW_PollEvent: key from nui_input, window stamped");
-    CHECK(GW_PollEvent(&ge) && ge.type == GW_EVENT_TEXT_INPUT, "GW_PollEvent: text");
+    NuiEvent ge;
+    CHECK(nui_evt_poll(&ge) && ge.type == NUI_EVT_TYPE_KEY_DOWN && ge.key.keycode == 'K' && ge.window == tag, "nui_evt_poll: key from nui_input, window stamped");
+    CHECK(nui_evt_poll(&ge) && ge.type == NUI_EVT_TYPE_TEXT_INPUT, "nui_evt_poll: text");
     if (sizeof(wchar_t) == 2)
-        CHECK(GW_PollEvent(&ge) && ge.type == GW_EVENT_TEXT_INPUT && ge.text.character == 0xDE00, "GW_PollEvent: second surrogate");
-    CHECK(GW_PollEvent(&ge) && ge.type == GW_EVENT_QUIT, "GW_PollEvent: quit");
-    uint64_t t0 = GW_GetTicks();
-    int r = GW_WaitEventTimeout(&ge, 60);
-    CHECK(r == 0 && ge.type == GW_EVENT_NONE && GW_GetTicks() - t0 >= 50, "merge: times out");
+        CHECK(nui_evt_poll(&ge) && ge.type == NUI_EVT_TYPE_TEXT_INPUT && ge.text.character == 0xDE00, "nui_evt_poll: second surrogate");
+    CHECK(nui_evt_poll(&ge) && ge.type == NUI_EVT_TYPE_QUIT, "nui_evt_poll: quit");
+    uint64_t t0 = nui_wsi_get_ticks();
+    int r = nui_evt_wait_timeout(&ge, 60);
+    CHECK(r == 0 && ge.type == NUI_EVT_TYPE_NONE && nui_wsi_get_ticks() - t0 >= 50, "merge: times out");
 
     nui_input_evt_backend(&b, &bridge, NULL, NUI_EVT_BACKEND_REPLACE);
     CHECK(b.flags == NUI_EVT_BACKEND_REPLACE, "replace flags");
     nui_evt_set_backend(&b);
-    t0 = GW_GetTicks();
-    r = GW_WaitEventTimeout(&ge, 60);
-    CHECK(r == 0 && GW_GetTicks() - t0 >= 50, "replace: wait_event times out");
+    t0 = nui_wsi_get_ticks();
+    r = nui_evt_wait_timeout(&ge, 60);
+    CHECK(r == 0 && nui_wsi_get_ticks() - t0 >= 50, "replace: wait_event times out");
     e = make(NUI_INPUT_EVENT_MOUSE_MOVE);
     e.data.mouse_move.x = 9;
     nui_input_push_event(&e);
-    CHECK(GW_WaitEvent(&ge) && ge.type == GW_EVENT_MOUSE_MOTION && ge.mouse_motion.x == 9, "replace: GW_WaitEvent");
+    CHECK(nui_evt_wait(&ge) && ge.type == NUI_EVT_TYPE_MOUSE_MOTION && ge.mouse_motion.x == 9, "replace: nui_evt_wait");
     nui_evt_set_backend(NULL);
 }
 

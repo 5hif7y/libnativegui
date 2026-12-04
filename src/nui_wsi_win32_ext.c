@@ -1,6 +1,6 @@
 // Win32 side of the extensions (feat/portmaster-ui): user events, timers,
 // clipboard, cursor, high DPI, window icon/size/focus, tray icon and popup
-// menu. The window procedure part (new messages) lives in gw_win32.c.
+// menu. The window procedure part (new messages) lives in nui_wsi_win32.c.
 #ifdef _WIN32
 
 #ifndef UNICODE
@@ -14,35 +14,35 @@
 #include <shellapi.h>
 #include <stdlib.h>
 #include <string.h>
-#include "gw_internal.h"
+#include "nui_internal.h"
 
 /* ---- user events and timers --------------------------------------------- */
 
-int GW_PostUserEvent(GW_Window* win, int code, void* data) {
+int nui_evt_post_user(NuiWindow* win, int code, void* data) {
     if (!win || !win->hwnd) return 0;
-    return PostMessageW((HWND)win->hwnd, GW_WM_USER_EVENT, (WPARAM)code, (LPARAM)data) ? 1 : 0;
+    return PostMessageW((HWND)win->hwnd, NUI__WSI_WM_USER_EVENT, (WPARAM)code, (LPARAM)data) ? 1 : 0;
 }
 
 // A user event with a reserved code, at most one on its way per window: the
 // window procedure clears wakeup_pending when it takes the message in.
-void nui_evt_wakeup(GW_Window* win) {
+void nui_evt_wakeup(NuiWindow* win) {
     if (!win || !win->hwnd) return;
     if (InterlockedExchange(&win->wakeup_pending, 1) != 0) return;
-    if (!GW_PostUserEvent(win, NUI_EVT_USER_WAKEUP, NULL)) InterlockedExchange(&win->wakeup_pending, 0);
+    if (!nui_evt_post_user(win, NUI_EVT_USER_WAKEUP, NULL)) InterlockedExchange(&win->wakeup_pending, 0);
 }
 
-int GW_SetTimer(GW_Window* win, int id, int interval_ms) {
+int nui_wsi_set_timer(NuiWindow* win, int id, int interval_ms) {
     if (!win || !win->hwnd || interval_ms <= 0) return 0;
     // Same hwnd + id replaces the existing timer.
     return SetTimer((HWND)win->hwnd, (UINT_PTR)id, (UINT)interval_ms, NULL) ? 1 : 0;
 }
 
-void GW_KillTimer(GW_Window* win, int id) {
+void nui_wsi_kill_timer(NuiWindow* win, int id) {
     if (!win || !win->hwnd) return;
     KillTimer((HWND)win->hwnd, (UINT_PTR)id);
 }
 
-uint64_t GW_GetTicks(void) {
+uint64_t nui_wsi_get_ticks(void) {
     return (uint64_t)GetTickCount64();
 }
 
@@ -67,7 +67,7 @@ static char* wide_to_utf8_alloc(const wchar_t* w) {
 
 /* ---- clipboard ----------------------------------------------------------- */
 
-int GW_SetClipboardText(GW_Window* win, const char* utf8) {
+int nui_wsi_set_clipboard_text(NuiWindow* win, const char* utf8) {
     wchar_t* w = utf8_to_wide_alloc(utf8);
     if (!w) return 0;
     size_t bytes = (wcslen(w) + 1) * sizeof(wchar_t);
@@ -92,7 +92,7 @@ int GW_SetClipboardText(GW_Window* win, const char* utf8) {
     return ok;
 }
 
-char* GW_GetClipboardText(GW_Window* win) {
+char* nui_wsi_get_clipboard_text(NuiWindow* win) {
     char* out = NULL;
     if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return NULL;
     if (!OpenClipboard(win ? (HWND)win->hwnd : NULL)) return NULL;
@@ -110,16 +110,16 @@ char* GW_GetClipboardText(GW_Window* win) {
 
 /* ---- cursor --------------------------------------------------------------- */
 
-void GW_SetCursor(GW_Window* win, GW_Cursor cursor) {
+void nui_wsi_set_cursor(NuiWindow* win, NuiCursor cursor) {
     if (!win) return;
     LPCWSTR id = IDC_ARROW;
     switch (cursor) {
-        case GW_CURSOR_HAND:      id = IDC_HAND; break;
-        case GW_CURSOR_IBEAM:     id = IDC_IBEAM; break;
-        case GW_CURSOR_SIZE_WE:   id = IDC_SIZEWE; break;
-        case GW_CURSOR_SIZE_NS:   id = IDC_SIZENS; break;
-        case GW_CURSOR_WAIT:      id = IDC_WAIT; break;
-        case GW_CURSOR_CROSSHAIR: id = IDC_CROSS; break;
+        case NUI_WSI_CURSOR_HAND:      id = IDC_HAND; break;
+        case NUI_WSI_CURSOR_IBEAM:     id = IDC_IBEAM; break;
+        case NUI_WSI_CURSOR_SIZE_WE:   id = IDC_SIZEWE; break;
+        case NUI_WSI_CURSOR_SIZE_NS:   id = IDC_SIZENS; break;
+        case NUI_WSI_CURSOR_WAIT:      id = IDC_WAIT; break;
+        case NUI_WSI_CURSOR_CROSSHAIR: id = IDC_CROSS; break;
         default:                  id = IDC_ARROW; break;
     }
     HCURSOR c = LoadCursorW(NULL, id); // shared system cursor: never destroyed
@@ -139,7 +139,7 @@ void GW_SetCursor(GW_Window* win, GW_Cursor cursor) {
 typedef BOOL (WINAPI *SetDpiCtxFn)(HANDLE);
 typedef UINT (WINAPI *GetDpiForWindowFn)(HWND);
 
-void GW_EnableHighDpi(void) {
+void nui_wsi_enable_high_dpi(void) {
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     if (!user32) return;
     // Windows 10 1703+: per-monitor v2. Older: system aware.
@@ -148,7 +148,7 @@ void GW_EnableHighDpi(void) {
     SetProcessDPIAware();
 }
 
-float GW_GetDpiScale(GW_Window* win) {
+float nui_wsi_get_dpi_scale(NuiWindow* win) {
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     GetDpiForWindowFn get_dpi = user32 ? (GetDpiForWindowFn)(void*)GetProcAddress(user32, "GetDpiForWindow") : NULL;
     UINT dpi = 0;
@@ -161,10 +161,10 @@ float GW_GetDpiScale(GW_Window* win) {
     return dpi ? dpi / 96.0f : 1.0f;
 }
 
-/* ---- icons from GW_Image -------------------------------------------------- */
+/* ---- icons from NuiImage -------------------------------------------------- */
 
 // Builds an HICON of size w x h (nearest-neighbour scaled) from img.
-static HICON icon_from_image(GW_Image* img, int w, int h) {
+static HICON icon_from_image(NuiImage* img, int w, int h) {
     if (!img || !img->pixels || img->w <= 0 || img->h <= 0 || w <= 0 || h <= 0) return NULL;
     BITMAPV5HEADER bi;
     memset(&bi, 0, sizeof(bi));
@@ -203,7 +203,7 @@ static HICON icon_from_image(GW_Image* img, int w, int h) {
     return icon;
 }
 
-void GW_SetWindowIcon(GW_Window* win, GW_Image* icon) {
+void nui_wsi_set_window_icon(NuiWindow* win, NuiImage* icon) {
     if (!win || !win->hwnd || !icon) return;
     // (not "small": windows.h defines it as char)
     HICON icon_l = icon_from_image(icon, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON));
@@ -218,13 +218,13 @@ void GW_SetWindowIcon(GW_Window* win, GW_Image* icon) {
 
 /* ---- window extras --------------------------------------------------------- */
 
-void GW_SetMinWindowSize(GW_Window* win, int min_w, int min_h) {
+void nui_wsi_set_min_window_size(NuiWindow* win, int min_w, int min_h) {
     if (!win) return;
     win->min_w = min_w;
     win->min_h = min_h;
 }
 
-void GW_FocusWindow(GW_Window* win) {
+void nui_wsi_focus_window(NuiWindow* win) {
     if (!win || !win->hwnd) return;
     HWND hwnd = (HWND)win->hwnd;
     if (IsIconic(hwnd)) ShowWindow(hwnd, SW_RESTORE);
@@ -233,19 +233,19 @@ void GW_FocusWindow(GW_Window* win) {
     SetFocus(hwnd);
 }
 
-int GW_IsWindowVisible(GW_Window* win) {
+int nui_wsi_is_window_visible(NuiWindow* win) {
     if (!win || !win->hwnd) return 0;
     return IsWindowVisible((HWND)win->hwnd) && !IsIconic((HWND)win->hwnd);
 }
 
-void GW_RequestRedraw(GW_Window* win) {
+void nui_wsi_request_redraw(NuiWindow* win) {
     if (!win || !win->hwnd) return;
     InvalidateRect((HWND)win->hwnd, NULL, FALSE);
 }
 
 /* ---- tray icon -------------------------------------------------------------- */
 
-struct GW_TrayIcon {
+struct NuiTrayIcon {
     NOTIFYICONDATAW nid;
     HICON icon;
 };
@@ -258,16 +258,16 @@ static void tray_tip(NOTIFYICONDATAW* nid, const char* tooltip_utf8) {
     }
 }
 
-GW_TrayIcon* GW_CreateTrayIcon(GW_Window* owner, int id, GW_Image* icon, const char* tooltip_utf8) {
+NuiTrayIcon* nui_wsi_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, const char* tooltip_utf8) {
     if (!owner || !owner->hwnd) return NULL;
-    GW_TrayIcon* t = (GW_TrayIcon*)calloc(1, sizeof(GW_TrayIcon));
+    NuiTrayIcon* t = (NuiTrayIcon*)calloc(1, sizeof(NuiTrayIcon));
     if (!t) return NULL;
     t->icon = icon_from_image(icon, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
     t->nid.cbSize = sizeof(t->nid);
     t->nid.hWnd = (HWND)owner->hwnd;
     t->nid.uID = (UINT)id;
     t->nid.uFlags = NIF_MESSAGE | NIF_TIP | (t->icon ? NIF_ICON : 0);
-    t->nid.uCallbackMessage = GW_WM_TRAY;
+    t->nid.uCallbackMessage = NUI__WSI_WM_TRAY;
     t->nid.hIcon = t->icon ? t->icon : LoadIconW(NULL, IDI_APPLICATION);
     t->nid.uFlags |= NIF_ICON;
     tray_tip(&t->nid, tooltip_utf8);
@@ -279,7 +279,7 @@ GW_TrayIcon* GW_CreateTrayIcon(GW_Window* owner, int id, GW_Image* icon, const c
     return t;
 }
 
-void GW_SetTrayIcon(GW_TrayIcon* t, GW_Image* icon) {
+void nui_wsi_set_tray_icon(NuiTrayIcon* t, NuiImage* icon) {
     if (!t) return;
     HICON h = icon_from_image(icon, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON));
     if (!h) return;
@@ -290,14 +290,14 @@ void GW_SetTrayIcon(GW_TrayIcon* t, GW_Image* icon) {
     t->icon = h;
 }
 
-void GW_SetTrayTooltip(GW_TrayIcon* t, const char* tooltip_utf8) {
+void nui_wsi_set_tray_tooltip(NuiTrayIcon* t, const char* tooltip_utf8) {
     if (!t) return;
     tray_tip(&t->nid, tooltip_utf8);
     t->nid.uFlags = NIF_TIP;
     Shell_NotifyIconW(NIM_MODIFY, &t->nid);
 }
 
-void GW_DestroyTrayIcon(GW_TrayIcon* t) {
+void nui_wsi_destroy_tray_icon(NuiTrayIcon* t) {
     if (!t) return;
     Shell_NotifyIconW(NIM_DELETE, &t->nid);
     if (t->icon) DestroyIcon(t->icon);
@@ -306,7 +306,7 @@ void GW_DestroyTrayIcon(GW_TrayIcon* t) {
 
 /* ---- popup menu -------------------------------------------------------------- */
 
-int GW_ShowPopupMenu(GW_Window* owner, const char** items, int count) {
+int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count) {
     if (!owner || !owner->hwnd || !items || count <= 0) return -1;
     HMENU menu = CreatePopupMenu();
     if (!menu) return -1;
@@ -330,7 +330,7 @@ int GW_ShowPopupMenu(GW_Window* owner, const char** items, int count) {
     return cmd > 0 ? cmd - 1 : -1;
 }
 
-void GW_GetMousePosition(GW_Window* win, int* sx, int* sy, int* wx, int* wy) {
+void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* wy) {
     POINT pt = { 0, 0 };
     GetCursorPos(&pt);
     if (sx) *sx = pt.x;

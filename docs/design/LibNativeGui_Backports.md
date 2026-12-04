@@ -7,8 +7,8 @@ A continuación, se detalla la propuesta formal de todas las características y 
 ## 1. Parches Locales que Deben Formalizarse
 Durante el desarrollo, nos dimos cuenta de que la librería carecía de ciertas abstracciones del Sistema Operativo que tuvimos que esquivar manualmente en `main.c`:
 
-* **Manejo del Teclado y Modificadores (Key States):** En Excalidraw tuvimos que usar `GetKeyState(VK_CONTROL)` (API de Windows pura) en el `main.c` para detectar `Ctrl+Z` y `Ctrl+Y`. `libnativegui` debería abstraer esto añadiendo los campos `bool ctrl`, `bool shift`, y `bool alt` nativamente dentro de la estructura general de eventos (`GW_Event`) para que sea multiplataforma.
-* **Fallbacks de Fuentes Tipográficas:** Si `GW_LoadFont` falla porque la fuente no existe en el sistema (por ejemplo, buscar "Segoe UI" en Linux o macOS), el programa colapsa o no dibuja texto. `libnativegui` debería tener un mecanismo de cascada nativo para intentar cargar fuentes predeterminadas ("sans-serif", "monospace") de manera segura.
+* **Manejo del Teclado y Modificadores (Key States):** En Excalidraw tuvimos que usar `GetKeyState(VK_CONTROL)` (API de Windows pura) en el `main.c` para detectar `Ctrl+Z` y `Ctrl+Y`. `libnativegui` debería abstraer esto añadiendo los campos `bool ctrl`, `bool shift`, y `bool alt` nativamente dentro de la estructura general de eventos (`NuiEvent`) para que sea multiplataforma.
+* **Fallbacks de Fuentes Tipográficas:** Si `nui_gfx_load_font` falla porque la fuente no existe en el sistema (por ejemplo, buscar "Segoe UI" en Linux o macOS), el programa colapsa o no dibuja texto. `libnativegui` debería tener un mecanismo de cascada nativo para intentar cargar fuentes predeterminadas ("sans-serif", "monospace") de manera segura.
 
 ## 2. Abstracciones a Extraer de `native-excalidraw`
 Excalidraw empujó los límites estéticos y matemáticos del rasterizador por software. Las siguientes piezas arquitectónicas son demasiado valiosas para quedarse solo en este proyecto:

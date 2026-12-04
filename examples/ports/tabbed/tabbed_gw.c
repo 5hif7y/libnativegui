@@ -16,7 +16,7 @@ int main(void) {
     return 1;
 }
 #else
-#include "gw_internal.h"
+#include "nui_internal.h"
 #include "../port_font.h"
 #include <stdlib.h>
 #include <string.h>
@@ -29,8 +29,8 @@ typedef struct {
     DWORD pid;
 } Client;
 
-static GW_Window* app_win = NULL;
-static GW_Font* tab_font = NULL;
+static NuiWindow* app_win = NULL;
+static NuiFont* tab_font = NULL;
 
 static Client** clients = NULL;
 static int nclients = 0;
@@ -85,10 +85,10 @@ static HWND get_hwnd_for_cmd(const char* unique_title) {
     return NULL;
 }
 
-static void draw_text_utf8(GW_Window *win, GW_Font *font, int x, int y, const char *utf8, uint32_t color) {
+static void draw_text_utf8(NuiWindow *win, NuiFont *font, int x, int y, const char *utf8, uint32_t color) {
     wchar_t wide[1024] = {0};
-    GW_UTF8ToWide(utf8, wide, 1024);
-    GW_DrawText(win, font, x, y, wide, color);
+    nui_wsi_utf8_to_wide(utf8, wide, 1024);
+    nui_gfx_draw_text(win, font, x, y, wide, color);
 }
 
 static void kill_client_by_idx(int i) {
@@ -201,12 +201,12 @@ static Client* spawn_client(HWND parent_hwnd, const char* path, const char* name
     return c;
 }
 
-static void drawbar(GW_Window *win) {
-    GW_FillRect(win, 0, 0, ww, 32, 0xFF2D2D2D);
+static void drawbar(NuiWindow *win) {
+    nui_gfx_fill_rect(win, 0, 0, ww, 32, 0xFF2D2D2D);
 
     if (nclients == 0) {
         draw_text_utf8(win, tab_font, 10, (32 - font_height) / 2, "No clients embedded", 0xFF888888);
-        GW_Present(win);
+        nui_wsi_present(win);
         return;
     }
 
@@ -223,10 +223,10 @@ static void drawbar(GW_Window *win) {
             fg = 0xFFCCCCCC;
         }
 
-        GW_FillRect(win, tx, 0, tab_w, 32, bg);
+        nui_gfx_fill_rect(win, tx, 0, tab_w, 32, bg);
 
         if (i == sel) {
-            GW_FillRect(win, tx, 0, tab_w, 3, 0xFF0078D7);
+            nui_gfx_fill_rect(win, tx, 0, tab_w, 3, 0xFF0078D7);
         }
 
         int close_x = tx + tab_w - 20;
@@ -240,25 +240,25 @@ static void drawbar(GW_Window *win) {
 
         int tw = 0, th = 0;
         wchar_t wtitle[128];
-        GW_UTF8ToWide(tab_title, wtitle, 128);
-        GW_MeasureText(tab_font, wtitle, &tw, &th);
+        nui_wsi_utf8_to_wide(tab_title, wtitle, 128);
+        nui_gfx_measure_text(tab_font, wtitle, &tw, &th);
         if (tw > tab_w - 30) {
             int len = strlen(tab_title);
             while (len > 3 && tw > tab_w - 30) {
                 tab_title[len - 3] = '\0';
                 strcat(tab_title, "...");
-                GW_UTF8ToWide(tab_title, wtitle, 128);
-                GW_MeasureText(tab_font, wtitle, &tw, &th);
+                nui_wsi_utf8_to_wide(tab_title, wtitle, 128);
+                nui_gfx_measure_text(tab_font, wtitle, &tw, &th);
                 len = strlen(tab_title);
             }
         }
         draw_text_utf8(win, tab_font, tx + 10, (32 - th) / 2, tab_title, fg);
     }
-    GW_Present(win);
+    nui_wsi_present(win);
 }
 
 int main(int argc, char* argv[]) {
-    app_win = GW_CreateWindow("tabbed container", ww, wh);
+    app_win = nui_wsi_create_window("tabbed container", ww, wh);
     if (!app_win) {
         fprintf(stderr, "tabbed: failed to create LibGW window\n");
         return 1;
@@ -267,13 +267,13 @@ int main(int argc, char* argv[]) {
     tab_font = port_load_font(NULL, 14.0f, PORT_FONT_SANS);
     if (!tab_font) {
         fprintf(stderr, "tabbed: no font (set NUI_FONT to a .ttf path)\n");
-        GW_DestroyWindow(app_win);
+        nui_wsi_destroy_window(app_win);
         return 1;
     }
 
     int temp_w = 0;
     wchar_t wtemp[4] = L"Ap";
-    GW_MeasureText(tab_font, wtemp, &temp_w, &font_height);
+    nui_gfx_measure_text(tab_font, wtemp, &temp_w, &font_height);
 
     HWND parent_hwnd = (HWND)app_win->hwnd;
 
@@ -305,21 +305,21 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    GW_ShowWindow(app_win, 1);
+    nui_wsi_show_window(app_win, 1);
     drawbar(app_win);
 
-    GW_Event ev;
+    NuiEvent ev;
     while (1) {
-        int got_event = GW_PollEvent(&ev);
+        int got_event = nui_evt_poll(&ev);
         
         check_dead_clients();
 
         if (got_event) {
-            if (ev.type == GW_EVENT_QUIT) {
+            if (ev.type == NUI_EVT_TYPE_QUIT) {
                 break;
             }
 
-            if (ev.type == GW_EVENT_WINDOW_RESIZE) {
+            if (ev.type == NUI_EVT_TYPE_WINDOW_RESIZE) {
                 ww = ev.resize.width;
                 wh = ev.resize.height;
                 if (sel >= 0 && sel < nclients) {
@@ -328,7 +328,7 @@ int main(int argc, char* argv[]) {
                 draw_needed = 1;
             }
 
-            if (ev.type == GW_EVENT_MOUSE_MOTION) {
+            if (ev.type == NUI_EVT_TYPE_MOUSE_MOTION) {
                 int mx = ev.mouse_motion.x;
                 int my = ev.mouse_motion.y;
                 
@@ -358,7 +358,7 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            if (ev.type == GW_EVENT_MOUSE_BUTTON_DOWN) {
+            if (ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN) {
                 int mx = ev.mouse_button.x;
                 int my = ev.mouse_button.y;
 
@@ -402,8 +402,8 @@ int main(int argc, char* argv[]) {
     }
     free(clients);
 
-    GW_DestroyWindow(app_win);
-    GW_FreeFont(tab_font);
+    nui_wsi_destroy_window(app_win);
+    nui_gfx_free_font(tab_font);
 
     return 0;
 }
