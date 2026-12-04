@@ -92,3 +92,52 @@ target_include_directories(nativegui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 
 # Link libraries
 target_link_libraries(nativegui PUBLIC ${PLATFORM_LIBS})
+
+# Examples: automated tests (examples/gw_*_test.c; each prints "N checks,
+# M failures" and exits non-zero on a failure; on X11 they need a display)
+# and interactive demos (the other examples/*.c), plus every examples/<group>/
+# with its own CMakeLists.txt. Found by glob, so a branch
+# that adds a test or demo only adds its file. On by default only when this
+# is the top-level project, so add_subdirectory users are not affected.
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    set(NATIVEGUI_EXAMPLES_DEFAULT ON)
+else()
+    set(NATIVEGUI_EXAMPLES_DEFAULT OFF)
+endif()
+option(NATIVEGUI_BUILD_EXAMPLES "Build examples/ (demos and automated tests)" ${NATIVEGUI_EXAMPLES_DEFAULT})
+if(NATIVEGUI_BUILD_EXAMPLES)
+    find_package(Threads)
+    enable_testing()
+    # Tests that show windows on screen (see the LABELS below). On Win32 the
+    # built-in dialogs are the system ones and only gw_save_ext_test --native
+    # (opt-in, not run by ctest) shows one; on X11 these map real windows.
+    set(NATIVEGUI_VISIBLE_TESTS gw_dialog_test gw_save_ext_test)
+    file(GLOB NATIVEGUI_EXAMPLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*.c)
+    foreach(src IN LISTS NATIVEGUI_EXAMPLE_SOURCES)
+        get_filename_component(ex ${src} NAME_WE)
+        add_executable(${ex} ${src})
+        target_include_directories(${ex} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+        target_link_libraries(${ex} PRIVATE nativegui)
+        if(Threads_FOUND)
+            target_link_libraries(${ex} PRIVATE Threads::Threads)
+        endif()
+        if(ex MATCHES "_test$")
+            add_test(NAME ${ex} COMMAND ${ex})
+            # "visible": the test maps windows on screen (dialogs, popup
+            # menus, tray), so it shows up on the desktop (on WSLg too).
+            # Every other test uses hidden windows or offscreen buffers.
+            # Silent run: ctest -LE visible
+            if(ex IN_LIST NATIVEGUI_VISIBLE_TESTS)
+                set_tests_properties(${ex} PROPERTIES LABELS visible)
+            else()
+                set_tests_properties(${ex} PROPERTIES LABELS headless)
+            endif()
+        endif()
+    endforeach()
+    # Example groups with their own build (examples/<group>/CMakeLists.txt).
+    file(GLOB NATIVEGUI_EXAMPLE_GROUPS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*/CMakeLists.txt)
+    foreach(cm IN LISTS NATIVEGUI_EXAMPLE_GROUPS)
+        get_filename_component(dir ${cm} DIRECTORY)
+        add_subdirectory(${dir})
+    endforeach()
+endif()
