@@ -14,7 +14,7 @@
 #define M_PI 3.14159265358979323846
 #endif
 
-// Font: $GW_FONT (a .ttf path), else a sans-serif font in the usual places,
+// Font: $NUI_FONT (a .ttf path), else a sans-serif font in the usual places,
 // else GW_LoadFont's own fallback list.
 static inline GW_Font* demo_load_font(float size) {
     static const char* candidates[] = {
@@ -32,7 +32,8 @@ static inline GW_Font* demo_load_font(float size) {
         "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
 #endif
     };
-    const char* env = getenv("GW_FONT");
+    const char* env = getenv("NUI_FONT");
+    if (!env || !*env) env = getenv("GW_FONT"); // the name before nui_
     if (env && *env) {
         GW_Font* f = GW_LoadFont(env, size);
         if (f) return f;

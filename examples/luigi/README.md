@@ -23,7 +23,7 @@ cmake --build build
 The programs work on Win32 and X11. They need a TrueType font:
 
 - by default, Segoe UI on Windows and DejaVu, Noto or Liberation on Linux;
-- otherwise, set `GW_FONT` to the path of a `.ttf` file.
+- otherwise, set `NUI_FONT` (or the old `GW_FONT`) to the path of a `.ttf` file.
 
 ## Credits and license
 

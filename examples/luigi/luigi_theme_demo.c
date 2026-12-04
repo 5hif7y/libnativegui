@@ -131,7 +131,7 @@ int main(void) {
     GW_Font* small = demo_load_font(12.0f);
     GWUI* ui = font ? GWUI_Create(win, font, small) : NULL;
     if (!ui) {
-        fprintf(stderr, "luigi_theme_demo: no font (set GW_FONT to a .ttf file)\n");
+        fprintf(stderr, "luigi_theme_demo: no font (set NUI_FONT to a .ttf file)\n");
         GW_DestroyWindow(win);
         return 1;
     }

@@ -99,7 +99,7 @@ int main(void) {
     GW_Font* font = demo_load_font(15.0f);
     GWUI* ui = font ? GWUI_Create(win, font, NULL) : NULL;
     if (!ui) {
-        fprintf(stderr, "luigi_unit_converter: no font (set GW_FONT to a .ttf file)\n");
+        fprintf(stderr, "luigi_unit_converter: no font (set NUI_FONT to a .ttf file)\n");
         GW_DestroyWindow(win);
         return 1;
     }
