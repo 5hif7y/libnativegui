@@ -12,6 +12,7 @@ OBJS = \
     gw_draw.obj \
     gw_shapes.obj \
     gw_ui.obj \
+    nui_gapbuf.obj \
     antialiasing.obj \
     analyse.obj \
     color.obj \
