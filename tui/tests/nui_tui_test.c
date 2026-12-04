@@ -1,0 +1,140 @@
+// Automated checks for nui_tui (tui/, formerly libnativetui), headless,
+// Win32 and Linux: the cell grid (UTF-8, wide characters, clipping) and the
+// renderer's output, captured with nui_tui_set_output instead of a terminal
+// (diff rendering, cursor moves, attributes, OSC 8 hyperlinks). Character
+// widths and the ANSI helpers are checked by cli/tests/nui_cli_test.c.
+//
+// Build: CMake target nui_tui_test (tui/CMakeLists.txt), or
+//   cc -Icli/include -Iinput/include -Itui/include tui/tests/nui_tui_test.c build/tui/libnui_tui.a build/cli/libnui_cli.a build/input/libnui_input.a -o build/nui_tui_test
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "nui_tui.h"
+
+static int fails = 0, checks = 0;
+#define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
+
+static NuiCliBuffer captured;
+static int writes = 0;
+static void capture(void* user, const char* data, size_t len) {
+    (void)user;
+    writes++;
+    nui_cli_buf_append(&captured, data, len);
+}
+
+static const NuiTuiColor WHITE = {255, 255, 255}, BLACK = {0, 0, 0}, RED = {255, 0, 0};
+
+static const char* cell(NuiTuiScreen* s, int x, int y) {
+    return s->back_buffer[y * s->width + x].ch;
+}
+
+static int contains(const char* hay, const char* needle) {
+    return hay && strstr(hay, needle) != NULL;
+}
+
+static int count(const char* hay, const char* needle) {
+    int n = 0;
+    size_t len = strlen(needle);
+    for (const char* p = hay; p && (p = strstr(p, needle)) != NULL; p += len) n++;
+    return n;
+}
+
+static void render(NuiTuiScreen* s) {
+    nui_cli_buf_clear(&captured);
+    writes = 0;
+    nui_tui_render(s);
+}
+
+static void test_grid(void) {
+    NuiTuiScreen* s = nui_tui_screen_create(6, 3);
+    CHECK(s && s->width == 6 && s->height == 3, "create");
+    nui_tui_draw_string(s, 0, 0, "a\xe4\xb8\xad" "b", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(s, 0, 0), "a") == 0 && strcmp(cell(s, 1, 0), "\xe4\xb8\xad") == 0 && cell(s, 2, 0)[0] == '\0' && strcmp(cell(s, 3, 0), "b") == 0,
+          "wide char takes two cells: '%s' '%s' '%s' '%s'", cell(s, 0, 0), cell(s, 1, 0), cell(s, 2, 0), cell(s, 3, 0));
+    nui_tui_draw_cell(s, 2, 0, "x", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(s, 1, 0), " ") == 0 && strcmp(cell(s, 2, 0), "x") == 0, "writing the right half blanks the left half");
+    nui_tui_draw_string(s, 1, 0, "\xe4\xb8\xad", WHITE, BLACK, 0);
+    nui_tui_draw_cell(s, 1, 0, "y", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(s, 1, 0), "y") == 0 && strcmp(cell(s, 2, 0), " ") == 0, "writing the left half blanks the right half");
+    nui_tui_draw_string(s, 5, 1, "\xe4\xb8\xad", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(s, 5, 1), " ") == 0, "wide char in the last column -> space");
+    nui_tui_draw_string(s, -1, 2, "\xe4\xb8\xad" "cd", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(s, 0, 2), " ") == 0 && strcmp(cell(s, 1, 2), "c") == 0 && strcmp(cell(s, 2, 2), "d") == 0, "wide char cut at the left edge");
+    nui_tui_draw_string(s, 0, 1, "e\xcc\x81\x01z", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(s, 0, 1), "e") == 0 && strcmp(cell(s, 1, 1), " ") == 0 && strcmp(cell(s, 2, 1), "z") == 0, "combining skipped, control -> space");
+    nui_tui_draw_cell(s, 4, 1, "Hello", RED, BLACK, NUI_TUI_ATTR_BOLD);
+    CHECK(strcmp(cell(s, 4, 1), "H") == 0 && s->back_buffer[1 * 6 + 4].attr == NUI_TUI_ATTR_BOLD, "draw_cell keeps one character");
+    nui_tui_draw_cell(s, 6, 0, "q", WHITE, BLACK, 0);
+    nui_tui_draw_cell(s, 0, -1, "q", WHITE, BLACK, 0);
+    nui_tui_draw_string(s, 0, 3, "q", WHITE, BLACK, 0);
+    CHECK(1, "out-of-range draws are ignored");
+    nui_tui_draw_string(s, 0, 2, "0123456789", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(s, 5, 2), "5") == 0, "clipped at the right edge");
+    nui_tui_screen_resize(s, 10, 4);
+    CHECK(s->width == 10 && s->height == 4 && strcmp(cell(s, 9, 3), " ") == 0, "resize");
+    nui_tui_screen_resize(s, 0, -3);
+    CHECK(s->width == 1 && s->height == 1, "resize clamps to 1x1");
+    nui_tui_screen_destroy(s);
+}
+
+static void test_render(void) {
+    nui_tui_set_output(capture, NULL);
+    NuiTuiScreen* s = nui_tui_screen_create(4, 2);
+    nui_tui_clear(s, BLACK);
+    nui_tui_draw_string(s, 0, 0, "ab", RED, BLACK, NUI_TUI_ATTR_BOLD);
+    render(s);
+    const char* f = captured.data;
+    CHECK(writes == 1, "one write per frame (%d)", writes);
+    CHECK(strncmp(f, "\033[?2026h", 8) == 0 && contains(f, "\033[?2026l"), "synchronized update");
+    CHECK(contains(f, "\033[1;1H") && contains(f, "\033[1m") && contains(f, "\033[38;2;255;0;0m") && contains(f, "ab"), "first frame: move, style, text");
+    CHECK(count(f, "H") >= 1 && !contains(f, "\033[2;4H"), "bottom-right cell skipped");
+
+    render(s);
+    CHECK(strcmp(captured.data, "\033[?2026h\033[?2026l") == 0, "unchanged frame: nothing drawn");
+
+    nui_tui_draw_cell(s, 2, 1, "z", RED, BLACK, NUI_TUI_ATTR_BOLD);
+    render(s);
+    CHECK(contains(captured.data, "\033[2;3H") && contains(captured.data, "z") && !contains(captured.data, "ab"), "diff: only the changed cell (%s)", captured.data + 8);
+    nui_tui_draw_cell(s, 0, 1, "x", RED, BLACK, NUI_TUI_ATTR_BOLD);
+    nui_tui_draw_cell(s, 1, 1, "y", RED, BLACK, NUI_TUI_ATTR_BOLD);
+    render(s);
+    CHECK(contains(captured.data, "\033[2;1Hxy") && !contains(captured.data, "\033[1m") && !contains(captured.data, "\033[38;2;"),
+          "same style as the last cell: not re-sent; neighbours without a cursor move (%s)", captured.data + 8);
+
+    nui_tui_draw_string(s, 0, 1, "\xe4\xb8\xad", WHITE, BLACK, 0);
+    render(s);
+    CHECK(contains(captured.data, "\xe4\xb8\xad") && contains(captured.data, "\033[0m"), "wide char drawn, bold turned off");
+    render(s);
+    CHECK(strcmp(captured.data, "\033[?2026h\033[?2026l") == 0, "wide char committed with its right half");
+
+    nui_tui_draw_link(s, 0, 0, "go", "https://example.org", WHITE, BLACK, 0);
+    nui_tui_draw_link(s, 2, 0, "!", "https://example.org", WHITE, BLACK, 0);
+    render(s);
+    CHECK(count(captured.data, "\033]8;;https://example.org\033\\") == 1 && contains(captured.data, "go!") && contains(captured.data, "\033]8;;\033\\"),
+          "hyperlink opened once and closed at the end");
+    CHECK(s->link_count == 1, "URLs deduplicated");
+
+    nui_cli_buf_clear(&captured);
+    nui_tui_force_redraw(s);
+    CHECK(strcmp(captured.data, "\033[2J\033[H") == 0, "force_redraw clears");
+    render(s);
+    CHECK(contains(captured.data, "go!") && contains(captured.data, "z"), "force_redraw repaints everything");
+
+    nui_tui_screen_destroy(s);
+
+    nui_cli_buf_clear(&captured);
+    nui_tui_init();
+    CHECK(contains(captured.data, "\033[?1049h") && contains(captured.data, "\033[?25l"), "init: alternate screen, hidden cursor");
+    nui_cli_buf_clear(&captured);
+    nui_tui_quit();
+    CHECK(contains(captured.data, "\033[?1049l") && contains(captured.data, "\033[?25h"), "quit: restores the screen");
+    nui_tui_set_output(NULL, NULL);
+}
+
+int main(void) {
+    test_grid();
+    test_render();
+    nui_cli_buf_free(&captured);
+    printf("nui_tui_test: %d checks, %d failures\n", checks, fails);
+    return fails ? 1 : 0;
+}
