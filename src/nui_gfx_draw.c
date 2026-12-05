@@ -191,7 +191,9 @@ static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float fon
     (void)backend;
 #endif
 
-    if (!stbtt_InitFont(&font->info, font->font_buffer, 0)) {
+    // A collection (.ttc) holds several fonts: use the first one.
+    int offset = stbtt_GetFontOffsetForIndex(font->font_buffer, 0);
+    if (offset < 0 || !stbtt_InitFont(&font->info, font->font_buffer, offset)) {
         fprintf(stderr, "LibGW Error: Failed to initialize font info with stb_truetype.\n");
         free(font->font_buffer);
         free(font);
