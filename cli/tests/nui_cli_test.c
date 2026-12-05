@@ -57,9 +57,42 @@ static void test_ansi_helpers(void) {
     CHECK(b.data == NULL && b.len == 0, "free");
 }
 
+// The building blocks used directly (a custom renderer writing its own bytes).
+static void test_ansi_direct(void) {
+    NuiCliBuffer b;
+    memset(&b, 0, sizeof(b));
+    nui_cli_buf_puts(&b, NULL);
+    nui_cli_buf_puts(&b, "");
+    CHECK(b.len == 0, "puts(NULL) and puts(\"\") add nothing");
+    nui_cli_buf_puts(&b, "ab");
+    nui_cli_buf_puts(&b, "c");
+    CHECK(b.len == 3 && b.data && strcmp(b.data, "abc") == 0, "puts appends");
+    nui_cli_buf_clear(&b);
+    NuiCliColor fg = {255, 0, 128}, bg = {0, 10, 200};
+    nui_cli_ansi_fg(&b, fg);
+    nui_cli_ansi_bg(&b, bg);
+    nui_cli_ansi_reset(&b);
+    CHECK(strcmp(b.data, "\033[38;2;255;0;128m\033[48;2;0;10;200m\033[0m") == 0, "fg, bg, reset");
+    nui_cli_buf_clear(&b);
+    nui_cli_ansi_link(&b, "https://x.org/?a=1;b=2");
+    nui_cli_buf_puts(&b, "t");
+    nui_cli_ansi_link(&b, NULL);
+    nui_cli_ansi_link(&b, "");
+    CHECK(strcmp(b.data, "\033]8;;https://x.org/?a=1;b=2\033\\t\033]8;;\033\\\033]8;;\033\\") == 0,
+          "link: open, close with NULL and with \"\"");
+    // A URL from untrusted text must not end the OSC sequence and start its
+    // own: ESC, BEL and the C1 controls (U+0080..U+009F, among them U+009C,
+    // the String Terminator, as C2 9C in UTF-8) are dropped. Other UTF-8 stays.
+    nui_cli_buf_clear(&b);
+    nui_cli_ansi_link(&b, "a\033\\\a\xc2\x9c\xc2\x9b" "2J\xc2\x85z\xc3\xb1");
+    CHECK(strcmp(b.data, "\033]8;;a\\2Jz\xc3\xb1\033\\") == 0, "link: C0 and C1 controls dropped, UTF-8 kept");
+    nui_cli_buf_free(&b);
+}
+
 int main(void) {
     test_widths();
     test_ansi_helpers();
+    test_ansi_direct();
     int w = 0, h = 0;
     if (nui_cli_get_terminal_size(&w, &h)) CHECK(w > 0 && h > 0, "terminal size %dx%d", w, h);
     printf("nui_cli_test: %d checks, %d failures\n", checks, fails);
