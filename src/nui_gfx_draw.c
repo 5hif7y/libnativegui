@@ -843,6 +843,26 @@ NuiImage* nui_gfx_load_svg_from_memory(const char* svg_text, int len, int width,
     return img;
 }
 
+NuiWindow* nui_gfx_create_canvas(int width, int height) {
+    if (width <= 0 || height <= 0 || (size_t)width > ((size_t)-1) / sizeof(uint32_t) / (size_t)height) return NULL;
+    NuiWindow* c = (NuiWindow*)calloc(1, sizeof(NuiWindow));
+    if (!c) return NULL;
+    c->backbuffer = (uint32_t*)calloc((size_t)width * height, sizeof(uint32_t));
+    if (!c->backbuffer) {
+        free(c);
+        return NULL;
+    }
+    c->width = width;
+    c->height = height;
+    return c;
+}
+
+void nui_gfx_free_canvas(NuiWindow* canvas) {
+    if (!canvas) return;
+    free(canvas->backbuffer);
+    free(canvas);
+}
+
 NuiImage* nui_gfx_create_image(int w, int h, const uint32_t* pixels) {
     if (w <= 0 || h <= 0) return NULL;
     NuiImage* img = (NuiImage*)malloc(sizeof(NuiImage));

@@ -90,6 +90,27 @@ int main(void) {
     CHECK(im && im->w == 64 && im->h == 64, "load_svg_from_memory(big SVG at 64x64) works");
     nui_gfx_free_image(im);
 
+    // Canvas: nui_gfx drawing without a window.
+    CHECK(nui_gfx_create_canvas(0, 10) == NULL && nui_gfx_create_canvas(10, -1) == NULL, "create_canvas refuses empty sizes");
+    NuiWindow* cv = nui_gfx_create_canvas(40, 30);
+    CHECK(cv != NULL, "create_canvas(40, 30)");
+    if (cv) {
+        int cw = 0, ch = 0;
+        uint32_t* bb = nui_wsi_get_backbuffer(cv, &cw, &ch);
+        CHECK(bb && cw == 40 && ch == 30 && bb[0] == 0 && bb[40 * 30 - 1] == 0, "canvas backbuffer %dx%d, cleared", cw, ch);
+        nui_gfx_fill_rect(cv, 10, 5, 4, 3, 0xFF336699u);
+        CHECK(bb && bb[5 * 40 + 10] == 0xFF336699u && bb[7 * 40 + 13] == 0xFF336699u && bb[8 * 40 + 13] == 0 && bb[5 * 40 + 14] == 0,
+              "fill_rect on a canvas");
+        NuiImage* px1 = nui_gfx_create_image(1, 1, NULL);
+        if (px1) px1->pixels[0] = 0xFFFF0000u;
+        nui_gfx_draw_image(cv, px1, 0, 0, 2, 2, 0, 0, 1, 1, 0, 0);
+        CHECK(bb && (bb[0] & 0xFFFFFF) == 0xFF0000 && (bb[41] & 0xFFFFFF) == 0xFF0000, "draw_image on a canvas");
+        nui_gfx_free_image(px1);
+        nui_wsi_present(cv);   // no system window: does nothing
+        nui_gfx_free_canvas(cv);
+    }
+    nui_gfx_free_canvas(NULL);
+
     remove(ppm);
     remove(svg);
     remove(big);

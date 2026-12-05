@@ -52,6 +52,14 @@ NuiImage* nui_gfx_load_image_from_memory(const unsigned char* data, int len);
 NuiImage* nui_gfx_load_svg_from_memory(const char* svg_text, int len, int width, int height);
 NuiImage* nui_gfx_create_image(int w, int h, const uint32_t* pixels);
 
+// Canvas: a NuiWindow that is only a backbuffer (no system window), for
+// drawing with the nui_gfx_* functions in memory: text masks, thumbnails,
+// tests. Pixels are 0xAARRGGBB, cleared to 0; read them with
+// nui_wsi_get_backbuffer. Other nui_wsi_* calls do nothing on a canvas.
+// Free it with nui_gfx_free_canvas, not nui_wsi_destroy_window.
+NuiWindow* nui_gfx_create_canvas(int width, int height);
+void nui_gfx_free_canvas(NuiWindow* canvas);
+
 // Fonts from memory (the buffer is copied).
 NuiFont* nui_gfx_load_font_from_memory(const unsigned char* data, int len, float font_size);
 // Vertical metrics in pixels: ascent (> 0), descent (< 0), line height.
