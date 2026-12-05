@@ -38,7 +38,12 @@ typedef struct NuiCliBuffer {
 } NuiCliBuffer;
 void nui_cli_buf_append(NuiCliBuffer* buf, const char* data, size_t len);
 void nui_cli_buf_puts(NuiCliBuffer* buf, const char* s);
-void nui_cli_buf_printf(NuiCliBuffer* buf, const char* fmt, ...);
+#if defined(__GNUC__) || defined(__clang__)
+#define NUI_CLI_PRINTF_FORMAT(f, a) __attribute__((format(printf, f, a)))
+#else
+#define NUI_CLI_PRINTF_FORMAT(f, a)
+#endif
+void nui_cli_buf_printf(NuiCliBuffer* buf, const char* fmt, ...) NUI_CLI_PRINTF_FORMAT(2, 3);
 void nui_cli_buf_clear(NuiCliBuffer* buf);   // len = 0, keeps the memory
 void nui_cli_buf_free(NuiCliBuffer* buf);
 

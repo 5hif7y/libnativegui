@@ -74,7 +74,7 @@ int main(void) {
     NuiWindow* w = nui_wsi_create_window("gw_wakeup_test", 160, 100);
     NuiWindow* w2 = nui_wsi_create_window("gw_wakeup_test 2", 160, 100);
     if (!w || !w2) { printf("FAIL: no window\n"); return 1; }
-    NuiEvent ev;
+    NuiEvent ev = {0};
     int n = 0;
     drain(w, &n, 0, NULL);
 
