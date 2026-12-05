@@ -262,7 +262,7 @@ static void link_level(void) {
     GW_GetClipRect(w, &cx, &cy, &cw, &ch);
     CHECK(cw == 2 && ch == 2, "symbols GW_SetClipRect / GW_GetClipRect");
     GW_FillRect(w, 0, 0, 4, 4, 0xFF123456);
-    CHECK((bb[0] & 0xFFFFFF) == 0x123456 && (bb[3] & 0xFFFFFF) == 0, "symbol GW_FillRect (clipped)");
+    CHECK(bb && (bb[0] & 0xFFFFFF) == 0x123456 && (bb[3] & 0xFFFFFF) == 0, "symbol GW_FillRect (clipped)");
     GW_ResetClipRect(w);
     GW_GetClipRect(w, &cx, &cy, &cw, &ch);
     CHECK(cw == bw && ch == bh, "symbol GW_ResetClipRect: %dx%d", cw, ch);

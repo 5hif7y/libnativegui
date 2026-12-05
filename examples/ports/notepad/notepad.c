@@ -592,8 +592,8 @@ int main(int argc, char** argv) {
                     needs_redraw = 1;
                 } else if (key == NUI_EVT_KEY_ENTER) {
                     // Split line
+                    doc_insert_line(cursor_line + 1); // may move doc_lines (realloc)
                     Line* cur = &doc_lines[cursor_line];
-                    doc_insert_line(cursor_line + 1);
                     Line* next = &doc_lines[cursor_line + 1];
                     
                     int split_len = cur->length - cursor_col;
