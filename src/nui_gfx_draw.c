@@ -191,7 +191,9 @@ static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float fon
     (void)backend;
 #endif
 
-    if (!stbtt_InitFont(&font->info, font->font_buffer, 0)) {
+    // A collection (.ttc) holds several fonts: use the first one.
+    int offset = stbtt_GetFontOffsetForIndex(font->font_buffer, 0);
+    if (offset < 0 || !stbtt_InitFont(&font->info, font->font_buffer, offset)) {
         fprintf(stderr, "LibGW Error: Failed to initialize font info with stb_truetype.\n");
         free(font->font_buffer);
         free(font);
@@ -841,6 +843,26 @@ NuiImage* nui_gfx_load_svg_from_memory(const char* svg_text, int len, int width,
     img->frame_count = 1;
     img->pixels = px;
     return img;
+}
+
+NuiWindow* nui_gfx_create_canvas(int width, int height) {
+    if (width <= 0 || height <= 0 || (size_t)width > ((size_t)-1) / sizeof(uint32_t) / (size_t)height) return NULL;
+    NuiWindow* c = (NuiWindow*)calloc(1, sizeof(NuiWindow));
+    if (!c) return NULL;
+    c->backbuffer = (uint32_t*)calloc((size_t)width * height, sizeof(uint32_t));
+    if (!c->backbuffer) {
+        free(c);
+        return NULL;
+    }
+    c->width = width;
+    c->height = height;
+    return c;
+}
+
+void nui_gfx_free_canvas(NuiWindow* canvas) {
+    if (!canvas) return;
+    free(canvas->backbuffer);
+    free(canvas);
 }
 
 NuiImage* nui_gfx_create_image(int w, int h, const uint32_t* pixels) {

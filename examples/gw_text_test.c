@@ -360,6 +360,37 @@ static void check_bitmap_font(NuiWindow* w) {
     nui_gfx_free_font(def);
 }
 
+// A font collection (.ttc): both backends open its first font.
+static void check_collection(NuiWindow* w) {
+    static const char* paths[] = {
+#ifdef _WIN32
+        "C:\\Windows\\Fonts\\msgothic.ttc",
+        "C:\\Windows\\Fonts\\msyh.ttc",
+#else
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/mnt/c/Windows/Fonts/msgothic.ttc",
+#endif
+        NULL };
+    const char* cp = find_font("NUI_TEST_TTC_FONT", "GW_TEST_TTC_FONT", paths);
+    int len = 0;
+    unsigned char* data = read_file(cp, &len);
+    if (!data) {
+        printf("font collection: none found (NUI_TEST_TTC_FONT), skipped\n");
+        return;
+    }
+    NuiFont* stb = nui__gfx_load_font_from_memory_with(data, len, 16.0f, NUI__GFX_TEXT_STB);
+    NuiFont* def = nui_gfx_load_font_from_memory(data, len, 16.0f);
+    free(data);
+    CHECK(stb && def, "collection %s opens (stb_truetype %d, default %d)", cp, stb != NULL, def != NULL);
+    if (stb) {
+        Ink k = draw_ink(w, stb, 20, 30, "\xe4\xb8\xad");   // U+4E2D
+        CHECK(k.count > 20, "collection: a CJK glyph from its first font (%d pixels)", k.count);
+    }
+    nui_gfx_free_font(stb);
+    nui_gfx_free_font(def);
+}
+
 // nui_gfx_draw_text takes wchar_t (UTF-16 on Win32, UTF-32 elsewhere): it
 // draws the same pixels as nui_gfx_draw_text_utf8 for the same text, a
 // character outside the BMP (a surrogate pair on Win32) included.
@@ -410,6 +441,7 @@ int main(void) {
     if (def) check_font(w, def, "default");
     if (def && file) CHECK(text_w(def, "Hello, World") == text_w(file, "Hello, World"), "file = memory");
     if (def) check_wide(w, def);
+    check_collection(w);
     nui_gfx_free_font(file);
 
     NuiFont* stb = nui__gfx_load_font_from_memory_with(data, len, 16.0f, NUI__GFX_TEXT_STB);

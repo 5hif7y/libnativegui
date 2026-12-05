@@ -121,6 +121,36 @@ static void gl1_texture_destroyed(NuiRhiDevice* r, NuiRhiTexture* t) {
     t->backend_handle = 0;
 }
 
+#ifndef GL_UNPACK_ROW_LENGTH
+#define GL_UNPACK_ROW_LENGTH 0x0CF2
+#endif
+#ifndef GL_UNPACK_SKIP_ROWS
+#define GL_UNPACK_SKIP_ROWS 0x0CF3
+#endif
+#ifndef GL_UNPACK_SKIP_PIXELS
+#define GL_UNPACK_SKIP_PIXELS 0x0CF4
+#endif
+
+static int gl1_texture_updated(NuiRhiDevice* r, NuiRhiTexture* t, int x, int y, int w, int h) {
+    if (!t->backend_handle || !make_current(r)) return 0;
+    if (t->backend_su != 1.0f || t->backend_sv != 1.0f) {
+        // Padded to a power of two: the padding repeats the edge pixels,
+        // so upload the whole texture again.
+        gl1_texture_destroyed(r, t);
+        return gl1_texture_created(r, t);
+    }
+    glBindTexture(GL_TEXTURE_2D, (GLuint)t->backend_handle);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, t->width);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, x);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, y);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, w, h, GL_BGRA_EXT, GL_UNSIGNED_BYTE, t->pixels);
+    glPixelStorei(GL_UNPACK_ROW_LENGTH, 0);
+    glPixelStorei(GL_UNPACK_SKIP_PIXELS, 0);
+    glPixelStorei(GL_UNPACK_SKIP_ROWS, 0);
+    return glGetError() == GL_NO_ERROR;
+}
+
 typedef struct {
     const NuiRhiPipelineDesc* pd;
     const NuiRhiBuffer* vb;
@@ -380,7 +410,8 @@ static const NuiRhiBackendOps k_gl1_ops = {
     gl1_submit,
     gl1_present,
     gl1_read_pixels,
-    gl1_set_vsync
+    gl1_set_vsync,
+    gl1_texture_updated
 };
 
 int nui__rhi_gl1_init_window(NuiRhiDevice* r, NuiWindow* win) {

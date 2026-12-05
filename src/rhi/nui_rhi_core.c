@@ -34,6 +34,11 @@ NuiRhiDevice* nui_rhi_create_device(NuiWindow* win, NuiRhiBackend backend) {
             ok = nui__rhi_gl1_init_window(r, win);
 #endif
             break;
+        case NUI_RHI_BACKEND_VULKAN:
+#ifdef NATIVEGUI_RENDERER_VULKAN
+            ok = nui__rhi_vulkan_init_window(r, win);
+#endif
+            break;
         default:
             break;
     }
@@ -45,10 +50,19 @@ NuiRhiDevice* nui_rhi_create_device(NuiWindow* win, NuiRhiBackend backend) {
 }
 
 NuiRhiDevice* nui_rhi_create_offscreen_device(NuiRhiBackend backend, int width, int height) {
-    if (backend != NUI_RHI_BACKEND_SOFTWARE || width <= 0 || height <= 0) return NULL;
+    if (width <= 0 || height <= 0) return NULL;
+    if (backend != NUI_RHI_BACKEND_SOFTWARE && backend != NUI_RHI_BACKEND_VULKAN) return NULL;
     NuiRhiDevice* r = alloc_device(backend, NULL);
     if (!r) return NULL;
-    if (!nui__rhi_software_init_offscreen(r, width, height)) {
+    int ok = 0;
+    if (backend == NUI_RHI_BACKEND_SOFTWARE) {
+        ok = nui__rhi_software_init_offscreen(r, width, height);
+    } else {
+#ifdef NATIVEGUI_RENDERER_VULKAN
+        ok = nui__rhi_vulkan_init_offscreen(r, width, height);
+#endif
+    }
+    if (!ok) {
         free(r);
         return NULL;
     }
@@ -252,6 +266,20 @@ NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, NuiFont* font, const
         if (height) *height = th;
     }
     return t;
+}
+
+int nui_rhi_update_texture(NuiRhiDevice* r, NuiRhiTexture* tex, int x, int y, int width, int height,
+                           const uint32_t* pixels, int stride) {
+    if (!r || !tex || !pixels || width <= 0 || height <= 0) return 0;
+    if (x < 0 || y < 0 || x > tex->width - width || y > tex->height - height) return 0;
+    if (stride == 0) stride = width;
+    if (stride < width) return 0;
+    for (int j = 0; j < height; j++) {
+        memcpy(tex->pixels + (size_t)(y + j) * tex->width + x, pixels + (size_t)j * stride,
+               (size_t)width * sizeof(uint32_t));
+    }
+    if (r->ops->texture_updated) return r->ops->texture_updated(r, tex, x, y, width, height);
+    return 1;
 }
 
 void nui_rhi_get_texture_size(NuiRhiTexture* tex, int* width, int* height) {
