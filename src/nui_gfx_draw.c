@@ -236,7 +236,7 @@ static nui__gfx_glyph get_glyph(NuiFont* font, int codepoint, int* needs_free) {
     
     // Render on the fly for unicode/accents
     nui__gfx_glyph glyph;
-    int w, h, xoff, yoff;
+    int w = 0, h = 0, xoff = 0, yoff = 0;
     glyph.pixels = stbtt_GetCodepointBitmap(&font->info, 0, font->scale, codepoint, &w, &h, &xoff, &yoff);
     glyph.width = w;
     glyph.height = h;
@@ -507,10 +507,16 @@ int nui__gfx_font_backend(NuiFont* font) {
 #include "nanosvgrast.h"
 
 #include <math.h>
+#include <limits.h>
+
+// Largest side of a rasterized SVG, in pixels: keeps width * height * 4 and
+// nanosvg's int strides far from overflow (an SVG's size comes from the file).
+#define NUI__GFX_SVG_MAX_SIDE 16384
 
 // Decodes PNG/JPG/BMP/GIF/... bytes into img (frames for animated GIFs).
 // Silent: on failure img->pixels and img->frames stay NULL.
 static void decode_raster(NuiImage* img, const unsigned char* file_data, size_t size) {
+    if (size == 0 || size > INT_MAX) return; // stb_image takes an int length
     // Try GIF first
     int* delays = NULL;
     int w = 0, h = 0, frames = 0;
@@ -521,22 +527,22 @@ static void decode_raster(NuiImage* img, const unsigned char* file_data, size_t 
         img->w = w;
         img->h = h;
         img->frame_count = frames;
-        img->frame_delays = (int*)malloc(frames * sizeof(int));
-        img->frames = (uint32_t**)malloc(frames * sizeof(uint32_t*));
+        img->frame_delays = (int*)malloc((size_t)frames * sizeof(int));
+        img->frames = (uint32_t**)malloc((size_t)frames * sizeof(uint32_t*));
         
         if (img->frame_delays && img->frames) {
             for (int f = 0; f < frames; f++) {
                 img->frame_delays[f] = delays[f];
-                img->frames[f] = (uint32_t*)malloc(w * h * sizeof(uint32_t));
+                img->frames[f] = (uint32_t*)malloc((size_t)w * h * sizeof(uint32_t));
                 if (img->frames[f]) {
                     // Convert RGBA bytes to 0xAARRGGBB
-                    uint8_t* rgba = gif_data + f * w * h * 4;
+                    uint8_t* rgba = gif_data + (size_t)f * w * h * 4;
                     for (int i = 0; i < w * h; i++) {
                         uint8_t r = rgba[i * 4 + 0];
                         uint8_t g = rgba[i * 4 + 1];
                         uint8_t b = rgba[i * 4 + 2];
                         uint8_t a = rgba[i * 4 + 3];
-                        img->frames[f][i] = (a << 24) | (r << 16) | (g << 8) | b;
+                        img->frames[f][i] = ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
                     }
                 }
             }
@@ -552,7 +558,7 @@ static void decode_raster(NuiImage* img, const unsigned char* file_data, size_t 
             img->w = w;
             img->h = h;
             img->frame_count = 1;
-            img->pixels = (uint32_t*)malloc(w * h * sizeof(uint32_t));
+            img->pixels = (uint32_t*)malloc((size_t)w * h * sizeof(uint32_t));
             if (img->pixels) {
                 // Convert RGBA bytes to 0xAARRGGBB
                 for (int i = 0; i < w * h; i++) {
@@ -560,7 +566,7 @@ static void decode_raster(NuiImage* img, const unsigned char* file_data, size_t 
                     uint8_t g = img_data[i * 4 + 1];
                     uint8_t b = img_data[i * 4 + 2];
                     uint8_t a = img_data[i * 4 + 3];
-                    img->pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
+                    img->pixels[i] = ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
                 }
             }
             stbi_image_free(img_data);
@@ -578,9 +584,8 @@ NuiImage* nui_gfx_load_image(const char* filepath) {
     size_t size = 0;
     unsigned char* file_data = load_file(filepath, &size);
     if (!file_data) {
-        wchar_t wmsg[512];
-        swprintf(wmsg, 512, L"No se pudo abrir el archivo: %hs", filepath);
-        nui_wsi_show_message_box(NULL, "Error al Cargar Imagen", wmsg, NULL, 1);
+        // A library function reports on stderr; showing a dialog is up to the app.
+        fprintf(stderr, "nui_gfx_load_image: cannot read %s\n", filepath);
         return NULL;
     }
     
@@ -602,14 +607,20 @@ NuiImage* nui_gfx_load_image(const char* filepath) {
             NSVGimage* svg_img = nsvgParse((char*)svg_str, "px", 96.0f);
             free(svg_str);
             
+            // The size comes from the file: checked before it becomes an int
+            // and an allocation (NaN or <= 0: the default size).
+            float sw = svg_img && svg_img->width > 0 ? svg_img->width : 800.0f;
+            float sh = svg_img && svg_img->height > 0 ? svg_img->height : 600.0f;
+            if (svg_img && !(sw <= NUI__GFX_SVG_MAX_SIDE && sh <= NUI__GFX_SVG_MAX_SIDE)) {
+                nsvgDelete(svg_img);
+                svg_img = NULL;
+            }
             if (svg_img) {
-                img->w = (int)svg_img->width;
-                img->h = (int)svg_img->height;
-                if (img->w <= 0) img->w = 800; // fallback default SVG sizes
-                if (img->h <= 0) img->h = 600;
+                img->w = sw < 1.0f ? 1 : (int)sw;
+                img->h = sh < 1.0f ? 1 : (int)sh;
                 
                 img->frame_count = 1;
-                img->pixels = (uint32_t*)malloc(img->w * img->h * sizeof(uint32_t));
+                img->pixels = (uint32_t*)malloc((size_t)img->w * img->h * sizeof(uint32_t));
                 
                 NSVGrasterizer* rast = nsvgCreateRasterizer();
                 if (rast && img->pixels) {
@@ -621,10 +632,10 @@ NuiImage* nui_gfx_load_image(const char* filepath) {
                         uint8_t g = rgba[i * 4 + 1];
                         uint8_t b = rgba[i * 4 + 2];
                         uint8_t a = rgba[i * 4 + 3];
-                        img->pixels[i] = (a << 24) | (r << 16) | (g << 8) | b;
+                        img->pixels[i] = ((uint32_t)a << 24) | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
                     }
-                    nsvgDeleteRasterizer(rast);
                 }
+                if (rast) nsvgDeleteRasterizer(rast);
                 nsvgDelete(svg_img);
             }
         }
@@ -635,9 +646,7 @@ NuiImage* nui_gfx_load_image(const char* filepath) {
     free(file_data);
     
     if (!img->pixels && !img->frames) {
-        wchar_t wmsg[512];
-        swprintf(wmsg, 512, L"El formato de imagen no está soportado actualmente.");
-        nui_wsi_show_message_box(NULL, "Formato no soportado", wmsg, NULL, 1);
+        fprintf(stderr, "nui_gfx_load_image: %s: unsupported, invalid or too large image\n", filepath);
         free(img);
         return NULL;
     }
@@ -750,7 +759,7 @@ void nui_gfx_draw_image(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, i
             
             int dest_idx = row_offset + x;
             if (a == 255) {
-                win->backbuffer[dest_idx] = (0xFF << 24) | (r << 16) | (g << 8) | b;
+                win->backbuffer[dest_idx] = 0xFF000000u | ((uint32_t)r << 16) | ((uint32_t)g << 8) | b;
             } else if (a > 0) {
                 uint32_t bg = win->backbuffer[dest_idx];
                 uint8_t bg_r = (bg >> 16) & 0xFF;
@@ -761,7 +770,7 @@ void nui_gfx_draw_image(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, i
                 uint8_t out_g = (g * a + bg_g * (255 - a)) / 255;
                 uint8_t out_b = (b * a + bg_b * (255 - a)) / 255;
                 
-                win->backbuffer[dest_idx] = (0xFF << 24) | (out_r << 16) | (out_g << 8) | out_b;
+                win->backbuffer[dest_idx] = 0xFF000000u | ((uint32_t)out_r << 16) | ((uint32_t)out_g << 8) | out_b;
             }
         }
     }
@@ -795,12 +804,17 @@ NuiImage* nui_gfx_load_svg_from_memory(const char* svg_text, int len, int width,
     if (!svg) return NULL;
     float sw = svg->width > 0 ? svg->width : 24.0f;
     float sh = svg->height > 0 ? svg->height : 24.0f;
+    if (width > NUI__GFX_SVG_MAX_SIDE || height > NUI__GFX_SVG_MAX_SIDE ||
+        (width <= 0 && height <= 0 && !(sw <= NUI__GFX_SVG_MAX_SIDE && sh <= NUI__GFX_SVG_MAX_SIDE))) {
+        nsvgDelete(svg);
+        return NULL;
+    }
     float scale;
     if (width <= 0 && height <= 0) { width = (int)(sw + 0.5f); height = (int)(sh + 0.5f); scale = 1.0f; }
     else if (width <= 0) { scale = height / sh; width = (int)(sw * scale + 0.5f); }
     else if (height <= 0) { scale = width / sw; height = (int)(sh * scale + 0.5f); }
     else { float sx = width / sw, sy = height / sh; scale = sx < sy ? sx : sy; }
-    if (width <= 0 || height <= 0) { nsvgDelete(svg); return NULL; }
+    if (width <= 0 || height <= 0 || width > NUI__GFX_SVG_MAX_SIDE || height > NUI__GFX_SVG_MAX_SIDE) { nsvgDelete(svg); return NULL; }
 
     NuiImage* img = (NuiImage*)malloc(sizeof(NuiImage));
     uint32_t* px = (uint32_t*)calloc((size_t)width * height, sizeof(uint32_t));
