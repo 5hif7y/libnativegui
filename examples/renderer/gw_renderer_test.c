@@ -516,6 +516,103 @@ static void test_explicit(void) {
     nui_rhi_destroy_cmd_buffer(R, cmd);
 }
 
+// Scissor (top-left origin, clamped to the target, reset), clears inside a
+// pass (they cover the whole target, scissor or not), texture size, and
+// end_frame / present.
+static void draw_quad(NuiRhiCmdBuffer* cmd, NuiRhiPipeline* p, NuiRhiBuffer* vb) {
+    nui_rhi_cmd_bind_pipeline(cmd, p);
+    nui_rhi_cmd_bind_vertex_buffer(cmd, vb);
+    nui_rhi_cmd_draw(cmd, 6, 0);
+}
+
+static void test_scissor_clear(void) {
+    NuiRhiCmdBuffer* cmd = nui_rhi_create_cmd_buffer(R);
+    float quad[] = {   // the whole target, red
+        -1, -1, 0, 1, 0, 0, 1,   1, -1, 0, 1, 0, 0, 1,   1, 1, 0, 1, 0, 0, 1,
+        -1, -1, 0, 1, 0, 0, 1,   1,  1, 0, 1, 0, 0, 1,  -1, 1, 0, 1, 0, 0, 1,
+    };
+    NuiRhiBuffer* vb = nui_rhi_create_buffer(R, quad, sizeof(quad), NUI_RHI_BUFFER_VERTEX);
+    NuiRhiPipeline* p = pipe(NUI_RHI_VERTEX_LAYOUT_POS_COLOR, 0, 0, NUI_RHI_FRONT_FACE_CCW, 0);
+    CHECK(cmd && vb && p, "[%s] scissor: resources", tag);
+    if (cmd && vb && p) {
+        int x0 = W / 4, y0 = H / 4, sw = W / 2, sh = H / 2;
+        begin(cmd, BLACK);
+        nui_rhi_cmd_set_scissor(cmd, x0, y0, sw, sh);
+        draw_quad(cmd, p, vb);
+        submit(cmd);
+        CHECK(px(W / 2, H / 2) == 0xFF0000 && px(x0, y0) == 0xFF0000 && px(x0 + sw - 1, y0 + sh - 1) == 0xFF0000,
+              "[%s] scissor: inside drawn", tag);
+        CHECK(px(x0 - 1, H / 2) == 0 && px(x0 + sw, H / 2) == 0 && px(W / 2, y0 - 1) == 0 && px(W / 2, y0 + sh) == 0,
+              "[%s] scissor: outside untouched", tag);
+
+        begin(cmd, BLACK);
+        nui_rhi_cmd_set_scissor(cmd, 0, 0, W, H / 4);
+        draw_quad(cmd, p, vb);
+        submit(cmd);
+        CHECK(px(W / 2, 1) == 0xFF0000 && px(W / 2, H - 2) == 0, "[%s] scissor: origin at the top-left corner", tag);
+
+        begin(cmd, BLACK);
+        nui_rhi_cmd_set_scissor(cmd, -W, -H, W + W / 2, H + H / 2);
+        draw_quad(cmd, p, vb);
+        submit(cmd);
+        CHECK(px(1, 1) == 0xFF0000 && px(W / 2 - 1, H / 2 - 1) == 0xFF0000 && px(W - 2, H - 2) == 0,
+              "[%s] scissor: negative origin clamped", tag);
+
+        begin(cmd, BLACK);
+        nui_rhi_cmd_set_scissor(cmd, W + 10, H + 10, 50, 50);
+        draw_quad(cmd, p, vb);
+        nui_rhi_cmd_set_scissor(cmd, 5, 5, -3, 10);
+        draw_quad(cmd, p, vb);
+        submit(cmd);
+        CHECK(px(W / 2, H / 2) == 0 && px(1, 1) == 0 && px(6, 6) == 0, "[%s] scissor outside or with w < 0: nothing drawn", tag);
+
+        begin(cmd, BLACK);
+        nui_rhi_cmd_set_scissor(cmd, 0, 0, 1, 1);
+        nui_rhi_cmd_reset_scissor(cmd);
+        draw_quad(cmd, p, vb);
+        submit(cmd);
+        CHECK(px(1, 1) == 0xFF0000 && px(W - 2, H - 2) == 0xFF0000, "[%s] reset_scissor: the whole target again", tag);
+
+        begin(cmd, BLACK);
+        draw_quad(cmd, p, vb);
+        nui_rhi_cmd_set_scissor(cmd, x0, y0, sw, sh);
+        nui_rhi_cmd_clear(cmd, NUI_RHI_CLEAR_COLOR, BLUE);
+        submit(cmd);
+        CHECK(px(1, 1) == 0x0000FF && px(W / 2, H / 2) == 0x0000FF, "[%s] cmd_clear covers the whole target, scissor or not", tag);
+
+        begin(cmd, BLACK);
+        draw_quad(cmd, p, vb);
+        nui_rhi_cmd_clear(cmd, 0, BLUE);
+        submit(cmd);
+        CHECK(px(W / 2, H / 2) == 0xFF0000, "[%s] cmd_clear without flags does nothing", tag);
+    }
+    nui_rhi_destroy_pipeline(R, p);
+    nui_rhi_destroy_buffer(R, vb);
+    nui_rhi_destroy_cmd_buffer(R, cmd);
+
+    uint32_t tp[6] = { 0 };
+    NuiRhiTexture* t = nui_rhi_create_texture(R, tp, 3, 2, 4, 0);
+    int tw = -1, th = -1;
+    nui_rhi_get_texture_size(t, &tw, &th);
+    CHECK(t && tw == 3 && th == 2, "[%s] get_texture_size: %dx%d", tag, tw, th);
+    nui_rhi_get_texture_size(t, NULL, NULL);
+    nui_rhi_get_texture_size(NULL, &tw, &th);
+    CHECK(tw == 0 && th == 0, "[%s] get_texture_size(NULL): 0x0", tag);
+    nui_rhi_destroy_texture(R, t);
+
+    // end_frame = flush + present. OpenGL's back buffer is undefined after a
+    // swap, so the pixels are checked on the software backend only.
+    nui_rhi2d_begin_frame(R);
+    nui_rhi2d_clear(R, GREEN);
+    nui_rhi2d_end_frame(R);
+    if (strcmp(nui_rhi_get_backend_name(R), "software") == 0) {
+        readback();
+        CHECK(px(W / 2, H / 2) == 0x00FF00, "[%s] end_frame submitted the frame (%06X)", tag, px(W / 2, H / 2));
+    }
+    nui_rhi_present(R);
+    nui_rhi_present(NULL);
+}
+
 static void run_suite(NuiRhiDevice* r, const char* name, int exact_edges) {
     R = r;
     tag = name;
@@ -523,6 +620,7 @@ static void run_suite(NuiRhiDevice* r, const char* name, int exact_edges) {
     pix = (uint32_t*)malloc((size_t)W * H * sizeof(uint32_t));
     test_2d(exact_edges);
     test_explicit();
+    test_scissor_clear();
     free(pix);
     pix = NULL;
 }

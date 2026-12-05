@@ -13,6 +13,7 @@
 #else
 #include <unistd.h>
 #include <signal.h>
+#include <poll.h>
 #endif
 #include <stddef.h>
 #include <stdio.h>
@@ -205,6 +206,25 @@ static void test_posix_tui(void) {
     CHECK(next_event(&e, 1000) && is_key(&e, NUI_INPUT_KEY_ESCAPE, 0), "pipe: lone ESC");
     CHECK(nui_input_get_ticks() - t0 < 500, "lone ESC delay");
 
+    // The low-level calls under nui_input_wait_event_timeout: waiting returns
+    // when stdin has input (or at the timeout), pumping moves it to the queue.
+    drain();
+    t0 = nui_input_get_ticks();
+    nui_input_wait_for_events_timeout(60);
+    uint64_t waited = nui_input_get_ticks() - t0;
+    CHECK(waited >= 50 && waited < 1000, "wait_for_events_timeout(60), no input: %llu ms", (unsigned long long)waited);
+    if (write(fds[1], "q", 1) != 1) {}
+    t0 = nui_input_get_ticks();
+    nui_input_wait_for_events_timeout(5000);
+    CHECK(nui_input_get_ticks() - t0 < 1000, "wait_for_events_timeout returns when stdin is readable");
+    nui_input_wait_for_events();
+    CHECK(nui_input_get_ticks() - t0 < 1000, "wait_for_events returns at once with input waiting");
+    nui_input_pump_events();
+    struct pollfd pfd = { STDIN_FILENO, POLLIN, 0 };
+    CHECK(poll(&pfd, 1, 0) == 0, "pump_events read stdin");
+    CHECK(nui_input_poll_event(&e) && is_key(&e, 'Q', 0), "pump_events queued the key");
+    CHECK(nui_input_poll_event(&e) && is_text(&e, "q"), "pump_events queued the text");
+
     // Through libnativegui, merged, woken by stdin (no windows here).
     NuiInputEvtBridge bridge;
     NuiEventBackend b;
@@ -370,10 +390,34 @@ static void test_bridge(void) {
     nui_evt_set_backend(NULL);
 }
 
+// GUI mode: the waits sleep on the OS message queue (Win32) or pace the loop
+// (POSIX, where windows feed libnativegui, not nui_input).
+static void test_gui_waits(void) {
+    drain();
+    uint64_t t0 = nui_input_get_ticks();
+    nui_input_wait_for_events_timeout(40);
+    uint64_t waited = nui_input_get_ticks() - t0;
+    CHECK(waited >= 30 && waited < 1000, "GUI wait_for_events_timeout(40): %llu ms", (unsigned long long)waited);
+    t0 = nui_input_get_ticks();
+    nui_input_pump_events();
+    CHECK(nui_input_get_ticks() - t0 < 200, "GUI pump_events does not block");
+#ifdef _WIN32
+    // A posted message wakes the wait at once, and pumping removes it.
+    PostThreadMessage(GetCurrentThreadId(), WM_USER + 7, 0, 0);
+    t0 = nui_input_get_ticks();
+    nui_input_wait_for_events();
+    CHECK(nui_input_get_ticks() - t0 < 1000, "GUI wait_for_events wakes on a posted message");
+    nui_input_pump_events();
+    MSG m;
+    CHECK(!PeekMessage(&m, NULL, WM_USER + 7, WM_USER + 7, PM_NOREMOVE), "GUI pump_events dispatched it");
+#endif
+}
+
 int main(void) {
     test_layout();
     nui_input_init(NUI_INPUT_SUBSYS_GUI);
     test_queue();
+    test_gui_waits();
     test_parser();
     test_bridge();
     nui_input_quit();
