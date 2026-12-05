@@ -229,8 +229,9 @@ if(NATIVEGUI_BUILD_EXAMPLES)
     enable_testing()
     # Tests that show windows on screen (see the LABELS below). On Win32 the
     # built-in dialogs are the system ones and only gw_save_ext_test --native
-    # (opt-in, not run by ctest) shows one; on X11 these map real windows.
-    set(NATIVEGUI_VISIBLE_TESTS gw_dialog_test gw_save_ext_test)
+    # (opt-in, not run by ctest) shows one, and nui_wsi_window_test skips its
+    # show / focus part; on X11 these map real windows.
+    set(NATIVEGUI_VISIBLE_TESTS gw_dialog_test gw_save_ext_test nui_wsi_window_test)
     file(GLOB NATIVEGUI_EXAMPLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*.c)
     foreach(src IN LISTS NATIVEGUI_EXAMPLE_SOURCES)
         get_filename_component(ex ${src} NAME_WE)

@@ -343,6 +343,16 @@ static int nui__wsi_x11_error_handler(Display* d, XErrorEvent* e) {
 static int ensure_user_pipe(void); // extensions, below
 static void nui__wsi_kill_window_timers(NuiWindow* win);
 
+// WM_NAME is Latin-1 (STRING) by the ICCCM, so a UTF-8 title there shows as
+// mojibake; window managers show _NET_WM_NAME (UTF8_STRING, EWMH) when it is
+// set. Both are set. NULL = empty.
+static void set_title_props(Display* dpy, Window w, const char* title) {
+    if (!title) title = "";
+    XStoreName(dpy, w, title);
+    XChangeProperty(dpy, w, XInternAtom(dpy, "_NET_WM_NAME", False), XInternAtom(dpy, "UTF8_STRING", False),
+                    8, PropModeReplace, (const unsigned char*)title, (int)strlen(title));
+}
+
 NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     if (window_count >= NUI__WSI_MAX_WINDOWS) {
         fprintf(stderr, "LibGW Error: too many windows (%d).\n", NUI__WSI_MAX_WINDOWS);
@@ -376,7 +386,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
         WhitePixel(dpy, ds)
     );
     
-    XStoreName(dpy, win, title);
+    set_title_props(dpy, win, title);
     
     XSelectInput(
         dpy, win,
@@ -495,10 +505,9 @@ void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height) {
 }
 
 void nui_wsi_set_window_title(NuiWindow* win, const char* title) {
-    if (!win) return;
+    if (!win || !win->dpy) return;
     Display* dpy = (Display*)win->dpy;
-    Window w = (Window)win->win;
-    XStoreName(dpy, w, title);
+    set_title_props(dpy, (Window)win->win, title);
     XFlush(dpy);
 }
 
@@ -866,6 +875,7 @@ struct NuiProcess {
 };
 
 char* nui_wsi_search_path(const char* filename) {
+    if (!filename || !*filename) return NULL;
     if (strchr(filename, '/')) {
         if (access(filename, X_OK) == 0) {
             return strdup(filename);
@@ -877,12 +887,14 @@ char* nui_wsi_search_path(const char* filename) {
     if (!path_env) return NULL;
     
     char* path_copy = strdup(path_env);
+    if (!path_copy) return NULL;
     char* dir = strtok(path_copy, ":");
     char full_path[512];
     
     while (dir != NULL) {
-        snprintf(full_path, sizeof(full_path), "%s/%s", dir, filename);
-        if (access(full_path, X_OK) == 0) {
+        // A path that does not fit is skipped, not checked truncated.
+        int n = snprintf(full_path, sizeof(full_path), "%s/%s", dir, filename);
+        if (n > 0 && (size_t)n < sizeof(full_path) && access(full_path, X_OK) == 0) {
             free(path_copy);
             return strdup(full_path);
         }
@@ -931,8 +943,9 @@ NuiProcess* nui_wsi_spawn_process(const char* shell_command) {
 
 int nui_wsi_read_process(NuiProcess* proc, char* buffer, int max_len) {
     if (!proc || proc->pty_fd < 0) return -1;
+    if (!buffer || max_len <= 0) return 0;
     
-    ssize_t bytes_read = read(proc->pty_fd, buffer, max_len);
+    ssize_t bytes_read = read(proc->pty_fd, buffer, (size_t)max_len);
     if (bytes_read < 0) {
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
             return 0;
@@ -944,8 +957,9 @@ int nui_wsi_read_process(NuiProcess* proc, char* buffer, int max_len) {
 
 int nui_wsi_write_process(NuiProcess* proc, const char* buffer, int len) {
     if (!proc || proc->pty_fd < 0) return -1;
+    if (!buffer || len <= 0) return 0;
     
-    ssize_t bytes_written = write(proc->pty_fd, buffer, len);
+    ssize_t bytes_written = write(proc->pty_fd, buffer, (size_t)len);
     if (bytes_written < 0) return -1;
     
     return (int)bytes_written;
@@ -956,8 +970,9 @@ void nui_wsi_close_process(NuiProcess* proc) {
     if (proc->pty_fd >= 0) close(proc->pty_fd);
     if (proc->pid > 0) {
         kill(proc->pid, SIGKILL);
+        // SIGKILL is asynchronous: wait for the child, or it stays a zombie.
         int status;
-        waitpid(proc->pid, &status, WNOHANG);
+        while (waitpid(proc->pid, &status, 0) < 0 && errno == EINTR) {}
     }
     free(proc);
 }

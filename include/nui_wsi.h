@@ -40,13 +40,23 @@ int nui_wsi_utf8_to_wide(const char* utf8, wchar_t* wide, int max_wide_chars);
 int nui_wsi_wide_to_utf8(const wchar_t* wide, char* utf8, int max_utf8_bytes);
 
 // Process Spawning & I/O
+// spawn_process starts a program found with nui_wsi_search_path, without
+// arguments (a shell, for example), with its input and output connected to
+// the caller: a pseudo terminal on POSIX (so it also echoes what is written),
+// pipes and no console window on Win32. NULL if it cannot start.
+// read_process does not block: the bytes read, 0 if there is nothing yet,
+// -1 once the program has ended and its output is drained. write_process
+// returns the bytes written or -1. close_process ends the program if it is
+// still running, waits for it and frees proc.
 typedef struct NuiProcess NuiProcess;
 NuiProcess* nui_wsi_spawn_process(const char* shell_command);
 int nui_wsi_read_process(NuiProcess* proc, char* buffer, int max_len);
 int nui_wsi_write_process(NuiProcess* proc, const char* buffer, int len);
 void nui_wsi_close_process(NuiProcess* proc);
 
-// File search helper
+// Full path of an executable: filename itself if it contains a path
+// separator, else the first match on PATH (Win32: also with ".exe").
+// Free it with nui_wsi_free. NULL if not found, or for NULL / "".
 char* nui_wsi_search_path(const char* filename);
 
 // Images, for the window and tray icons below (the struct and its

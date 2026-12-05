@@ -122,6 +122,28 @@ int main(void) {
             if (px(x, y) != 0xFFFFFF) { untouched = 0; break; }
     CHECK(untouched, "degenerate calls draw nothing");
 
+    // nui_gfx_draw_rect: a 1-pixel outline, the inside untouched; 1x1, a line,
+    // clipped at the window edge, degenerate sizes.
+    nui_gfx_clear(W, 0xFFFFFF);
+    nui_gfx_draw_rect(W, 10, 10, 20, 12, 0x112233);
+    CHECK(px(10, 10) == 0x112233 && px(29, 10) == 0x112233 && px(10, 21) == 0x112233 && px(29, 21) == 0x112233 &&
+          px(20, 10) == 0x112233 && px(20, 21) == 0x112233 && px(10, 15) == 0x112233 && px(29, 15) == 0x112233,
+          "draw_rect: corners and sides");
+    CHECK(px(20, 15) == 0xFFFFFF && px(11, 11) == 0xFFFFFF && px(9, 10) == 0xFFFFFF && px(30, 10) == 0xFFFFFF &&
+          px(10, 9) == 0xFFFFFF && px(10, 22) == 0xFFFFFF, "draw_rect: inside and outside untouched");
+    nui_gfx_draw_rect(W, 50, 10, 1, 1, 0x445566);
+    CHECK(px(50, 10) == 0x445566 && px(51, 10) == 0xFFFFFF && px(50, 11) == 0xFFFFFF && px(49, 10) == 0xFFFFFF, "draw_rect 1x1: one pixel");
+    nui_gfx_draw_rect(W, 60, 10, 5, 1, 0x445566);
+    CHECK(px(60, 10) == 0x445566 && px(64, 10) == 0x445566 && px(65, 10) == 0xFFFFFF && px(62, 9) == 0xFFFFFF && px(62, 11) == 0xFFFFFF,
+          "draw_rect 5x1: one row");
+    nui_gfx_draw_rect(W, 190, 110, 30, 30, 0x778899);
+    CHECK(px(199, 110) == 0x778899 && px(190, 119) == 0x778899 && px(195, 115) == 0xFFFFFF, "draw_rect: clipped at the window edge");
+    nui_gfx_clear(W, 0xFFFFFF);
+    nui_gfx_draw_rect(W, 5, 5, 0, 10, 0x000000);
+    nui_gfx_draw_rect(W, 5, 5, 10, -1, 0x000000);
+    nui_gfx_draw_rect(NULL, 5, 5, 10, 10, 0x000000);
+    CHECK(px(5, 5) == 0xFFFFFF && px(14, 5) == 0xFFFFFF, "draw_rect: w or h <= 0, or no window, draws nothing");
+
     nui_wsi_destroy_window(W);
     printf("%d checks, %d failures\n", checks, fails);
     return fails ? 1 : 0;

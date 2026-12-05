@@ -360,6 +360,34 @@ static void check_bitmap_font(NuiWindow* w) {
     nui_gfx_free_font(def);
 }
 
+// nui_gfx_draw_text takes wchar_t (UTF-16 on Win32, UTF-32 elsewhere): it
+// draws the same pixels as nui_gfx_draw_text_utf8 for the same text, a
+// character outside the BMP (a surrogate pair on Win32) included.
+static void check_wide(NuiWindow* w, NuiFont* f) {
+    static const wchar_t* wide[] = { L"Hello, World", L"A\u00f1\u20ac", L"x\U0001F600y" };
+    static const char* utf8[] = { "Hello, World", "A\xc3\xb1\xe2\x82\xac", "x\xf0\x9f\x98\x80y" };
+    int bw = 0, bh = 0;
+    nui_wsi_get_backbuffer(w, &bw, &bh);
+    size_t n = (size_t)bw * bh;
+    uint32_t* a = (uint32_t*)malloc(n * sizeof(uint32_t));
+    if (!a) return;
+    for (int i = 0; i < 3; i++) {
+        nui_gfx_clear(w, 0xFFFFFF);
+        nui_gfx_draw_text(w, f, 4, 4, wide[i], 0x000000);
+        memcpy(a, nui_wsi_get_backbuffer(w, &bw, &bh), n * sizeof(uint32_t));
+        nui_gfx_clear(w, 0xFFFFFF);
+        nui_gfx_draw_text_utf8(w, f, 4, 4, utf8[i], 0x000000);
+        const uint32_t* b = nui_wsi_get_backbuffer(w, &bw, &bh);
+        size_t inked = 0;
+        for (size_t k = 0; k < n; k++) if ((a[k] & 0xFFFFFF) != 0xFFFFFF) inked++;
+        CHECK(inked > 0 && memcmp(a, b, n * sizeof(uint32_t)) == 0, "draw_text(wchar_t) = draw_text_utf8, text %d (%zu inked pixels)", i, inked);
+    }
+    free(a);
+    nui_gfx_draw_text(w, NULL, 0, 0, L"x", 0);
+    nui_gfx_draw_text(w, f, 0, 0, NULL, 0);
+    nui_gfx_draw_text(NULL, f, 0, 0, L"x", 0);
+}
+
 int main(void) {
     NuiWindow* w = nui_wsi_create_window("gw_text_test", W, H);
     CHECK(w != NULL, "window");
@@ -381,6 +409,7 @@ int main(void) {
           "default backend %d (font %d)", want, def ? nui__gfx_font_backend(def) : 0);
     if (def) check_font(w, def, "default");
     if (def && file) CHECK(text_w(def, "Hello, World") == text_w(file, "Hello, World"), "file = memory");
+    if (def) check_wide(w, def);
     nui_gfx_free_font(file);
 
     NuiFont* stb = nui__gfx_load_font_from_memory_with(data, len, 16.0f, NUI__GFX_TEXT_STB);

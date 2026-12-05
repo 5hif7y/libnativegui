@@ -349,6 +349,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
     return DefWindowProcW(hwnd, message, wParam, lParam);
 }
 
+// UTF-8 -> UTF-16 into stackbuf when it fits, else into a malloc'd buffer
+// (free it if it is not stackbuf). NULL text = "". NULL on failure.
+static wchar_t* utf8_to_wide_buf(const char* text, wchar_t* stackbuf, int stack_len) {
+    if (!text) text = "";
+    int n = MultiByteToWideChar(CP_UTF8, 0, text, -1, NULL, 0);
+    if (n <= 0) return NULL;
+    wchar_t* w = n <= stack_len ? stackbuf : (wchar_t*)malloc((size_t)n * sizeof(wchar_t));
+    if (w) MultiByteToWideChar(CP_UTF8, 0, text, -1, w, n);
+    return w;
+}
+
 NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     HINSTANCE hinstance = GetModuleHandleW(NULL);
     
@@ -370,9 +381,10 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
         class_registered = 1;
     }
     
-    // Convert UTF-8 title to wide characters
-    wchar_t wtitle[256] = {0};
-    MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, 256);
+    // Convert UTF-8 title to wide characters (any length)
+    wchar_t wtitle_stack[256];
+    wchar_t* wtitle = utf8_to_wide_buf(title, wtitle_stack, 256);
+    if (!wtitle) wtitle = wtitle_stack, wtitle_stack[0] = 0;
     
     RECT wr = { 0, 0, width, height };
     AdjustWindowRect(&wr, WS_OVERLAPPEDWINDOW, FALSE);
@@ -386,6 +398,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
         wr.right - wr.left, wr.bottom - wr.top,
         NULL, NULL, hinstance, NULL
     );
+    if (wtitle != wtitle_stack) free(wtitle);
     
     if (!hwnd) {
         fprintf(stderr, "LibGW Error: Failed to create window.\n");
@@ -453,10 +466,13 @@ void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height) {
 }
 
 void nui_wsi_set_window_title(NuiWindow* win, const char* title) {
-    if (!win) return;
-    wchar_t wtitle[256] = {0};
-    MultiByteToWideChar(CP_UTF8, 0, title, -1, wtitle, 256);
-    SetWindowTextW((HWND)win->hwnd, wtitle);
+    if (!win || !win->hwnd) return;
+    // Any length: a fixed buffer made MultiByteToWideChar fail on long
+    // titles, and the window lost its title.
+    wchar_t stack[256];
+    wchar_t* wtitle = utf8_to_wide_buf(title, stack, 256);
+    SetWindowTextW((HWND)win->hwnd, wtitle ? wtitle : L"");
+    if (wtitle && wtitle != stack) free(wtitle);
 }
 
 // Native event source; the public nui_evt_wait / nui_evt_poll /
@@ -744,8 +760,10 @@ struct NuiProcess {
 };
 
 char* nui_wsi_search_path(const char* filename) {
+    if (!filename || !*filename) return NULL;
     wchar_t wfilename[260];
-    MultiByteToWideChar(CP_UTF8, 0, filename, -1, wfilename, 260);
+    // A name that does not fit fails here (and left wfilename uninitialized).
+    if (MultiByteToWideChar(CP_UTF8, 0, filename, -1, wfilename, 260) <= 0) return NULL;
     
     wchar_t wbuffer[MAX_PATH];
     wchar_t* file_part;
@@ -855,6 +873,7 @@ NuiProcess* nui_wsi_spawn_process(const char* shell_command) {
 
 int nui_wsi_read_process(NuiProcess* proc, char* buffer, int max_len) {
     if (!proc || !proc->h_stdout_read) return -1;
+    if (!buffer || max_len <= 0) return 0;
     
     DWORD bytes_avail = 0;
     if (!PeekNamedPipe(proc->h_stdout_read, NULL, 0, NULL, &bytes_avail, NULL)) {
@@ -876,6 +895,7 @@ int nui_wsi_read_process(NuiProcess* proc, char* buffer, int max_len) {
 
 int nui_wsi_write_process(NuiProcess* proc, const char* buffer, int len) {
     if (!proc || !proc->h_stdin_write) return -1;
+    if (!buffer || len <= 0) return 0;
     
     DWORD bytes_written = 0;
     if (!WriteFile(proc->h_stdin_write, buffer, (DWORD)len, &bytes_written, NULL)) {

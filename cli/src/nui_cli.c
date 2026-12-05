@@ -115,9 +115,15 @@ void nui_cli_ansi_style(NuiCliBuffer* buf, NuiCliColor fg, NuiCliColor bg, uint8
 void nui_cli_ansi_link(NuiCliBuffer* buf, const char* url) {
     nui_cli_buf_puts(buf, "\033]8;;");
     if (url) {
-        // Control characters would end the sequence early: leave them out.
-        for (const unsigned char* p = (const unsigned char*)url; *p; p++)
-            if (*p >= 0x20 && *p != 0x7F) nui_cli_buf_append(buf, (const char*)p, 1);
+        // Control characters would end the sequence early and let the rest
+        // of the URL act as escape sequences: leave out C0, DEL and the C1
+        // controls U+0080..U+009F (C2 80..C2 9F in UTF-8; U+009C is the
+        // String Terminator, which some terminals honour).
+        for (const unsigned char* p = (const unsigned char*)url; *p; p++) {
+            if (*p < 0x20 || *p == 0x7F) continue;
+            if (*p == 0xC2 && p[1] >= 0x80 && p[1] <= 0x9F) { p++; continue; }
+            nui_cli_buf_append(buf, (const char*)p, 1);
+        }
     }
     nui_cli_buf_puts(buf, "\033\\");
 }

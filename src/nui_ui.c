@@ -1239,7 +1239,7 @@ void nui_ui_badge(NuiUiContext* ui, const char* text, uint32_t color) {
 
 void nui_ui_progress(NuiUiContext* ui, float value, uint32_t color) {
     NuiUiRect r = nui_ui_next_rect(ui);
-    if (value < 0) value = 0;
+    if (!(value >= 0)) value = 0;   // also NaN (0 / 0 before a download starts)
     if (value > 1) value = 1;
     int h = 6;
     int y = r.y + (r.h - h) / 2;
@@ -1592,8 +1592,9 @@ static void table_finish_row(NuiUiContext* ui) {
 }
 
 int nui_ui_table_row(NuiUiContext* ui, int row, int selected) {
+    if (!ui) return 0;
     Table* tb = &ui->tb;
-    if (!ui || !tb->active) return 0;
+    if (!tb->active) return 0;
     table_finish_row(ui);
     int y = tb->view.y + row * tb->row_h - ui->scrolls[tb->sy].offset;
     NuiUiRect rr = rect_make(tb->view.x, y, tb->view.w, tb->row_h);
@@ -1627,22 +1628,25 @@ int nui_ui_table_row(NuiUiContext* ui, int row, int selected) {
 }
 
 NuiUiRect nui_ui_table_cell(NuiUiContext* ui, int col) {
+    if (!ui) return rect_make(0, 0, 0, 0);
     Table* tb = &ui->tb;
-    if (!ui || !tb->active || tb->row < 0 || col < 0 || col >= tb->ncols) return rect_make(0, 0, 0, 0);
+    if (!tb->active || tb->row < 0 || col < 0 || col >= tb->ncols) return rect_make(0, 0, 0, 0);
     return rect_make(tb->col_x[col] + TABLE_CELL_PAD, tb->row_r.y, imax(0, tb->col_w[col] - 2 * TABLE_CELL_PAD), tb->row_h);
 }
 
 void nui_ui_table_text(NuiUiContext* ui, int col, const char* text, uint32_t color) {
+    if (!ui) return;
     Table* tb = &ui->tb;
-    if (!ui || !tb->active || tb->row < 0 || col < 0 || col >= tb->ncols || !text) return;
+    if (!tb->active || tb->row < 0 || col < 0 || col >= tb->ncols || !text) return;
     nui_ui_draw_text(ui, nui_ui_table_cell(ui, col), text, NULL, color ? color : ui->t.text, tb->cols[col].align);
     Container* c = top(ui);
     if (c->fixed_cols && c->row_item == col) c->row_item = (col + 1) % c->row_count;
 }
 
 void nui_ui_end_table(NuiUiContext* ui) {
+    if (!ui) return;
     Table* tb = &ui->tb;
-    if (!ui || !tb->active) return;
+    if (!tb->active) return;
     table_finish_row(ui);
     pop_container(ui);
     tb->active = 0;
