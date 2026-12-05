@@ -32,12 +32,17 @@
 //                             X11 there is no GLX implementation yet:
 //                             nui_rhi_create_device returns NULL (use the
 //                             software backend).
-//   Vulkan                    Not provided. The archived Vulkan "backends"
-//                             were stubs (instance creation only, or a
-//                             software fallback under a Vulkan name); a
-//                             real one needs a swapchain, SPIR-V for the
-//                             fixed-function shading below, descriptor sets
-//                             and staging uploads.
+//   NUI_RHI_BACKEND_VULKAN    Vulkan 1.0, built with
+//                             -DNATIVEGUI_RENDERER_VULKAN=ON (needs the
+//                             Vulkan headers; the loader is opened at run
+//                             time, so without a Vulkan driver the device
+//                             is simply NULL). Windows on Win32 (swapchain
+//                             on the HWND); offscreen devices anywhere. On
+//                             X11 nui_rhi_create_device returns NULL for it
+//                             (no Xlib surface yet). Renders into its own
+//                             image and copies it to the swapchain on
+//                             Present. NUI_RHI_VULKAN_VALIDATION=1 enables
+//                             the Khronos validation layer if installed.
 //
 // Conventions shared by all backends:
 //   - Clip space is OpenGL's: x, y, z in [-w, w]; NDC y points up. cglm
@@ -72,7 +77,8 @@ typedef struct { uint8_t r, g, b, a; } NuiRhiColor;
 
 typedef enum {
     NUI_RHI_BACKEND_SOFTWARE = 0,
-    NUI_RHI_BACKEND_OPENGL1  = 1
+    NUI_RHI_BACKEND_OPENGL1  = 1,
+    NUI_RHI_BACKEND_VULKAN   = 2
 } NuiRhiBackend;
 
 // ---------------------------------------------------------------------------
@@ -83,13 +89,13 @@ typedef enum {
 // (not built, or no OpenGL on this system); no silent fallback: try
 // another backend yourself.
 NuiRhiDevice* nui_rhi_create_device(NuiWindow* win, NuiRhiBackend backend);
-// Device drawing into its own pixel buffer (no window). Only
-// NUI_RHI_BACKEND_SOFTWARE; NULL for other backends.
+// Device drawing into its own pixel buffer (no window):
+// NUI_RHI_BACKEND_SOFTWARE and NUI_RHI_BACKEND_VULKAN; NULL for OpenGL 1.
 NuiRhiDevice* nui_rhi_create_offscreen_device(NuiRhiBackend backend, int width, int height);
 void nui_rhi_destroy_device(NuiRhiDevice* r);
 
 NuiRhiBackend nui_rhi_get_backend(NuiRhiDevice* r);
-const char* nui_rhi_get_backend_name(NuiRhiDevice* r);   // "software", "opengl1"
+const char* nui_rhi_get_backend_name(NuiRhiDevice* r);   // "software", "opengl1", "vulkan"
 // Current target size. Window targets follow the window (no call needed
 // after a resize); nui_rhi_resize only resizes offscreen targets.
 void nui_rhi_get_size(NuiRhiDevice* r, int* width, int* height);
@@ -102,7 +108,7 @@ void nui_rhi_set_vsync(NuiRhiDevice* r, int on);
 // after a swap). Returns 0 on failure.
 int  nui_rhi_read_pixels(NuiRhiDevice* r, uint32_t* dst);
 // Shows the frame: nui_wsi_present for software window targets, SwapBuffers for
-// OpenGL, nothing for offscreen targets.
+// OpenGL, a swapchain present for Vulkan, nothing for offscreen targets.
 void nui_rhi_present(NuiRhiDevice* r);
 
 // ---------------------------------------------------------------------------
@@ -136,6 +142,12 @@ NuiRhiTexture* nui_rhi_create_texture_from_image(NuiRhiDevice* r, const NuiImage
 // text, rendered with nui_gfx_draw_text_utf8; tint it when drawing. Optional
 // width/height receive its size. Cache it for text that does not change.
 NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, NuiFont* font, const char* utf8, int* width, int* height);
+// Replaces a rectangle of the texture: width*height pixels (0xAARRGGBB, rows
+// top-down, `stride` pixels apart; 0 = width) at (x, y). The size does not
+// change. Command buffers that use the texture see the new pixels at their
+// next Submit. Returns 0 if the rectangle does not fit in the texture.
+int nui_rhi_update_texture(NuiRhiDevice* r, NuiRhiTexture* tex, int x, int y, int width, int height,
+                           const uint32_t* pixels, int stride);
 void nui_rhi_get_texture_size(NuiRhiTexture* tex, int* width, int* height);
 void nui_rhi_destroy_texture(NuiRhiDevice* r, NuiRhiTexture* tex);
 

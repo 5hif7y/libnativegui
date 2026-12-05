@@ -5,7 +5,12 @@
 //     mixed with LibGW drawing, and text against nui_gfx_draw_text_utf8;
 //   - the OpenGL 1 backend (Win32, when built with NATIVEGUI_RENDERER_GL1
 //     and an OpenGL driver answers): the same scene, read back with
-//     nui_rhi_read_pixels (interior pixels only: edge rules may differ).
+//     nui_rhi_read_pixels (interior pixels only: edge rules may differ);
+//   - the Vulkan backend (when built with NATIVEGUI_RENDERER_VULKAN and a
+//     Vulkan driver answers): offscreen and on the never-shown window, plus
+//     one scene rendered by software and by Vulkan and compared pixel by
+//     pixel. With NUI_RHI_VULKAN_VALIDATION=1 the validation layer checks
+//     every call.
 // Font: $NUI_TEST_FONT (or the old $GW_TEST_FONT) or the platform default
 // (test_font); without one the
 // text checks are skipped.
@@ -19,6 +24,11 @@
 #include "nui.h"
 #include "nui_rhi.h"
 #include "nui_rhi2d.h"
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>   // resizing the hidden test window (no nui_wsi call for it)
+#endif
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -457,7 +467,7 @@ static void test_explicit(void) {
         submit(cmd);
         if (!affine) {
             CHECK(px(sx, sy) == 0, "[%s] perspective-correct mapping: %06X", tag, px(sx, sy));
-        } else if (nui_rhi_get_backend(R) == NUI_RHI_BACKEND_SOFTWARE) {
+        } else if (nui_rhi_get_backend(R) != NUI_RHI_BACKEND_OPENGL1) {   // OpenGL 1 is always perspective-correct
             CHECK(px(sx, sy) == 0xFFFFFF, "[%s] affine mapping: %06X", tag, px(sx, sy));
         }
         CHECK(px(ndc_x(-0.75f), sy) == 0xFF0000 && px(ndc_x(-0.4f), sy) == 0 && px(ndc_x(0.4f), sy) == 0xFFFFFF,
@@ -601,16 +611,67 @@ static void test_scissor_clear(void) {
     nui_rhi_destroy_texture(R, t);
 
     // end_frame = flush + present. OpenGL's back buffer is undefined after a
-    // swap, so the pixels are checked on the software backend only.
+    // swap; software and Vulkan keep their target, so they are checked.
     nui_rhi2d_begin_frame(R);
     nui_rhi2d_clear(R, GREEN);
     nui_rhi2d_end_frame(R);
-    if (strcmp(nui_rhi_get_backend_name(R), "software") == 0) {
+    if (nui_rhi_get_backend(R) != NUI_RHI_BACKEND_OPENGL1) {
         readback();
         CHECK(px(W / 2, H / 2) == 0x00FF00, "[%s] end_frame submitted the frame (%06X)", tag, px(W / 2, H / 2));
     }
     nui_rhi_present(R);
     nui_rhi_present(NULL);
+}
+
+// nui_rhi_update_texture: a 4x4 blue texture over the whole target
+// (nearest), then rectangles of it replaced.
+static void test_update_texture(void) {
+    uint8_t blue[4 * 4 * 4];
+    for (int i = 0; i < 16; i++) {
+        blue[i * 4 + 0] = 0;
+        blue[i * 4 + 1] = 0;
+        blue[i * 4 + 2] = 255;
+        blue[i * 4 + 3] = 255;
+    }
+    NuiRhiTexture* t = nui_rhi_create_texture(R, blue, 4, 4, 4, NUI_RHI_TEXTURE_NEAREST);
+    float quad[] = {
+        -1, -1, 0, 0, 1,   1, -1, 0, 1, 1,   1, 1, 0, 1, 0,
+        -1, -1, 0, 0, 1,   1,  1, 0, 1, 0,  -1, 1, 0, 0, 0,
+    };
+    NuiRhiBuffer* vb = nui_rhi_create_buffer(R, quad, sizeof(quad), NUI_RHI_BUFFER_VERTEX);
+    NuiRhiPipeline* p = pipe(NUI_RHI_VERTEX_LAYOUT_POS_UV, 0, 0, NUI_RHI_FRONT_FACE_CCW, 0);
+    NuiRhiCmdBuffer* cmd = nui_rhi_create_cmd_buffer(R);
+    CHECK(t && vb && p && cmd, "[%s] update_texture: resources", tag);
+    if (t && vb && p && cmd) {
+        const uint32_t green[4] = { 0xFF00FF00u, 0xFF00FF00u, 0xFF00FF00u, 0xFF00FF00u };
+        const uint32_t red_col[4] = { 0xFFFF0000u, 0xDEADBEEFu, 0xFFFF0000u, 0xDEADBEEFu };   // stride 2
+        CHECK(nui_rhi_update_texture(R, t, 0, 0, 2, 2, green, 0), "[%s] update_texture 2x2", tag);
+        CHECK(nui_rhi_update_texture(R, t, 3, 2, 1, 2, red_col, 2), "[%s] update_texture 1x2, stride 2", tag);
+        CHECK(!nui_rhi_update_texture(R, t, 3, 0, 2, 1, green, 0) && !nui_rhi_update_texture(R, t, 0, -1, 1, 1, green, 0) &&
+              !nui_rhi_update_texture(R, t, 0, 0, 2, 2, NULL, 0) && !nui_rhi_update_texture(R, t, 0, 0, 2, 1, green, 1) &&
+              !nui_rhi_update_texture(NULL, t, 0, 0, 1, 1, green, 0) && !nui_rhi_update_texture(R, NULL, 0, 0, 1, 1, green, 0),
+              "[%s] update_texture refuses bad rectangles", tag);
+        begin(cmd, BLACK);
+        nui_rhi_cmd_bind_pipeline(cmd, p);
+        nui_rhi_cmd_bind_vertex_buffer(cmd, vb);
+        nui_rhi_cmd_bind_texture(cmd, t, 0);
+        nui_rhi_cmd_draw(cmd, 6, 0);
+        submit(cmd);
+        CHECK(px(W / 8, H / 8) == 0x00FF00 && px(3 * W / 8, 3 * H / 8) == 0x00FF00, "[%s] updated texels: %06X", tag, px(W / 8, H / 8));
+        CHECK(px(7 * W / 8, H / 8) == 0x0000FF && px(W / 8, 7 * H / 8) == 0x0000FF, "[%s] untouched texels: %06X", tag, px(7 * W / 8, H / 8));
+        CHECK(px(7 * W / 8, 5 * H / 8) == 0xFF0000 && px(7 * W / 8, 7 * H / 8) == 0xFF0000 && px(5 * W / 8, 5 * H / 8) == 0x0000FF,
+              "[%s] strided update: %06X %06X", tag, px(7 * W / 8, 5 * H / 8), px(7 * W / 8, 7 * H / 8));
+        // A second update of the same texels after a submit is seen too.
+        const uint32_t white[4] = { 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu, 0xFFFFFFFFu };
+        nui_rhi_update_texture(R, t, 0, 0, 2, 2, white, 0);
+        nui_rhi_submit(R, cmd);
+        readback();
+        CHECK(px(W / 8, H / 8) == 0xFFFFFF, "[%s] update after a submit: %06X", tag, px(W / 8, H / 8));
+    }
+    nui_rhi_destroy_cmd_buffer(R, cmd);
+    nui_rhi_destroy_pipeline(R, p);
+    nui_rhi_destroy_buffer(R, vb);
+    nui_rhi_destroy_texture(R, t);
 }
 
 static void run_suite(NuiRhiDevice* r, const char* name, int exact_edges) {
@@ -621,11 +682,120 @@ static void run_suite(NuiRhiDevice* r, const char* name, int exact_edges) {
     test_2d(exact_edges);
     test_explicit();
     test_scissor_clear();
+    test_update_texture();
     free(pix);
     pix = NULL;
 }
 
 // ---------------------------------------------------------------------------
+
+// One scene (2D layer, a linearly filtered texture, translucent shapes, a
+// clip rectangle, a perspective-projected textured quad with depth) on a
+// device; the software and Vulkan pictures must agree.
+static void draw_scene(NuiRhiDevice* d, int w, int h) {
+    uint8_t grad[4 * 4 * 4];
+    for (int y = 0; y < 4; y++) {
+        for (int x = 0; x < 4; x++) {
+            uint8_t* q = &grad[(y * 4 + x) * 4];
+            q[0] = (uint8_t)(x * 85);
+            q[1] = (uint8_t)(y * 85);
+            q[2] = (uint8_t)(255 - x * 60);
+            q[3] = 255;
+        }
+    }
+    NuiRhiTexture* lin = nui_rhi_create_texture(d, grad, 4, 4, 4, NUI_RHI_TEXTURE_LINEAR);
+    NuiRhiTexture* rep = nui_rhi_create_texture(d, grad, 4, 4, 4, NUI_RHI_TEXTURE_NEAREST | NUI_RHI_TEXTURE_REPEAT);
+    NuiRhiColor bg = { 30, 30, 40, 255 }, half_red = { 255, 0, 0, 128 }, cyan = { 0, 200, 200, 255 };
+    NuiRhiColor half_white = { 255, 255, 255, 96 }, white = { 255, 255, 255, 255 };
+    nui_rhi2d_begin_frame(d);
+    nui_rhi2d_clear(d, bg);
+    nui_rhi2d_draw_texture(d, lin, 4.0f, 4.0f, (float)w / 2 - 8, (float)h / 2 - 8, white);
+    nui_rhi2d_fill_ellipse(d, w * 0.65f, h * 0.3f, w * 0.2f, h * 0.2f, cyan);
+    nui_rhi2d_fill_rect(d, w * 0.3f, h * 0.2f, w * 0.5f, h * 0.3f, half_red);
+    NuiRhiVec2 star[5] = { { w * 0.1f, h * 0.9f }, { w * 0.3f, h * 0.55f }, { w * 0.5f, h * 0.9f },
+                           { w * 0.05f, h * 0.68f }, { w * 0.55f, h * 0.68f } };
+    nui_rhi2d_fill_polygon(d, star, 5, half_white);
+    nui_rhi2d_set_clip_rect(d, w / 2, h / 2, w / 4, h / 4);
+    nui_rhi2d_fill_ellipse(d, w * 0.6f, h * 0.6f, w * 0.2f, h * 0.2f, half_red);
+    nui_rhi2d_reset_clip_rect(d);
+    NuiRhiVec2 line[4] = { { 2, h - 3.0f }, { w * 0.4f, h * 0.6f }, { w * 0.7f, h - 3.0f }, { w - 3.0f, h * 0.55f } };
+    nui_rhi2d_draw_polyline(d, line, 4, cyan, 3.0f);
+    nui_rhi2d_flush(d);
+
+    // Explicit API: textured quad (repeat), perspective and depth.
+    float quad[] = {
+        -1, -1, -2, 0, 3,   3, -3, -6, 3, 3,   3, 3, -6, 3, 0,
+        -1, -1, -2, 0, 3,   3,  3, -6, 3, 0,  -1, 1, -2, 0, 0,
+    };
+    NuiRhiBuffer* vb = nui_rhi_create_buffer(d, quad, sizeof(quad), NUI_RHI_BUFFER_VERTEX);
+    NuiRhiPipelineDesc pd;
+    memset(&pd, 0, sizeof(pd));
+    pd.layout = NUI_RHI_VERTEX_LAYOUT_POS_UV;
+    pd.depth_test = 1;
+    pd.blend = 1;
+    NuiRhiPipeline* p = nui_rhi_create_pipeline(d, &pd);
+    NuiRhiCmdBuffer* cmd = nui_rhi_create_cmd_buffer(d);
+    NuiRhiPushConstants pc;
+    memset(&pc, 0, sizeof(pc));
+    perspective(pc.mvp);
+    pc.tint[0] = pc.tint[1] = pc.tint[2] = 1.0f;
+    pc.tint[3] = 0.75f;
+    nui_rhi_cmd_begin_recording(cmd);
+    nui_rhi_cmd_begin_render_pass(cmd, NUI_RHI_CLEAR_DEPTH, bg);   // keep the 2D picture
+    nui_rhi_cmd_set_scissor(cmd, w / 2, 0, w / 2, h);
+    nui_rhi_cmd_bind_pipeline(cmd, p);
+    nui_rhi_cmd_bind_vertex_buffer(cmd, vb);
+    nui_rhi_cmd_bind_texture(cmd, rep, 0);
+    nui_rhi_cmd_push_constants(cmd, &pc, sizeof(pc));
+    nui_rhi_cmd_draw(cmd, 6, 0);
+    nui_rhi_cmd_end_render_pass(cmd);
+    nui_rhi_cmd_end_recording(cmd);
+    nui_rhi_submit(d, cmd);
+    nui_rhi_destroy_cmd_buffer(d, cmd);
+    nui_rhi_destroy_pipeline(d, p);
+    nui_rhi_destroy_buffer(d, vb);
+    nui_rhi_destroy_texture(d, lin);
+    nui_rhi_destroy_texture(d, rep);
+}
+
+static void compare_backends(void) {
+    const int w = 160, h = 120;
+    NuiRhiDevice* sw = nui_rhi_create_offscreen_device(NUI_RHI_BACKEND_SOFTWARE, w, h);
+    NuiRhiDevice* vk = nui_rhi_create_offscreen_device(NUI_RHI_BACKEND_VULKAN, w, h);
+    if (!sw || !vk) {
+        nui_rhi_destroy_device(sw);
+        nui_rhi_destroy_device(vk);
+        return;
+    }
+    uint32_t* a = (uint32_t*)malloc((size_t)w * h * sizeof(uint32_t));
+    uint32_t* b = (uint32_t*)malloc((size_t)w * h * sizeof(uint32_t));
+    draw_scene(sw, w, h);
+    draw_scene(vk, w, h);
+    int ok = a && b && nui_rhi_read_pixels(sw, a) && nui_rhi_read_pixels(vk, b);
+    CHECK(ok, "compare: read back both");
+    if (ok) {
+        int off = 0, far_off = 0, maxd = 0;
+        for (int i = 0; i < w * h; i++) {
+            int d = 0;
+            for (int s = 0; s < 24; s += 8) {
+                int c = abs((int)((a[i] >> s) & 0xFF) - (int)((b[i] >> s) & 0xFF));
+                if (c > d) d = c;
+            }
+            if (d > maxd) maxd = d;
+            if (d > 2) off++;
+            if (d > 64) far_off++;
+        }
+        printf("software vs vulkan: %d of %d pixels differ by more than 2 (%d by more than 64), max %d\n",
+               off, w * h, far_off, maxd);
+        // Rounding of blends and filters differs by a unit or two; edge
+        // pixels of shapes and texel boundaries may land on the other side.
+        CHECK(off * 100 <= w * h && far_off * 400 <= w * h, "software and vulkan pictures agree (%d pixels off, %d far off)", off, far_off);
+    }
+    free(a);
+    free(b);
+    nui_rhi_destroy_device(sw);
+    nui_rhi_destroy_device(vk);
+}
 
 int main(void) {
     // Software, offscreen
@@ -642,6 +812,24 @@ int main(void) {
         CHECK(w == 160 && h == 120, "size after resize %dx%d", w, h);
         run_suite(off, "sw 160x120", 1);
         nui_rhi_destroy_device(off);
+    }
+
+    // Vulkan, offscreen
+    NuiRhiDevice* voff = nui_rhi_create_offscreen_device(NUI_RHI_BACKEND_VULKAN, 64, 64);
+    if (!voff) {
+        printf("Vulkan backend not available (not built or no driver): offscreen skipped\n");
+    } else {
+        printf("Vulkan backend: running offscreen\n");
+        CHECK(strcmp(nui_rhi_get_backend_name(voff), "vulkan") == 0, "vulkan backend name");
+        CHECK(nui_rhi_get_backend(voff) == NUI_RHI_BACKEND_VULKAN, "vulkan backend id");
+        run_suite(voff, "vk 64x64", 1);
+        CHECK(nui_rhi_resize(voff, 160, 120), "resize vulkan offscreen");
+        int w, h;
+        nui_rhi_get_size(voff, &w, &h);
+        CHECK(w == 160 && h == 120, "vulkan size after resize %dx%d", w, h);
+        run_suite(voff, "vk 160x120", 1);
+        nui_rhi_destroy_device(voff);
+        compare_backends();
     }
 
     // Software, window target (never shown), mixed with LibGW drawing
@@ -704,6 +892,38 @@ int main(void) {
             nui_rhi_set_vsync(gl, 0);
             run_suite(gl, "gl1 window", 0);
             nui_rhi_destroy_device(gl);
+        }
+        // Vulkan on the window (never shown): swapchain + Present
+        NuiRhiDevice* vk = nui_rhi_create_device(win, NUI_RHI_BACKEND_VULKAN);
+        if (!vk) {
+            printf("Vulkan window backend not available: skipped\n");
+        } else {
+            printf("Vulkan backend: running on the window\n");
+            nui_rhi_set_vsync(vk, 0);
+            run_suite(vk, "vk window", 1);
+            int ww0 = 0, wh0 = 0;
+            nui_wsi_get_window_size(win, &ww0, &wh0);
+            for (int i = 0; i < 3; i++) {   // a few presents, with a resize in between
+                nui_rhi2d_begin_frame(vk);
+                nui_rhi2d_clear(vk, i == 1 ? RED : BLUE);
+                nui_rhi2d_end_frame(vk);
+#ifdef _WIN32
+                if (i == 0) {
+                    HWND hwnd = FindWindowA(NULL, "gw_renderer_test");
+                    if (hwnd) SetWindowPos(hwnd, NULL, 0, 0, 260, 210, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+#endif
+            }
+            int vw = 0, vh = 0, ww = 0, wh = 0;
+            nui_rhi_get_size(vk, &vw, &vh);
+            nui_wsi_get_window_size(win, &ww, &wh);
+            CHECK(vw == ww && vh == wh && (ww != ww0 || wh != wh0), "vulkan window target follows the window: %dx%d (window %dx%d, was %dx%d)",
+                  vw, vh, ww, wh, ww0, wh0);
+            uint32_t* p2 = (uint32_t*)malloc((size_t)vw * vh * sizeof(uint32_t));
+            CHECK(p2 && nui_rhi_read_pixels(vk, p2) && (p2[(size_t)(vh / 2) * vw + vw / 2] & 0xFFFFFF) == 0x0000FF,
+                  "vulkan window: last frame kept after Present");
+            free(p2);
+            nui_rhi_destroy_device(vk);
         }
         CHECK(!nui_wsi_is_window_visible(win), "never shown");
         nui_wsi_destroy_window(win);

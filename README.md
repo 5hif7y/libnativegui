@@ -129,9 +129,17 @@ library does not depend on it.
   `nui_rhi2d_fill_rect`, `nui_rhi2d_fill_polygon`, `nui_rhi2d_draw_text`...
   `nui_rhi2d_end_frame`, implemented on top of the explicit API (one code
   path for every backend).
-* **Backends**: software (always; window or offscreen target) and OpenGL 1.x
-  fixed function (`-DNATIVEGUI_RENDERER_GL1=ON`, Win32 only for now). There
-  is no Vulkan backend.
+* **Backends**:
+  * software: always built; window or offscreen target;
+  * OpenGL 1.x fixed function: `-DNATIVEGUI_RENDERER_GL1=ON`, Win32 only for now;
+  * Vulkan 1.0: `-DNATIVEGUI_RENDERER_VULKAN=ON`. It needs only the Vulkan
+    headers (Vulkan SDK or `vulkan-headers`), because the loader is opened at
+    run time. Window targets work on Win32; offscreen targets work anywhere
+    with a Vulkan driver. `NUI_RHI_VULKAN_VALIDATION=1` turns on the Khronos
+    validation layer. Its SPIR-V comes from `src/rhi/shaders/`
+    (`python src/rhi/shaders/gen_spv.py`, with `glslc`).
+* **Partial updates**: `nui_rhi_update_texture` replaces a rectangle of a
+  texture, in every backend.
 
 The NMake Makefile builds only the core library. Test:
 `examples/renderer/gw_renderer_test.c`, an example group built with the other

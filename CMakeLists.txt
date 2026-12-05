@@ -191,6 +191,7 @@ endif()
 # ---------------------------------------------------------------------------
 option(NATIVEGUI_RENDERER "Build the nui_rhi module (target nui_rhi)" ON)
 option(NATIVEGUI_RENDERER_GL1 "nui_rhi: OpenGL 1.x backend (Win32/WGL only)" OFF)
+option(NATIVEGUI_RENDERER_VULKAN "nui_rhi: Vulkan backend (needs the Vulkan headers; the loader is opened at run time)" OFF)
 
 if(NATIVEGUI_RENDERER)
     add_library(nui_rhi STATIC
@@ -209,6 +210,23 @@ if(NATIVEGUI_RENDERER)
             message(WARNING "NATIVEGUI_RENDERER_GL1: the OpenGL 1 backend is Win32-only (no GLX yet); "
                             "nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1) returns NULL here.")
         endif()
+    endif()
+    if(NATIVEGUI_RENDERER_VULKAN)
+        # Headers only: src/rhi/nui_rhi_vulkan.c opens the Vulkan loader at
+        # run time (vulkan-1.dll, libvulkan.so.1).
+        find_path(NATIVEGUI_VULKAN_INCLUDE_DIR vulkan/vulkan.h
+                  HINTS "$ENV{VULKAN_SDK}/Include" "$ENV{VULKAN_SDK}/include")
+        if(NOT NATIVEGUI_VULKAN_INCLUDE_DIR)
+            message(FATAL_ERROR "NATIVEGUI_RENDERER_VULKAN: vulkan/vulkan.h not found. Install the Vulkan SDK "
+                                "(or the vulkan-headers package), or set NATIVEGUI_VULKAN_INCLUDE_DIR.")
+        endif()
+        target_sources(nui_rhi PRIVATE src/rhi/nui_rhi_vulkan.c)
+        target_include_directories(nui_rhi PRIVATE ${NATIVEGUI_VULKAN_INCLUDE_DIR})
+        target_compile_definitions(nui_rhi PUBLIC NATIVEGUI_RENDERER_VULKAN)
+        if(NOT WIN32)
+            target_link_libraries(nui_rhi PUBLIC ${CMAKE_DL_LIBS})
+        endif()
+        message(STATUS "nui_rhi: Vulkan backend (headers: ${NATIVEGUI_VULKAN_INCLUDE_DIR})")
     endif()
 endif()
 
