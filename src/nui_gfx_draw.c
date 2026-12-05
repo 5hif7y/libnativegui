@@ -203,7 +203,7 @@ static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float fon
     
     // Pre-cache ASCII range (32 to 127)
     for (int i = 32; i < 128; i++) {
-        int w, h, xoff, yoff;
+        int w = 0, h = 0, xoff = 0, yoff = 0;
         font->ascii_cache[i].pixels = stbtt_GetCodepointBitmap(&font->info, 0, font->scale, i, &w, &h, &xoff, &yoff);
         font->ascii_cache[i].width = w;
         font->ascii_cache[i].height = h;
