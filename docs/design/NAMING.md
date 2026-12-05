@@ -135,6 +135,8 @@ La tabla incluye los nombres de todas las ramas `feature/*`, no sólo los de est
 
 ### Fusionar `feature/prefix-rename` con ramas que todavía usan `GW_`
 
+**Ya se hizo en `main`** (`14b9ef4`, 2026-12-04): las 20 ramas de trabajo, con `feature/prefix-rename` al final, siguiendo estos pasos. El procedimiento sigue sirviendo para fusionar en `main` una rama vieja que todavía use `GW_`: en el paso 1, "el lado de los nombres viejos" es el de esa rama.
+
 Probado con `tmp/integ-1`, las 14 ramas ya fusionadas: `git merge feature/prefix-rename` da conflicto en 14 archivos. Son `CMakeLists.txt`, `Makefile`, `README.md`, `examples/gw_ui_demo.c`, `gw.h`, `gw_ui.h`, `gw_internal.h` y siete `src/nui_*.c`; git sigue los archivos movidos.
 
 1. **En cada archivo en conflicto, quedate con el lado de los nombres viejos,** el que trae las features. Si la rama de integración es la tuya: `git checkout --ours -- $(git diff --name-only --diff-filter=U)`. Si estás en `feature/prefix-rename` y fusionás una rama: `--theirs`. En `gw.h`, `gw_ui.h` y `gw_internal.h` el lado de `feature/prefix-rename` es un header generado, así que no se pierde nada.
