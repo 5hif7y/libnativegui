@@ -227,6 +227,71 @@ int nui_cli_wcwidth(uint32_t cp) {
     return 1;
 }
 
+size_t nui_cli_ansi_seq_len(const char* s) {
+    if (!s || s[0] != '\033') return 0;
+    const unsigned char* p = (const unsigned char*)s + 1;
+    unsigned char c = *p;
+    if (!c) return 1;
+    if (c == '[') {                                   // CSI: params, intermediates, final 0x40..0x7E
+        p++;
+        while (*p && !(*p >= 0x40 && *p <= 0x7E)) p++;
+        if (*p) p++;
+        return (size_t)((const char*)p - s);
+    }
+    if (c == ']' || c == 'P' || c == 'X' || c == '^' || c == '_') {   // string up to BEL or ST
+        p++;
+        while (*p) {
+            if (*p == 0x07) { p++; break; }
+            if (*p == 0x1B && p[1] == '\\') { p += 2; break; }
+            p++;
+        }
+        return (size_t)((const char*)p - s);
+    }
+    while (*p >= 0x20 && *p <= 0x2F) p++;             // ESC ( B and the like
+    if (*p) p++;
+    return (size_t)((const char*)p - s);
+}
+
+int nui_cli_ansi_str_width(const char* s) {
+    int w = 0, len;
+    if (!s) return 0;
+    while (*s) {
+        if (*s == '\033') { s += nui_cli_ansi_seq_len(s); continue; }
+        int cw = nui_cli_wcwidth(nui_cli_utf8_decode(s, &len));
+        if (cw > 0) w += cw;
+        s += len;
+    }
+    return w;
+}
+
+void nui_cli_ansi_strip(NuiCliBuffer* buf, const char* s) {
+    if (!s) return;
+    while (*s) {
+        const char* start = s;
+        while (*s && *s != '\033') s++;
+        if (s > start) nui_cli_buf_append(buf, start, (size_t)(s - start));
+        if (*s) s += nui_cli_ansi_seq_len(s);
+    }
+}
+
+void nui_cli_ansi_clipboard(NuiCliBuffer* buf, const char* text, size_t len) {
+    static const char b64[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    const unsigned char* t = (const unsigned char*)text;
+    char out[4];
+    nui_cli_buf_puts(buf, "\033]52;c;");
+    for (size_t i = 0; text && i < len; i += 3) {
+        uint32_t v = (uint32_t)t[i] << 16;
+        if (i + 1 < len) v |= (uint32_t)t[i + 1] << 8;
+        if (i + 2 < len) v |= t[i + 2];
+        out[0] = b64[(v >> 18) & 63];
+        out[1] = b64[(v >> 12) & 63];
+        out[2] = i + 1 < len ? b64[(v >> 6) & 63] : '=';
+        out[3] = i + 2 < len ? b64[v & 63] : '=';
+        nui_cli_buf_append(buf, out, 4);
+    }
+    nui_cli_buf_puts(buf, "\033\\");
+}
+
 int nui_cli_str_width(const char* utf8) {
     int w = 0, len;
     if (!utf8) return 0;

@@ -197,7 +197,7 @@ void nui_tui_screen_resize(NuiTuiScreen* screen, int width, int height) {
 }
 
 // Writes one cell; keeps wide characters whole.
-static void put_cell(NuiTuiScreen* screen, int x, int y, const char* ch, int len, int width, NuiTuiColor fg, NuiTuiColor bg, uint8_t attr, uint16_t link) {
+void nui__tui_put_cell(NuiTuiScreen* screen, int x, int y, const char* ch, int len, int width, NuiTuiColor fg, NuiTuiColor bg, uint8_t attr, uint16_t link) {
     NuiTuiCell* row = &screen->back_buffer[y * screen->width];
     NuiTuiCell* cell = &row[x];
 
@@ -238,7 +238,7 @@ static void put_cell(NuiTuiScreen* screen, int x, int y, const char* ch, int len
 
 // Copies the first UTF-8 character of s (len bytes) and returns its width;
 // control characters become a space, invalid bytes U+FFFD.
-static int first_char(const char* s, char out[5], int* len) {
+int nui__tui_first_char(const char* s, char out[5], int* len) {
     int n;
     uint32_t cp = nui_cli_utf8_decode(s, &n);
     int w = nui_cli_wcwidth(cp);
@@ -261,9 +261,9 @@ void nui_tui_draw_cell(NuiTuiScreen* screen, int x, int y, const char* ch, NuiTu
     if (!screen || !ch || x < 0 || x >= screen->width || y < 0 || y >= screen->height) return;
     char c[5] = {0};
     int len;
-    int w = first_char(ch, c, &len);
+    int w = nui__tui_first_char(ch, c, &len);
     if (w == 0) { c[0] = ' '; len = 1; w = 1; }   // a lone combining mark
-    put_cell(screen, x, y, c, len, w, fg, bg, attr, 0);
+    nui__tui_put_cell(screen, x, y, c, len, w, fg, bg, attr, 0);
 }
 
 static void draw_text(NuiTuiScreen* screen, int x, int y, const char* str, NuiTuiColor fg, NuiTuiColor bg, uint8_t attr, uint16_t link) {
@@ -274,13 +274,13 @@ static void draw_text(NuiTuiScreen* screen, int x, int y, const char* str, NuiTu
     while (*p && cx < screen->width) {
         char c[5] = {0};
         int len;
-        int w = first_char(p, c, &len);
+        int w = nui__tui_first_char(p, c, &len);
         int n;
         nui_cli_utf8_decode(p, &n);
         p += n;
         if (w == 0) continue;   // zero-width: not drawn
-        if (cx >= 0) put_cell(screen, cx, y, c, len, w, fg, bg, attr, link);
-        else if (cx + w > 0) put_cell(screen, 0, y, " ", 1, 1, fg, bg, attr, link); // wide char cut at the left edge
+        if (cx >= 0) nui__tui_put_cell(screen, cx, y, c, len, w, fg, bg, attr, link);
+        else if (cx + w > 0) nui__tui_put_cell(screen, 0, y, " ", 1, 1, fg, bg, attr, link); // wide char cut at the left edge
         cx += w;
     }
 }
@@ -289,7 +289,7 @@ void nui_tui_draw_string(NuiTuiScreen* screen, int x, int y, const char* str, Nu
     draw_text(screen, x, y, str, fg, bg, attr, 0);
 }
 
-static uint16_t intern_link(NuiTuiScreen* screen, const char* url) {
+uint16_t nui__tui_intern_link(NuiTuiScreen* screen, const char* url) {
     if (!url || !url[0]) return 0;
     for (int i = 0; i < screen->link_count; i++)
         if (strcmp(screen->links[i], url) == 0) return (uint16_t)(i + 1);
@@ -311,7 +311,16 @@ static uint16_t intern_link(NuiTuiScreen* screen, const char* url) {
 
 void nui_tui_draw_link(NuiTuiScreen* screen, int x, int y, const char* text, const char* url, NuiTuiColor fg, NuiTuiColor bg, uint8_t attr) {
     if (!screen) return;
-    draw_text(screen, x, y, text, fg, bg, attr, intern_link(screen, url));
+    draw_text(screen, x, y, text, fg, bg, attr, nui__tui_intern_link(screen, url));
+}
+
+void nui_tui_clear_default(NuiTuiScreen* screen) {
+    if (!screen) return;
+    NuiTuiColor black = {0, 0, 0};
+    for (int i = 0; i < screen->width * screen->height; i++) {
+        fill_cell(&screen->back_buffer[i], ' ', black);
+        screen->back_buffer[i].attr = NUI_TUI_ATTR_DEFAULT_FG | NUI_TUI_ATTR_DEFAULT_BG;
+    }
 }
 
 void nui_tui_clear(NuiTuiScreen* screen, NuiTuiColor bg) {

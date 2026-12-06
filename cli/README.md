@@ -13,6 +13,10 @@ virtual screen, and the base `nui_tui` (`tui/`) renders with.
 - UTF-8 and widths: `nui_cli_utf8_decode`, `nui_cli_wcwidth` (compact
   table: combining / zero-width, East Asian wide, emoji),
   `nui_cli_str_width`.
+- Styled text: `nui_cli_ansi_seq_len` (length of the escape sequence at
+  a position), `nui_cli_ansi_str_width` (printed width, sequences left out),
+  `nui_cli_ansi_strip`.
+- Clipboard through the terminal: `nui_cli_ansi_clipboard` (OSC 52).
 - `nui_cli_get_terminal_size` (console window on Win32, `TIOCGWINSZ` on
   POSIX).
 

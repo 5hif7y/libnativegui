@@ -45,6 +45,7 @@ static NuiInputSubsystem g_subsys = NUI_INPUT_SUBSYS_GUI;
 static struct termios orig_termios;
 static int g_have_termios = 0;
 static int g_mouse_on = 0;
+static int g_mouse_wanted = 1;  // nui_input_set_mouse
 static int g_stdin_eof = 0;
 static int g_handlers = 0;
 static volatile sig_atomic_t g_got_winch = 0, g_got_int = 0;
@@ -92,7 +93,7 @@ void nui__input_backend_init(NuiInputSubsystem subsys) {
             raw.c_cc[VTIME] = 0;
             tcsetattr(STDIN_FILENO, TCSAFLUSH, &raw);
         }
-        if (isatty(STDOUT_FILENO)) {
+        if (g_mouse_wanted && isatty(STDOUT_FILENO)) {
             // Enable mouse tracking via ANSI
             printf("\033[?1000h\033[?1003h\033[?1015h\033[?1006h");
             fflush(stdout);
@@ -127,6 +128,20 @@ void nui__input_backend_quit(void) {
             sigaction(SIGINT, &g_old_int, NULL);
             g_handlers = 0;
         }
+    }
+}
+
+void nui_input_set_mouse(int enable) {
+    g_mouse_wanted = enable ? 1 : 0;
+    if (g_subsys != NUI_INPUT_SUBSYS_TUI || !g_handlers) return;   // applied by the next init
+    if (g_mouse_wanted && !g_mouse_on && isatty(STDOUT_FILENO)) {
+        printf("\033[?1000h\033[?1003h\033[?1015h\033[?1006h");
+        fflush(stdout);
+        g_mouse_on = 1;
+    } else if (!g_mouse_wanted && g_mouse_on) {
+        printf("\033[?1000l\033[?1003l\033[?1015l\033[?1006l");
+        fflush(stdout);
+        g_mouse_on = 0;
     }
 }
 

@@ -28,7 +28,9 @@ This module was imported as **libnativeueis** (`ueis/`, `ueis.h`, `ue_*`,
   without a timeout (`nui_input_wait_event`, `nui_input_wait_event_timeout`).
 - Keyboard (key codes = Win32 virtual keys = libnativegui's `NUI_EVT_KEY_*`,
   modifiers `NUI_INPUT_MOD_*` = `NUI_EVT_MOD_*`), UTF-8 text, mouse buttons,
-  motion and wheel, resize, quit (window close, Ctrl+C).
+  motion and wheel, resize, quit (window close, Ctrl+C). In a terminal the
+  mouse can be turned off (`nui_input_set_mouse(0)`) so the terminal keeps
+  its own text selection.
 - Backends:
   - **Win32 GUI** (`NUI_INPUT_SUBSYS_GUI`): the thread's window messages.
   - **Win32 console** (`NUI_INPUT_SUBSYS_TUI`): `ReadConsoleInput` records.

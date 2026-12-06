@@ -20,6 +20,7 @@ endif()
 add_library(nui_tui STATIC
     src/nui_tui_screen.c
     src/nui_tui_render.c
+    src/nui_tui_ansi.c
 )
 target_include_directories(nui_tui PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(nui_tui PUBLIC nui_cli nui_input)
