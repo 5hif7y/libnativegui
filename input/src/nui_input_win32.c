@@ -22,6 +22,20 @@ static NuiInputSubsystem g_subsys = NUI_INPUT_SUBSYS_GUI;
 static HANDLE hConsoleInput = INVALID_HANDLE_VALUE;
 static DWORD g_orig_console_mode = 0;
 static int g_have_console = 0;          // GetConsoleMode worked on stdin
+static int g_mouse_wanted = 1;          // nui_input_set_mouse
+
+// Console input mode for TUI mode: window (resize) events, mouse events
+// unless the mouse is turned off, and Quick Edit off. With Quick Edit on,
+// conpty (Windows Terminal, native-terminal) stopped passing the program's
+// output on after a frame or two, and a legacy console window pauses the
+// program while the user selects text; terminals that host conpty do their
+// own selection anyway. ENABLE_EXTENDED_FLAGS makes the Quick Edit bit count.
+static DWORD tui_console_mode(DWORD orig) {
+    DWORD mode = (orig | ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS) & ~(DWORD)ENABLE_QUICK_EDIT_MODE;
+    if (g_mouse_wanted) mode |= ENABLE_MOUSE_INPUT;
+    else mode &= ~(DWORD)ENABLE_MOUSE_INPUT;
+    return mode;
+}
 static volatile LONG g_quit_requested = 0;
 static DWORD g_mouse_buttons = 0;       // console button state of the last record
 static WCHAR g_high_surrogate = 0;      // first half of a UTF-16 pair (WM_CHAR / console)
@@ -92,7 +106,7 @@ void nui__input_backend_init(NuiInputSubsystem subsys) {
         g_have_console = GetConsoleMode(hConsoleInput, &mode) ? 1 : 0;
         if (g_have_console) {
             g_orig_console_mode = mode;
-            SetConsoleMode(hConsoleInput, mode | ENABLE_WINDOW_INPUT | ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS);
+            SetConsoleMode(hConsoleInput, tui_console_mode(mode));
         }
         g_quit_requested = 0;
         g_mouse_buttons = 0;
@@ -111,6 +125,12 @@ void nui__input_backend_init(NuiInputSubsystem subsys) {
             nui_input_push_event(&e);
         }
     }
+}
+
+void nui_input_set_mouse(int enable) {
+    g_mouse_wanted = enable ? 1 : 0;
+    if (g_subsys == NUI_INPUT_SUBSYS_TUI && g_have_console)
+        SetConsoleMode(hConsoleInput, tui_console_mode(g_orig_console_mode));
 }
 
 void nui__input_backend_quit(void) {

@@ -101,6 +101,13 @@ void nui_input_wait_for_events_timeout(int timeout_ms);
 // -1 when there is none (GUI mode, or stdin closed).
 intptr_t nui_input_get_wait_handle(void);
 
+// Mouse reporting in TUI mode (on by default). Off, the terminal keeps its
+// own mouse handling (selecting text, its scrollback) and no mouse events
+// come: POSIX stops the xterm mouse modes, Win32 drops ENABLE_MOUSE_INPUT
+// (Quick Edit stays off in TUI mode either way). Can be called before or
+// after nui_input_init; the setting outlives nui_input_quit.
+void nui_input_set_mouse(int enable);
+
 // Milliseconds from an arbitrary monotonic origin (the clock of timestamp).
 uint64_t nui_input_get_ticks(void);
 

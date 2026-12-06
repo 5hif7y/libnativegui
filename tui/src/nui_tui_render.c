@@ -24,15 +24,19 @@ static void emit_move_cursor(NuiTuiScreen* screen, NuiCliBuffer* out, int x, int
     }
 }
 
+#define SGR_BITS ((uint8_t)~(NUI_TUI_ATTR_DEFAULT_FG | NUI_TUI_ATTR_DEFAULT_BG))
+
 static void emit_style(NuiTuiScreen* screen, NuiCliBuffer* out, NuiTuiColor fg, NuiTuiColor bg, uint8_t attr) {
-    bool fg_changed = !colors_equal(screen->last_fg, fg) || !screen->style_known;
-    bool bg_changed = !colors_equal(screen->last_bg, bg) || !screen->style_known;
-    bool style_changed = (screen->last_attr != attr) || !screen->style_known;
+    uint8_t flip = (uint8_t)(screen->last_attr ^ attr);
+    bool fg_changed = (attr & NUI_TUI_ATTR_DEFAULT_FG) ? (flip & NUI_TUI_ATTR_DEFAULT_FG) != 0 : (!colors_equal(screen->last_fg, fg) || (flip & NUI_TUI_ATTR_DEFAULT_FG));
+    bool bg_changed = (attr & NUI_TUI_ATTR_DEFAULT_BG) ? (flip & NUI_TUI_ATTR_DEFAULT_BG) != 0 : (!colors_equal(screen->last_bg, bg) || (flip & NUI_TUI_ATTR_DEFAULT_BG));
+    bool style_changed = (flip & SGR_BITS) != 0 || !screen->style_known;
+    if (!screen->style_known) fg_changed = bg_changed = true;
 
     if (!fg_changed && !bg_changed && !style_changed) return;
 
     // Only reset if we need to turn OFF an attribute bit
-    if (style_changed && ((screen->last_attr & ~attr) != 0 || !screen->style_known)) {
+    if (style_changed && ((screen->last_attr & ~attr & SGR_BITS) != 0 || !screen->style_known)) {
         nui_cli_ansi_reset(out);
         screen->last_attr = 0;
         fg_changed = true;
@@ -40,7 +44,7 @@ static void emit_style(NuiTuiScreen* screen, NuiCliBuffer* out, NuiTuiColor fg, 
     }
 
     if (style_changed) {
-        uint8_t add = attr & ~screen->last_attr;
+        uint8_t add = attr & ~screen->last_attr & SGR_BITS;
         if (add & NUI_TUI_ATTR_BOLD) nui_cli_buf_puts(out, "\033[1m");
         if (add & NUI_TUI_ATTR_DIM) nui_cli_buf_puts(out, "\033[2m");
         if (add & NUI_TUI_ATTR_ITALIC) nui_cli_buf_puts(out, "\033[3m");
@@ -49,8 +53,14 @@ static void emit_style(NuiTuiScreen* screen, NuiCliBuffer* out, NuiTuiColor fg, 
         if (add & NUI_TUI_ATTR_REVERSE) nui_cli_buf_puts(out, "\033[7m");
     }
 
-    if (fg_changed) nui_cli_ansi_fg(out, fg);
-    if (bg_changed) nui_cli_ansi_bg(out, bg);
+    if (fg_changed) {
+        if (attr & NUI_TUI_ATTR_DEFAULT_FG) nui_cli_buf_puts(out, "\033[39m");
+        else nui_cli_ansi_fg(out, fg);
+    }
+    if (bg_changed) {
+        if (attr & NUI_TUI_ATTR_DEFAULT_BG) nui_cli_buf_puts(out, "\033[49m");
+        else nui_cli_ansi_bg(out, bg);
+    }
 
     screen->last_fg = fg;
     screen->last_bg = bg;

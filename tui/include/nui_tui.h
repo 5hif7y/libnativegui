@@ -26,6 +26,11 @@ extern "C" {
 #define NUI_TUI_ATTR_UNDERLINE NUI_CLI_ATTR_UNDERLINE
 #define NUI_TUI_ATTR_BLINK     NUI_CLI_ATTR_BLINK
 #define NUI_TUI_ATTR_REVERSE   NUI_CLI_ATTR_REVERSE
+// Not SGR bits: the cell uses the terminal's own default foreground /
+// background (SGR 39 / 49) instead of its fg / bg, e.g. to keep the user's
+// background (transparency included) behind text.
+#define NUI_TUI_ATTR_DEFAULT_FG (1 << 6)
+#define NUI_TUI_ATTR_DEFAULT_BG (1 << 7)
 
 // 24-bit colour: the nui_cli type, so cells and nui_cli_ansi_* share it.
 typedef NuiCliColor NuiTuiColor;
@@ -89,6 +94,21 @@ void nui_tui_draw_string(NuiTuiScreen* screen, int x, int y, const char* str, Nu
 // destroyed.
 void nui_tui_draw_link(NuiTuiScreen* screen, int x, int y, const char* text, const char* url, NuiTuiColor fg, NuiTuiColor bg, uint8_t attr);
 void nui_tui_clear(NuiTuiScreen* screen, NuiTuiColor bg);
+// Clears to spaces in the terminal's default colours (NUI_TUI_ATTR_DEFAULT_FG
+// | NUI_TUI_ATTR_DEFAULT_BG).
+void nui_tui_clear_default(NuiTuiScreen* screen);
+// Styled text, as CLI tools and string-based TUI libraries (lipgloss,
+// glamour...) print it: draws UTF-8 text with embedded escape sequences into
+// the box (x, y, w, h), clipped to it and to the screen. Understood: SGR
+// (0 reset; 1/2/3/4/5/7 and 22/23/24/25/27; colours 30-37, 90-97, 38;5;n,
+// 38;2;r;g;b and the background ones; 39/49 back to the default) and OSC 8
+// hyperlinks. '\n' starts the next row at x, '\r' goes back to x, '\t'
+// advances to the next multiple of 8 columns from x; other escape sequences
+// and control characters are skipped. fg, bg, attr are the starting style,
+// which SGR 0 / 39 / 49 return to; with NUI_TUI_ATTR_DEFAULT_FG / _BG in
+// attr the starting colours are the terminal's own. Returns the rows the text takes (those
+// below the box too), e.g. to scroll it.
+int nui_tui_draw_ansi(NuiTuiScreen* screen, int x, int y, int w, int h, const char* text, NuiTuiColor fg, NuiTuiColor bg, uint8_t attr);
 
 // Render API (Compares back vs front, generates ANSI to the output, flips
 // buffers)

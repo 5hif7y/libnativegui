@@ -89,8 +89,30 @@ static void test_ansi_direct(void) {
     nui_cli_buf_free(&b);
 }
 
+static void test_ansi_text(void) {
+    const char* styled = "\033[1;38;2;1;2;3ma\xe4\xb8\xad\033[0m\033]8;;http://x\033\\b\033]8;;\a\033(Bc";
+    CHECK(nui_cli_ansi_seq_len("\033[1;2m") == 6, "CSI length");
+    CHECK(nui_cli_ansi_seq_len("\033]8;;u\033\\x") == 8, "OSC with ST");
+    CHECK(nui_cli_ansi_seq_len("\033]0;t\a") == 6, "OSC with BEL");
+    CHECK(nui_cli_ansi_seq_len("\033(B") == 3, "ESC ( B");
+    CHECK(nui_cli_ansi_seq_len("\033[12") == 4, "unterminated CSI runs to the end");
+    CHECK(nui_cli_ansi_seq_len("x") == 0, "not an escape");
+    CHECK(nui_cli_ansi_str_width(styled) == 5, "styled width %d", nui_cli_ansi_str_width(styled));
+    NuiCliBuffer b = {0};
+    nui_cli_ansi_strip(&b, styled);
+    CHECK(b.data && strcmp(b.data, "a\xe4\xb8\xad" "bc") == 0, "strip");
+    nui_cli_buf_clear(&b);
+    nui_cli_ansi_clipboard(&b, "hi!\xc3\xb1", 5);
+    CHECK(strcmp(b.data, "\033]52;c;aGkhw7E=\033\\") == 0, "OSC 52: %s", b.data + 1);
+    nui_cli_buf_clear(&b);
+    nui_cli_ansi_clipboard(&b, "", 0);
+    CHECK(strcmp(b.data, "\033]52;c;\033\\") == 0, "OSC 52 empty");
+    nui_cli_buf_free(&b);
+}
+
 int main(void) {
     test_widths();
+    test_ansi_text();
     test_ansi_helpers();
     test_ansi_direct();
     int w = 0, h = 0;

@@ -131,8 +131,63 @@ static void test_render(void) {
     nui_tui_set_output(NULL, NULL);
 }
 
+static int same(NuiTuiColor a, NuiTuiColor b) { return a.r == b.r && a.g == b.g && a.b == b.b; }
+
+static void test_ansi(void) {
+    NuiTuiScreen* s = nui_tui_screen_create(8, 4);
+    const NuiTuiColor GREY = {200, 200, 200};
+    int rows = nui_tui_draw_ansi(s, 1, 0, 6, 3,
+        "\033[1;31ma\033[22;38;2;1;2;3mb\033[39;48;5;196mc\033[0md\n"
+        "\033]8;;http://x\033\\L\033]8;;\033\\\t|\r\033[7mR\n"
+        "0123456789\n"
+        "hidden", GREY, BLACK, 0);
+    NuiTuiCell* c = s->back_buffer;
+    CHECK(rows == 4, "rows %d", rows);
+    CHECK(strcmp(c[1].ch, "a") == 0 && (c[1].attr & NUI_TUI_ATTR_BOLD) && same(c[1].fg, (NuiTuiColor){205, 0, 0}), "SGR 1;31");
+    CHECK(strcmp(c[2].ch, "b") == 0 && !(c[2].attr & NUI_TUI_ATTR_BOLD) && same(c[2].fg, (NuiTuiColor){1, 2, 3}), "SGR 22 + 24-bit fg");
+    CHECK(same(c[3].fg, GREY) && same(c[3].bg, (NuiTuiColor){255, 0, 0}), "SGR 39 + 256-colour bg");
+    CHECK(same(c[4].bg, BLACK) && c[4].attr == 0 && strcmp(c[4].ch, "d") == 0, "SGR 0 back to the base style");
+    CHECK(strcmp(c[0].ch, " ") == 0, "left of the box untouched");
+    NuiTuiCell* r1 = c + 8;
+    CHECK(strcmp(r1[1].ch, "R") == 0 && (r1[1].attr & NUI_TUI_ATTR_REVERSE), "CR back to x, SGR 7");
+    CHECK(r1[1].link == 0, "\\r overwrote the link cell with an unlinked one");
+    NuiTuiScreen* t = nui_tui_screen_create(12, 1);
+    nui_tui_draw_ansi(t, 1, 0, 11, 1, "a\tb", WHITE, BLACK, 0);
+    CHECK(strcmp(t->back_buffer[9].ch, "b") == 0, "tab to column x + 8: '%s'", t->back_buffer[9].ch);
+    nui_tui_screen_destroy(t);
+    NuiTuiCell* r2 = c + 16;
+    CHECK(strcmp(r2[1].ch, "0") == 0 && strcmp(r2[6].ch, "5") == 0 && strcmp(r2[7].ch, " ") == 0, "clipped to the box width");
+    NuiTuiCell* r3 = c + 24;
+    CHECK(strcmp(r3[1].ch, " ") == 0, "rows below the box not drawn");
+    nui_tui_screen_destroy(s);
+
+    s = nui_tui_screen_create(6, 1);
+    nui_tui_draw_ansi(s, 0, 0, 6, 1, "\033]8;;http://y\033\\ab\033]8;;\033\\c", WHITE, BLACK, 0);
+    c = s->back_buffer;
+    CHECK(c[0].link != 0 && c[1].link == c[0].link && c[2].link == 0 && strcmp(s->links[c[0].link - 1], "http://y") == 0, "OSC 8 link");
+    nui_tui_draw_ansi(s, 0, 0, 3, 1, "ab\xe4\xb8\xad", WHITE, BLACK, 0);
+    CHECK(strcmp(c[2].ch, " ") == 0 && strcmp(c[3].ch, " ") == 0, "wide char cut by the box edge -> space");
+    CHECK(nui_tui_draw_ansi(NULL, 0, 0, 1, 1, "a\nb\n", WHITE, BLACK, 0) == 2, "counts rows without a screen");
+    nui_tui_screen_destroy(s);
+
+    // Terminal default colours: 39 / 49 in the output, kept through SGR 0 / 39.
+    s = nui_tui_screen_create(4, 1);
+    nui_tui_set_output(capture, NULL);
+    nui_tui_clear_default(s);
+    nui_tui_draw_ansi(s, 0, 0, 4, 1, "a\033[31mb\033[39mc\033[44md", WHITE, BLACK, NUI_TUI_ATTR_DEFAULT_FG | NUI_TUI_ATTR_DEFAULT_BG);
+    c = s->back_buffer;
+    CHECK((c[0].attr & NUI_TUI_ATTR_DEFAULT_FG) && !(c[1].attr & NUI_TUI_ATTR_DEFAULT_FG) && (c[2].attr & NUI_TUI_ATTR_DEFAULT_FG), "SGR 31 / 39 vs the default fg");
+    CHECK((c[2].attr & NUI_TUI_ATTR_DEFAULT_BG) && !(c[3].attr & NUI_TUI_ATTR_DEFAULT_BG), "SGR 44 vs the default bg");
+    render(s);
+    CHECK(contains(captured.data, "\033[39m") && contains(captured.data, "\033[49m") && contains(captured.data, "\033[38;2;205;0;0m"), "renderer: 39 / 49 for default colours");
+    CHECK(!contains(captured.data, "\033[38;2;255;255;255m"), "default fg never sent as a colour");
+    nui_tui_set_output(NULL, NULL);
+    nui_tui_screen_destroy(s);
+}
+
 int main(void) {
     test_grid();
+    test_ansi();
     test_render();
     nui_cli_buf_free(&captured);
     printf("nui_tui_test: %d checks, %d failures\n", checks, fails);

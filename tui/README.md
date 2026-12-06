@@ -37,6 +37,11 @@ went to `nui_cli`:
 - Character widths (`nui_cli_wcwidth`, `nui_cli_str_width`): double-width
   characters (CJK, emoji) take two cells, combining marks none.
 - Hyperlinks (OSC 8): `nui_tui_draw_link`.
+- Styled strings (`nui_tui_draw_ansi`): text with SGR colours / attributes
+  and OSC 8 links, as lipgloss / glamour-style libraries build their views,
+  drawn into a box of cells, so string-based UIs get the diff renderer.
+- Terminal default colours: `NUI_TUI_ATTR_DEFAULT_FG` / `_BG` (sent as
+  SGR 39 / 49) and `nui_tui_clear_default`, to keep the user's background.
 - Output sink (`nui_tui_set_output`): frames can go anywhere, e.g. a buffer
   in tests or a socket.
 - CLI output without a virtual screen: see `nui_cli` (`cli/README.md`).

@@ -73,6 +73,22 @@ int nui_cli_wcwidth(uint32_t cp);
 // Columns UTF-8 text takes (control characters count as 0).
 int nui_cli_str_width(const char* utf8);
 
+// Escape sequences inside text (what styled CLI output is made of).
+// nui_cli_ansi_seq_len: length in bytes of the sequence starting at s
+// (s[0] == ESC): CSI (ESC [ ... final byte), OSC / DCS / SOS / PM / APC
+// strings (up to BEL or ESC \), ESC + intermediates + final, ESC + one byte;
+// an unterminated one runs to the end of the string. 0 if s is not ESC.
+size_t nui_cli_ansi_seq_len(const char* s);
+// Columns UTF-8 text takes once its escape sequences are left out: the
+// printed width of styled text (nui_cli_str_width of the visible part).
+int nui_cli_ansi_str_width(const char* s);
+// Appends s without its escape sequences.
+void nui_cli_ansi_strip(NuiCliBuffer* buf, const char* s);
+// OSC 52: asks the terminal to put len bytes of text on the system clipboard
+// (sent base64-encoded). Terminals without support, or with it turned off,
+// ignore it; there is no answer.
+void nui_cli_ansi_clipboard(NuiCliBuffer* buf, const char* text, size_t len);
+
 // Size of the terminal in columns and rows; 0 (and *w, *h untouched) if
 // stdout is not a terminal.
 int nui_cli_get_terminal_size(int* w, int* h);
