@@ -24,11 +24,15 @@ static DWORD g_orig_console_mode = 0;
 static int g_have_console = 0;          // GetConsoleMode worked on stdin
 static int g_mouse_wanted = 1;          // nui_input_set_mouse
 
-// Console input mode for TUI mode: window (resize) events, and mouse events
-// with Quick Edit off unless the mouse is turned off.
+// Console input mode for TUI mode: window (resize) events, mouse events
+// unless the mouse is turned off, and Quick Edit off. With Quick Edit on,
+// conpty (Windows Terminal, native-terminal) stopped passing the program's
+// output on after a frame or two, and a legacy console window pauses the
+// program while the user selects text; terminals that host conpty do their
+// own selection anyway. ENABLE_EXTENDED_FLAGS makes the Quick Edit bit count.
 static DWORD tui_console_mode(DWORD orig) {
-    DWORD mode = orig | ENABLE_WINDOW_INPUT;
-    if (g_mouse_wanted) mode |= ENABLE_MOUSE_INPUT | ENABLE_EXTENDED_FLAGS;
+    DWORD mode = (orig | ENABLE_WINDOW_INPUT | ENABLE_EXTENDED_FLAGS) & ~(DWORD)ENABLE_QUICK_EDIT_MODE;
+    if (g_mouse_wanted) mode |= ENABLE_MOUSE_INPUT;
     else mode &= ~(DWORD)ENABLE_MOUSE_INPUT;
     return mode;
 }
