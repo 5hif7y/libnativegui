@@ -34,7 +34,7 @@
 // VK_LAYER_KHRONOS_validation when it is installed; its messages go to
 // stderr, and the device prints how many errors it saw when destroyed.
 //
-// Caveat (as with OpenGL 1): LibGW repaints its GDI backbuffer on WM_PAINT,
+// Caveat (as with OpenGL 1): libnativegui repaints its GDI backbuffer on WM_PAINT,
 // which shows over the Vulkan image until the next Present. Render loops
 // that redraw on NUI_EVT_TYPE_WINDOW_EXPOSE are unaffected.
 

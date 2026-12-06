@@ -1,3 +1,4 @@
+// ctest-label: visible  (maps a window (X11); read by CMakeLists.txt)
 // Automated checks for window functions: titles (UTF-8, long, NULL; read back
 // from the window system), DPI awareness, present, request_redraw, show and
 // focus. Win32 and X11.

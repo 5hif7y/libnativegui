@@ -78,7 +78,7 @@ static inline void nui__gfx_blend_pixel(uint32_t* dst, uint32_t src, unsigned co
 }
 
 // Native event source of the platform backend (nui_wsi_win32.c / nui_wsi_x11.c),
-// bypassing nui_evt_set_backend; the public GW_*Event calls
+// bypassing nui_evt_set_backend; the public nui_evt_* calls
 // (nui_evt_backend.c) dispatch to these or to the installed backend. wake is
 // an extra OS wait object (Win32 HANDLE, POSIX fd) that also ends a wait, or
 // NUI__EVT_NO_WAKE: when it fires the wait returns 0 with NUI_EVT_TYPE_NONE.

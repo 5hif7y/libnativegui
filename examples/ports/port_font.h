@@ -1,4 +1,4 @@
-// Font lookup shared by the LibGW ports (examples/ports). nui_gfx_load_font takes
+// Font lookup shared by the libnativegui ports (examples/ports). nui_gfx_load_font takes
 // a .ttf path and silently falls back to a fixed list when it cannot open
 // it, so a font *name* ("Consolas") or a missing file never fails there:
 // this helper checks the file first. Order: the given path, $NUI_FONT (else

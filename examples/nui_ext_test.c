@@ -1,13 +1,13 @@
-// Automated checks for the LibGW extensions (feat/portmaster-ui), Win32
+// Automated checks for the libnativegui extensions (feat/portmaster-ui), Win32
 // and X11. It synthesizes window messages (Win32) or puts X events back on
 // the queue (X11) to test the event paths. Never shows the window. The
 // user's clipboard text is saved and restored. --tray also adds a tray icon
 // for a moment. Font: $NUI_TEST_FONT or the platform default (test_font).
 //
 // Build (Developer prompt, from the repo root, after building the library):
-//   cl /nologo /Iinclude examples\gw_ext_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_ext_test.exe
+//   cl /nologo /Iinclude examples\nui_ext_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_ext_test.exe
 // Linux (X11):
-//   cc -Iinclude -Isrc examples/gw_ext_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/gw_ext_test
+//   cc -Iinclude -Isrc examples/nui_ext_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/nui_ext_test
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -99,7 +99,7 @@ static int put_key(NuiWindow* w, KeySym keysym, unsigned state) {
 
 int main(int argc, char** argv) {
     int with_tray = argc > 1 && strcmp(argv[1], "--tray") == 0;
-    NuiWindow* w = nui_wsi_create_window("gw_ext_test", 200, 120);
+    NuiWindow* w = nui_wsi_create_window("nui_ext_test", 200, 120);
     if (!w) { printf("FAIL: no window\n"); return 1; }
 #ifdef _WIN32
     HWND hwnd = (HWND)w->hwnd;
@@ -351,7 +351,7 @@ int main(int argc, char** argv) {
     put_key(w, XK_Return, 0);
     CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == NUI_EVT_KEY_ENTER && !nui_evt_poll(&ev), "enter is a key, not text");
 
-    /* clipboard round trip (CLIPBOARD selection; other apps: gw_dialog_test) */
+    /* clipboard round trip (CLIPBOARD selection; other apps: nui_wsi_dialog_test) */
     {
         CHECK(nui_wsi_set_clipboard_text(w, "h\xc3\xa9llo \xe2\x9c\x93"), "set clipboard");
         char* got_clip = nui_wsi_get_clipboard_text(w);
@@ -373,7 +373,7 @@ int main(int argc, char** argv) {
     /* several windows: each event carries its own window */
     {
         while (nui_evt_poll(&ev)) {}
-        NuiWindow* w2 = nui_wsi_create_window("gw_ext_test 2", 120, 80);
+        NuiWindow* w2 = nui_wsi_create_window("nui_ext_test 2", 120, 80);
         CHECK(w2 != NULL && w2 != w, "second window");
         if (w2) {
             int bw2, bh2;
@@ -432,16 +432,16 @@ int main(int argc, char** argv) {
 
     if (with_tray) {
         NuiImage* ti = nui_gfx_create_image(2, 2, raw);
-        NuiTrayIcon* t = nui_wsi_create_tray_icon(w, 5, ti, "gw_ext_test");
+        NuiTrayIcon* t = nui_wsi_create_tray_icon(w, 5, ti, "nui_ext_test");
 #ifdef _WIN32
         CHECK(t != NULL, "tray icon");
-        nui_wsi_set_tray_tooltip(t, "gw_ext_test \xe2\x9c\x93");
+        nui_wsi_set_tray_tooltip(t, "nui_ext_test \xe2\x9c\x93");
         while (nui_evt_poll(&ev)) {} // drop the resize events of the min-size check
         SendMessageW(hwnd, NUI__WSI_WM_TRAY, 5, WM_RBUTTONUP);
         CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_TRAY && ev.tray.id == 5 && ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK, "tray event");
         Sleep(500);
 #else
-        // NULL without a tray manager (WSLg); docking: gw_dialog_test.
+        // NULL without a tray manager (WSLg); docking: nui_wsi_dialog_test.
         printf("tray icon: %s\n", t ? "docked request sent" : "no tray manager");
 #endif
         nui_wsi_destroy_tray_icon(t);

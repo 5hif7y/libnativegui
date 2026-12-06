@@ -4,9 +4,9 @@
 // backbuffer of a window that is never shown. Win32 and X11.
 //
 // Build (Developer prompt, repo root, after building the library):
-//   cl /nologo /Iinclude examples\gw_shapes_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_shapes_test.exe
+//   cl /nologo /Iinclude examples\nui_gfx_shapes_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_gfx_shapes_test.exe
 // Linux (X11):
-//   cc -Iinclude examples/gw_shapes_test.c build/libnativegui.a -lX11 -lm -o build/gw_shapes_test
+//   cc -Iinclude examples/nui_gfx_shapes_test.c build/libnativegui.a -lX11 -lm -o build/nui_gfx_shapes_test
 // Or configure with CMake (NATIVEGUI_BUILD_EXAMPLES, on by default at top level).
 #include <stdio.h>
 #include <stdlib.h>
@@ -26,7 +26,7 @@ static unsigned red(uint32_t c) { return (c >> 16) & 0xFF; }
 static int is_gray(uint32_t c) { return red(c) == (c & 0xFF) && red(c) == ((c >> 8) & 0xFF); }
 
 int main(void) {
-    W = nui_wsi_create_window("gw_shapes_test", 200, 120);
+    W = nui_wsi_create_window("nui_gfx_shapes_test", 200, 120);
     if (!W) { printf("FAIL: no window\n"); return 1; }
 
     const uint32_t FILL = 0xFF3366CC, BORDER = 0xFF102030;

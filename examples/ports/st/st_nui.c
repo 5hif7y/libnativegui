@@ -1,4 +1,4 @@
-/* st_gw: a minimal terminal on LibGW, after suckless st
+/* st_nui: a minimal terminal on libnativegui, after suckless st
  * (https://st.suckless.org/). It shares no code with st: a fixed 100x30
  * grid, an ANSI subset (cursor moves, erase, 8 colors) and the shell from
  * nui_wsi_spawn_process (pipes + CREATE_NO_WINDOW on Win32, forkpty on X11).
@@ -363,7 +363,7 @@ int main(int argc, char** argv) {
     free(resolved_path);
 
     // 3. Create window
-    NuiWindow* win = nui_wsi_create_window("LibGW Terminal (st clone)", 900, 600);
+    NuiWindow* win = nui_wsi_create_window("st clone (libnativegui)", 900, 600);
     if (!win) {
         return 1;
     }

@@ -1,7 +1,7 @@
-/* notepad: a small Notepad-like text editor on LibGW: "Archivo" menu (new,
+/* notepad: a small Notepad-like text editor on libnativegui: "Archivo" menu (new,
  * open, save, quit), Ctrl+N/O/S, arrows, Home/End, PageUp/PageDown, and an
  * "unsaved changes" prompt. Uses the native dialogs (Win32) or the
- * built-in LibGW ones (X11). UTF-8 files. Font: $NUI_FONT or a monospace
+ * built-in libnativegui ones (X11). UTF-8 files. Font: $NUI_FONT or a monospace
  * system font. */
 #include "nui.h"
 #include "../port_font.h"
@@ -339,7 +339,7 @@ int ask_save_if_dirty(NuiWindow* win) {
 }
 
 int main(int argc, char** argv) {
-    NuiWindow* win = nui_wsi_create_window("LibGW Notepad Clone", 800, 600);
+    NuiWindow* win = nui_wsi_create_window("Notepad clone (libnativegui)", 800, 600);
     if (!win) {
         return 1;
     }

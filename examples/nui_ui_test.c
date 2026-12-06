@@ -3,9 +3,9 @@
 // window. Win32 and X11; font: $NUI_TEST_FONT or the platform default.
 //
 // Build (Developer prompt, repo root, after building the library):
-//   cl /nologo /MD /Iinclude examples\gw_ui_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_ui_test.exe
+//   cl /nologo /MD /Iinclude examples\nui_ui_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_ui_test.exe
 // Linux (X11):
-//   cc -Iinclude examples/gw_ui_test.c build/libnativegui.a -lX11 -lm -o build/gw_ui_test
+//   cc -Iinclude examples/nui_ui_test.c build/libnativegui.a -lX11 -lm -o build/nui_ui_test
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -111,7 +111,7 @@ static void wheel(NuiUiContext* ui, App* a, int x, int y, int delta) {
 }
 
 int main(void) {
-    NuiWindow* win = nui_wsi_create_window("gw_ui_test", 400, 480);
+    NuiWindow* win = nui_wsi_create_window("nui_ui_test", 400, 480);
     NuiFont* font = nui_gfx_load_font(test_font(), 15.0f);
     NuiUiContext* ui = nui_ui_create(win, font, NULL);
     CHECK(win && font && ui, "setup");

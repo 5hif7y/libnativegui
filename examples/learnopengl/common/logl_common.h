@@ -2,7 +2,7 @@
 #define LOGL_COMMON_H
 
 // Shared helpers of the learnopengl examples: backend choice from the
-// command line, a frame clock with an optional FPS cap (portable: LibGW
+// command line, a frame clock with an optional FPS cap (portable: nui_wsi
 // ticks and nui_evt_wait_timeout), a generated cube, a procedural texture
 // and a small text overlay drawn with the 2D layer (nui_rhi2d).
 //

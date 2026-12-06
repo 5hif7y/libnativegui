@@ -17,7 +17,7 @@
 
 static NuiEventBackend backend;
 static int backend_set = 0;
-// > 0 while a backend callback runs: GW_*Event then read the native source,
+// > 0 while a backend callback runs: nui_evt_* then read the native source,
 // so a backend can wrap it.
 static int in_backend = 0;
 

@@ -1,4 +1,4 @@
-# MSVC NMake Makefile for LibGW-Graph consolidated library
+# MSVC NMake Makefile for libnativegui (core + libgraph)
 # Sources in src\, headers in include\; objects and the library go to the
 # repo root (as before). nui_gw_compat.obj exports the old GW_* / GWUI_*
 # symbols (CMake: NATIVEGUI_GW_COMPAT); drop it to build without them.

@@ -3,7 +3,7 @@
  * repository). Its menu sets gravity, time step, radius and
  * elasticity; "Pause" starts / stops the simulation.
  *
- * Own code, written for the LibGW port of libgraph (not one of the
+ * Own code, written for the libnativegui port of libgraph (not one of the
  * listings of Wagner's lecture notes; see README.md for those). */
 #include <stdio.h>
 #include <stdlib.h>

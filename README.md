@@ -25,7 +25,7 @@ By mapping standard X11 drawing concepts to the core (via `x11_compat.h`), `libn
 * **Plotting & GUI (Wagner)**:
   * `mygraph.c` / `mygraph.h` / `menu.c` / `menu.h`: Scientific plotting and menus.
   * `analyse.c`, `contour.c`, `draw2dgraph.c`, `draw3dgraph.c`, `view3d.c`: Numerical analysis and 2D/3D projection logic.
-  * `x11_compat.h`: Translation layer mapping X11 types (`Display`, `Window`, `GC`) to LibGW.
+  * `x11_compat.h`: Translation layer mapping X11 types (`Display`, `Window`, `GC`) to libnativegui (used by Wagner's code).
 * **Third-Party Integrations**:
   * `stb_truetype.h` / `stb_image.h`: Public domain font and image loading.
   * FreeType + HarfBuzz (optional, not bundled): see [Text rendering with FreeType](#text-rendering-with-freetype-optional).
@@ -84,7 +84,7 @@ Neither backend does:
 - **Bidirectional reordering.** A right-to-left run is shaped, but a mixed line is not reordered.
 - **LCD subpixel rendering.**
 
-If FreeType cannot open a font, that font uses stb_truetype. Widths and metrics are close between backends but not identical, because of hinting and rounding. `examples/gw_text_test.c` checks how close they are.
+If FreeType cannot open a font, that font uses stb_truetype. Widths and metrics are close between backends but not identical, because of hinting and rounding. `examples/nui_gfx_text_test.c` checks how close they are.
 
 Enabling it:
 
@@ -111,12 +111,12 @@ CMake projects linking the `nativegui` target get FreeType and HarfBuzz with it.
 - **Linux:** `-lfreetype -lharfbuzz`.
 - **Windows:** `freetype.lib harfbuzz.lib`. With vcpkg's dynamic triplet, their DLLs also go next to the executable.
 
-The NMake Makefile builds the stb_truetype version only. A build that compiles `src/*.c` itself turns the backend on with `-DGW_USE_FREETYPE` (plus `-DGW_USE_HARFBUZZ`). It also accepts the older `-DUSE_FREETYPE`, which means both.
+The NMake Makefile builds the stb_truetype version only. A build that compiles `src/*.c` itself turns the backend on with `-DNUI_GFX_USE_FREETYPE` (plus `-DNUI_GFX_USE_HARFBUZZ`). It also accepts the older `-DUSE_FREETYPE`, which means both.
 
 ### Optional module: nui_rhi (render hardware interface)
 
 `include/nui_rhi.h` and `include/nui_rhi2d.h` (formerly `IRenderer.h`) are a
-rendering API on top of LibGW, built as a separate library (CMake target
+rendering API on top of the core (`nui_wsi`, `nui_gfx`), built as a separate library (CMake target
 `nui_rhi`, option `NATIVEGUI_RENDERER`, ON by default); the core `nativegui`
 library does not depend on it.
 
@@ -142,8 +142,8 @@ library does not depend on it.
   texture, in every backend.
 
 The NMake Makefile builds only the core library. Test:
-`examples/renderer/gw_renderer_test.c`, an example group built with the other
-examples (`ctest`, or run `gw_renderer_test`). Examples: `examples/learnopengl/`
+`examples/renderer/nui_rhi_test.c`, an example group built with the other
+examples (`ctest`, or run `nui_rhi_test`). Examples: `examples/learnopengl/`
 (learnopengl-style tutorials on both API levels).
 
 ## Linking with a Client Application

@@ -1,17 +1,18 @@
+// ctest-label: visible  (maps the X11 save dialog; read by CMakeLists.txt)
 // Automated checks for nui_wsi_show_save_file_dialog_ex (default extension).
 //   - Both platforms: nui__wsi_append_default_ext, the rule the X11 dialogs use,
 //     as a pure function.
 //   - X11: the built-in save dialog, driven by a helper thread with its own
-//     X connection that types into it (as gw_dialog_test does). Needs a
+//     X connection that types into it (as nui_wsi_dialog_test does). Needs a
 //     display and a font (NUI_FONT or NUI_TEST_FONT, or a system DejaVu...).
 //   - Win32 with --native: the system dialog. A helper thread finds it by
 //     title, puts a path in its file name box and presses Save. It shows a
 //     dialog for a moment, hence opt-in.
 //
 // Build (Developer prompt, from the repo root, after building the library):
-//   cl /nologo /Iinclude examples\gw_save_ext_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_save_ext_test.exe
+//   cl /nologo /Iinclude examples\nui_wsi_save_dialog_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_wsi_save_dialog_test.exe
 // Linux (X11):
-//   cc -Iinclude examples/gw_save_ext_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/gw_save_ext_test
+//   cc -Iinclude examples/nui_wsi_save_dialog_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/nui_wsi_save_dialog_test
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -111,7 +112,7 @@ static Window wait_window(Display* d, const char* name) {
 }
 
 // When the press closes the dialog the release goes to a gone window and
-// LibGW's (per-process) X error handler prints a BadWindow: expected.
+// libnativegui's (per-process) X error handler prints a BadWindow: expected.
 static void send_key(Display* d, Window w, KeySym ks, unsigned state) {
     XEvent e;
     memset(&e, 0, sizeof(e));
@@ -175,10 +176,10 @@ static void dialog_tests(void) {
     const char* tf = getenv("NUI_TEST_FONT");
     if (!tf || !*tf) tf = getenv("GW_TEST_FONT");
     if (!getenv("NUI_FONT") && !getenv("GW_FONT") && tf && *tf) setenv("NUI_FONT", tf, 1);
-    NuiWindow* main_w = nui_wsi_create_window("gw_save_ext_test main", 200, 120);
+    NuiWindow* main_w = nui_wsi_create_window("nui_wsi_save_dialog_test main", 200, 120);
     CHECK(main_w != NULL, "main window");
     if (!main_w) return;
-    char tmpl[] = "/tmp/gw_save_ext_test_XXXXXX";
+    char tmpl[] = "/tmp/nui_wsi_save_dialog_test_XXXXXX";
     char* dir = mkdtemp(tmpl);
     CHECK(dir != NULL, "temp dir");
     if (!dir || chdir(dir) != 0) return;
@@ -296,30 +297,30 @@ static char* native_save(const char* title, const char* typed_utf8, const char* 
 static void native_tests(void) {
     char tmp[MAX_PATH], dir[MAX_PATH], typed[MAX_PATH], want[MAX_PATH];
     GetTempPathA(MAX_PATH, tmp);
-    snprintf(dir, sizeof(dir), "%sgw_save_ext_test_%lu", tmp, (unsigned long)GetCurrentProcessId());
+    snprintf(dir, sizeof(dir), "%snui_wsi_save_dialog_test_%lu", tmp, (unsigned long)GetCurrentProcessId());
     CreateDirectoryA(dir, NULL);
 
     snprintf(typed, sizeof(typed), "%s\\mi_boceto", dir);
-    char* got = native_save("gw_save_ext_test 1", typed, "excalidraw");
+    char* got = native_save("nui_wsi_save_dialog_test 1", typed, "excalidraw");
     snprintf(want, sizeof(want), "%s\\mi_boceto.excalidraw", dir);
     CHECK(got && _stricmp(got, want) == 0, "native: name without extension gets the whole extension: %s (got %s)", want, got ? got : "(null)");
     free(got);
 
     snprintf(typed, sizeof(typed), "%s\\notes.txt", dir);
-    got = native_save("gw_save_ext_test 2", typed, ".excalidraw");
+    got = native_save("nui_wsi_save_dialog_test 2", typed, ".excalidraw");
     snprintf(want, sizeof(want), "%s\\notes.txt", dir);
     CHECK(got && _stricmp(got, want) == 0, "native: a registered extension is kept (\".ext\" accepted): %s (got %s)", want, got ? got : "(null)");
     free(got);
 
     snprintf(typed, sizeof(typed), "%s\\plain", dir);
-    got = native_save("gw_save_ext_test 3", typed, NULL);
+    got = native_save("nui_wsi_save_dialog_test 3", typed, NULL);
     snprintf(want, sizeof(want), "%s\\plain", dir);
     CHECK(got && _stricmp(got, want) == 0, "native: NULL adds nothing: %s (got %s)", want, got ? got : "(null)");
     free(got);
 
     // Windows' own rule for a name with an unregistered "extension": shown, not checked.
     snprintf(typed, sizeof(typed), "%s\\v1.2", dir);
-    got = native_save("gw_save_ext_test 4", typed, "excalidraw");
+    got = native_save("nui_wsi_save_dialog_test 4", typed, "excalidraw");
     printf("info: native \"v1.2\" + excalidraw -> %s\n", got ? got : "(null)");
     free(got);
 

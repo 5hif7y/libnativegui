@@ -1,15 +1,15 @@
 // Automated checks for the nui_ui extensions (feature/ui-widgets): rect
 // helpers, global theme, image fit + wheel zoom, splitter,
 // scrollbar, menu button, multi-select, modal, table and text area. Feeds
-// synthetic events to nui_ui_handle_event like gw_ui_test.c and checks what
+// synthetic events to nui_ui_handle_event like nui_ui_test.c and checks what
 // the widgets return (and a few pixels). Never shows the window. The
 // user's clipboard text is saved and restored. Win32 and X11; font:
 // $NUI_TEST_FONT or the platform default.
 //
 // Build (Developer prompt, repo root, after building the library):
-//   cl /nologo /MD /Iinclude examples\gw_ui_widgets_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_ui_widgets_test.exe
+//   cl /nologo /MD /Iinclude examples\nui_ui_widgets_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_ui_widgets_test.exe
 // Linux (X11):
-//   cc -Iinclude examples/gw_ui_widgets_test.c build/libnativegui.a -lX11 -lm -o build/gw_ui_widgets_test
+//   cc -Iinclude examples/nui_ui_widgets_test.c build/libnativegui.a -lX11 -lm -o build/nui_ui_widgets_test
 // Or configure with CMake (NATIVEGUI_BUILD_EXAMPLES, on by default at top level).
 #include <stdio.h>
 #include <stdlib.h>
@@ -194,7 +194,7 @@ static void test_rects(void) {
 }
 
 int main(void) {
-    W = nui_wsi_create_window("gw_ui_widgets_test", 480, 400);
+    W = nui_wsi_create_window("nui_ui_widgets_test", 480, 400);
     NuiFont* font = nui_gfx_load_font(test_font(), 15.0f);
     NuiUiContext* ui = nui_ui_create(W, font, NULL);
     CHECK(W && font && ui, "setup");
