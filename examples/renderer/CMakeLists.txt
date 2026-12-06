@@ -1,4 +1,4 @@
-# nui_rhi automated test (gw_renderer_test.c: prints "N checks, M failures"
+# nui_rhi automated test (nui_rhi_test.c: prints "N checks, M failures"
 # and exits non-zero on a failure). Added by the examples build with the
 # other examples/<group>/ directories.
 #
@@ -8,6 +8,6 @@ if(DEFINED NATIVEGUI_RENDERER AND NOT NATIVEGUI_RENDERER)
     return()
 endif()
 
-add_executable(gw_renderer_test gw_renderer_test.c)
-target_link_libraries(gw_renderer_test PRIVATE nui_rhi)
-add_test(NAME gw_renderer_test COMMAND gw_renderer_test)
+add_executable(nui_rhi_test nui_rhi_test.c)
+target_link_libraries(nui_rhi_test PRIVATE nui_rhi)
+add_test(NAME nui_rhi_test COMMAND nui_rhi_test)

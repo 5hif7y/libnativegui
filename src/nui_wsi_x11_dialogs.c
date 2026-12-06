@@ -1,4 +1,4 @@
-// X11 dialogs drawn with LibGW + nui_ui (feat/portmaster-ui): popup menu,
+// X11 dialogs drawn with nui_gfx + nui_ui (feat/portmaster-ui): popup menu,
 // message box and open/save file dialogs, without external libraries. The
 // message box and the file dialogs are left out when NUI_WSI_X11_EXTERNAL_DIALOGS
 // (CMake NATIVEGUI_X11_DIALOGS=ON) selects the MessageBox-X11 + sofd ones in
@@ -223,7 +223,7 @@ int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count) {
         if (tw + 2 * MENU_PAD + 24 > width) width = tw + 2 * MENU_PAD + 24;
         height += MENU_ITEM_H;
     }
-    NuiWindow* w = nui_wsi_create_window("gw-popup-menu", width, height);
+    NuiWindow* w = nui_wsi_create_window("nui-popup-menu", width, height);
     if (!w) { nui_gfx_free_font(font); return -1; }
     Display* d = (Display*)w->dpy;
     Window xw = (Window)w->win;

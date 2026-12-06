@@ -15,7 +15,7 @@
 // non-power-of-two support (OpenGL < 2.0); the texture matrix rescales the
 // coordinates (NUI_RHI_TEXTURE_REPEAT then wraps at the padded size).
 //
-// Caveat: LibGW repaints its GDI backbuffer on WM_PAINT; with OpenGL on the
+// Caveat: libnativegui repaints its GDI backbuffer on WM_PAINT; with OpenGL on the
 // same window that paint shows the backbuffer until the next Present.
 // Render loops that redraw on NUI_EVT_TYPE_WINDOW_EXPOSE are unaffected.
 //

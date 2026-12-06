@@ -5,7 +5,7 @@
 // and the light / dark global theme. Font: $NUI_FONT or the platform default.
 //
 // Build (Developer prompt, repo root, after building the library):
-//   cl /nologo /MD /Iinclude examples\gw_ui_demo.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_ui_demo.exe
+//   cl /nologo /MD /Iinclude examples\nui_ui_demo.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_ui_demo.exe
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

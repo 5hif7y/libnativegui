@@ -1,4 +1,4 @@
-/* tabbed_gw: a tab container on LibGW, after suckless tabbed
+/* tabbed_nui: a tab container on libnativegui, after suckless tabbed
  * (https://tools.suckless.org/tabbed/). It starts two notepad.exe and one
  * cmd.exe and embeds their windows as tabs (SetParent); click a tab to
  * switch, its "x" to close it. tabbed's MIT/X LICENSE is kept in this
@@ -11,7 +11,7 @@
 
 #ifndef _WIN32
 int main(void) {
-    fprintf(stderr, "tabbed_gw: Win32 only (it embeds Win32 windows with SetParent).\n"
+    fprintf(stderr, "tabbed_nui: Win32 only (it embeds Win32 windows with SetParent).\n"
                     "On X11 use suckless tabbed (XEmbed): https://tools.suckless.org/tabbed/\n");
     return 1;
 }
@@ -260,7 +260,7 @@ static void drawbar(NuiWindow *win) {
 int main(int argc, char* argv[]) {
     app_win = nui_wsi_create_window("tabbed container", ww, wh);
     if (!app_win) {
-        fprintf(stderr, "tabbed: failed to create LibGW window\n");
+        fprintf(stderr, "tabbed: failed to create the window\n");
         return 1;
     }
 

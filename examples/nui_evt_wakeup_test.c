@@ -5,9 +5,9 @@
 // Never shows the windows.
 //
 // Build (Developer prompt, from the repo root, after building the library):
-//   cl /nologo /Iinclude examples\gw_wakeup_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_wakeup_test.exe
+//   cl /nologo /Iinclude examples\nui_evt_wakeup_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_evt_wakeup_test.exe
 // Linux (X11):
-//   cc -Iinclude examples/gw_wakeup_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/gw_wakeup_test
+//   cc -Iinclude examples/nui_evt_wakeup_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/nui_evt_wakeup_test
 #ifdef _WIN32
 #include <windows.h>
 #else
@@ -71,8 +71,8 @@ static void drain(NuiWindow* w, int* wakeups, int code, int* coded) {
 }
 
 int main(void) {
-    NuiWindow* w = nui_wsi_create_window("gw_wakeup_test", 160, 100);
-    NuiWindow* w2 = nui_wsi_create_window("gw_wakeup_test 2", 160, 100);
+    NuiWindow* w = nui_wsi_create_window("nui_evt_wakeup_test", 160, 100);
+    NuiWindow* w2 = nui_wsi_create_window("nui_evt_wakeup_test 2", 160, 100);
     if (!w || !w2) { printf("FAIL: no window\n"); return 1; }
     NuiEvent ev = {0};
     int n = 0;

@@ -80,7 +80,7 @@ La profundidad (z en NDC) no necesita esta corrección: ya es lineal en pantalla
 
 ## 4. Cómo se verifica
 
-`examples/renderer/gw_renderer_test.c` dibuja un quad texturizado que se aleja de la cámara, con la textura mitad negra y mitad blanca:
+`examples/renderer/nui_rhi_test.c` dibuja un quad texturizado que se aleja de la cámara, con la textura mitad negra y mitad blanca:
 
 - la línea `u = 0.5` proyecta en NDC x = 0.25;
 - el punto medio del quad en pantalla está en NDC x = 0.

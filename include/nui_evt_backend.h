@@ -8,9 +8,9 @@
  * replace the native one, without libnativegui depending on it. With no
  * backend set (the default) nothing changes.
  *
- * The event type and the loop calls are still the core GW_ ones (NuiEvent,
- * nui_evt_poll...); they get their nui_ names with the rest of the core.
- * nui.h includes this header, so including either one is enough.
+ * Events are NuiEvent and the loop calls nui_evt_poll / nui_evt_wait /
+ * nui_evt_wait_timeout. nui.h includes this header, so including either
+ * one is enough.
  *
  * NUI_EVT_BACKEND_MERGE (default): the backend is polled first, then the
  * native queue (window events, timers, nui_evt_post_user) as usual. While

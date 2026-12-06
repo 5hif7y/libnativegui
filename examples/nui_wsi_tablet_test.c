@@ -10,7 +10,7 @@
 // checked here. X11 has no pen gesture handling, so there is nothing to test.
 //
 // Build (Developer prompt, from the repo root, after building the library):
-//   cl /nologo /Iinclude examples\gw_tablet_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_tablet_test.exe
+//   cl /nologo /Iinclude examples\nui_wsi_tablet_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_wsi_tablet_test.exe
 #ifndef _WIN32
 #include <stdio.h>
 int main(void) { printf("Win32 only (X11 has no pen gesture handling)\n"); return 0; }
@@ -33,7 +33,7 @@ static int fails = 0, checks = 0;
 #define TABLET_DISABLE_FLICKS              0x00010000
 
 int main(void) {
-    NuiWindow* w = nui_wsi_create_window("gw_tablet_test", 200, 120);
+    NuiWindow* w = nui_wsi_create_window("nui_wsi_tablet_test", 200, 120);
     if (!w) { printf("FAIL: no window\n"); return 1; }
     HWND hwnd = (HWND)w->hwnd;
     NuiEvent ev;

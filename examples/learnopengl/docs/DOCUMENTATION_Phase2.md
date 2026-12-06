@@ -35,7 +35,7 @@ La ventana (GDI/X11) tiene el eje Y hacia abajo y OpenGL lo tiene hacia arriba. 
 ### Delta time (dt)
 
 - **Original:** `QueryPerformanceCounter`, que sólo existe en Windows.
-- **Hoy:** `nui_wsi_get_ticks()` de LibGW, que funciona en Win32 y X11 (`logl_clock_tick` en `common/logl_common.h`).
+- **Hoy:** `nui_wsi_get_ticks()` de libnativegui, que funciona en Win32 y X11 (`logl_clock_tick` en `common/logl_common.h`).
 
 El tiempo entre fotogramas escala las animaciones (la rotación del cubo, la pelota del Breakout), independientemente de si la PC corre a 15 FPS o a 300.
 
@@ -88,4 +88,4 @@ Al principio, el renderizador suponía que todos los buffers eran tríos de `flo
 
 ---
 
-**Estado actual:** la API es explícita (layouts fijos, buffers, push constants y comandos grabados). El backend de software es la referencia y tiene tests (`examples/renderer/gw_renderer_test.c`). OpenGL 1.0 interpreta los mismos command buffers. Vulkan queda pendiente: los "backends" Vulkan archivados eran stubs y no se portaron.
+**Estado actual:** la API es explícita (layouts fijos, buffers, push constants y comandos grabados). El backend de software es la referencia y tiene tests (`examples/renderer/nui_rhi_test.c`). OpenGL 1.0 y Vulkan (`-DNATIVEGUI_RENDERER_VULKAN=ON`) interpretan los mismos command buffers; los "backends" Vulkan archivados eran stubs y no se portaron, el actual es nuevo.

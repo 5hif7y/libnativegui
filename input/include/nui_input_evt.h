@@ -34,7 +34,7 @@ typedef struct NuiInputEvtBridge {
     int has_pending;
 } NuiInputEvtBridge;
 
-// Translates one NuiInputEvent into up to two GW_Events (a character outside
+// Translates one NuiInputEvent into up to two NuiEvents (a character outside
 // the BMP is two UTF-16 NUI_EVT_TYPE_TEXT_INPUT where wchar_t is 16 bits). Returns
 // how many were written to out (0: no GW equivalent). Wheel notches become
 // GW deltas of 120; key codes and modifiers carry over unchanged.

@@ -372,10 +372,10 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
         wc.hInstance = hinstance;
         wc.hIcon = LoadIconW(hinstance, MAKEINTRESOURCEW(1));
         wc.hCursor = LoadCursor(NULL, IDC_ARROW);
-        wc.lpszClassName = L"LibGW_Class";
+        wc.lpszClassName = L"NuiWindowClass";
         
         if (!RegisterClassW(&wc)) {
-            fprintf(stderr, "LibGW Error: Failed to register window class.\n");
+            fprintf(stderr, "libnativegui: Failed to register window class.\n");
             return NULL;
         }
         class_registered = 1;
@@ -391,7 +391,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     
     HWND hwnd = CreateWindowExW(
         0,
-        L"LibGW_Class",
+        L"NuiWindowClass",
         wtitle,
         WS_OVERLAPPEDWINDOW,
         CW_USEDEFAULT, CW_USEDEFAULT,
@@ -401,7 +401,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     if (wtitle != wtitle_stack) free(wtitle);
     
     if (!hwnd) {
-        fprintf(stderr, "LibGW Error: Failed to create window.\n");
+        fprintf(stderr, "libnativegui: Failed to create window.\n");
         return NULL;
     }
     

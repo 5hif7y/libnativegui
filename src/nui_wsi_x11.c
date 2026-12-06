@@ -22,7 +22,7 @@
 // Dialogs. With NUI_WSI_X11_EXTERNAL_DIALOGS (CMake NATIVEGUI_X11_DIALOGS=ON) they
 // use MessageBox-X11 and sofd (x_fib), which must be linked in: neither is
 // part of this repository. Without it (the default), nui_wsi_x11_dialogs.c draws
-// them with LibGW + nui_ui.
+// them with nui_gfx + nui_ui.
 #ifdef NUI_WSI_X11_EXTERNAL_DIALOGS
 typedef struct {
     wchar_t *label;
@@ -335,7 +335,7 @@ NuiWindow* g_active_window = NULL;
 static int nui__wsi_x11_error_handler(Display* d, XErrorEvent* e) {
     char msg[160];
     XGetErrorText(d, e->error_code, msg, sizeof(msg));
-    fprintf(stderr, "LibGW X11 error: %s (request %d.%d, resource 0x%lx)\n",
+    fprintf(stderr, "libnativegui: X11 error: %s (request %d.%d, resource 0x%lx)\n",
             msg, e->request_code, e->minor_code, e->resourceid);
     return 0;
 }
@@ -355,7 +355,7 @@ static void set_title_props(Display* dpy, Window w, const char* title) {
 
 NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     if (window_count >= NUI__WSI_MAX_WINDOWS) {
-        fprintf(stderr, "LibGW Error: too many windows (%d).\n", NUI__WSI_MAX_WINDOWS);
+        fprintf(stderr, "libnativegui: too many windows (%d).\n", NUI__WSI_MAX_WINDOWS);
         return NULL;
     }
     if (!global_dpy) {
@@ -364,7 +364,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
         XSetErrorHandler(nui__wsi_x11_error_handler);
         global_dpy = XOpenDisplay(NULL);
         if (!global_dpy) {
-            fprintf(stderr, "LibGW Error: Failed to open X11 Display.\n");
+            fprintf(stderr, "libnativegui: Failed to open X11 Display.\n");
             return NULL;
         }
         WM_DELETE_WINDOW = XInternAtom(global_dpy, "WM_DELETE_WINDOW", False);

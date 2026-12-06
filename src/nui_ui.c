@@ -1,5 +1,5 @@
-// nui_ui: immediate-mode widgets on top of LibGW (feat/portmaster-ui).
-// See include/nui_ui.h for the model. Everything is drawn with the LibGW
+// nui_ui: immediate-mode widgets on top of nui_gfx (feat/portmaster-ui).
+// See include/nui_ui.h for the model. Everything is drawn with the nui_gfx
 // software rasterizer; containers clip with nui_gfx_set_clip_rect.
 #include "nui_ui.h"
 #include <math.h>

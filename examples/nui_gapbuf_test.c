@@ -3,9 +3,9 @@
 // clamped positions, copy, set text, version. No window, no display.
 //
 // Build (Developer prompt, repo root, after building the library):
-//   cl /nologo /MD /Iinclude examples\gw_gapbuffer_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_gapbuffer_test.exe
+//   cl /nologo /MD /Iinclude examples\nui_gapbuf_test.c build\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_gapbuf_test.exe
 // Linux (X11):
-//   cc -Iinclude examples/gw_gapbuffer_test.c build/libnativegui.a -lX11 -lm -o build/gw_gapbuffer_test
+//   cc -Iinclude examples/nui_gapbuf_test.c build/libnativegui.a -lX11 -lm -o build/nui_gapbuf_test
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>

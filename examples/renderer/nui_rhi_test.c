@@ -2,7 +2,7 @@
 // Win32 and X11. Renders known primitives and compares pixels:
 //   - the software backend into an offscreen buffer (two sizes);
 //   - the software backend into a NuiWindow's backbuffer (never shown),
-//     mixed with LibGW drawing, and text against nui_gfx_draw_text_utf8;
+//     mixed with nui_gfx drawing, and text against nui_gfx_draw_text_utf8;
 //   - the OpenGL 1 backend (Win32, when built with NATIVEGUI_RENDERER_GL1
 //     and an OpenGL driver answers): the same scene, read back with
 //     nui_rhi_read_pixels (interior pixels only: edge rules may differ);
@@ -15,7 +15,7 @@
 // (test_font); without one the
 // text checks are skipped.
 //
-// Build: example group examples/renderer (CMake target gw_renderer_test,
+// Build: example group examples/renderer (CMake target nui_rhi_test,
 // registered with CTest), built with the other examples.
 #include <math.h>
 #include <stdio.h>
@@ -832,8 +832,8 @@ int main(void) {
         compare_backends();
     }
 
-    // Software, window target (never shown), mixed with LibGW drawing
-    NuiWindow* win = nui_wsi_create_window("gw_renderer_test", 160, 120);
+    // Software, window target (never shown), mixed with nui_gfx drawing
+    NuiWindow* win = nui_wsi_create_window("nui_rhi_test", 160, 120);
     if (!win) {
         printf("no window (no display?): window checks skipped\n");
     } else {
@@ -844,11 +844,11 @@ int main(void) {
         nui_rhi_get_size(sw, &rw, &rh);
         CHECK(bw == rw && bh == rh, "renderer size = backbuffer size (%dx%d, %dx%d)", rw, rh, bw, bh);
         nui_gfx_fill_rect(win, 0, 0, bw, bh, 0xFF404040u);
-        nui_rhi2d_begin_frame(sw);   // no clear: LibGW's pixels stay
+        nui_rhi2d_begin_frame(sw);   // no clear: nui_gfx's pixels stay
         nui_rhi2d_fill_rect(sw, 10, 10, 10, 10, RED);
         nui_rhi2d_flush(sw);
         uint32_t* bb = nui_wsi_get_backbuffer(win, &bw, &bh);
-        CHECK((bb[15 * bw + 15] & 0xFFFFFF) == 0xFF0000 && (bb[50 * bw + 50] & 0xFFFFFF) == 0x404040, "renderer over LibGW drawing");
+        CHECK((bb[15 * bw + 15] & 0xFFFFFF) == 0xFF0000 && (bb[50 * bw + 50] & 0xFFFFFF) == 0x404040, "renderer over nui_gfx drawing");
 
         NuiFont* font = nui_gfx_load_font(test_font(), 20.0f);
         if (!font) {
@@ -909,7 +909,7 @@ int main(void) {
                 nui_rhi2d_end_frame(vk);
 #ifdef _WIN32
                 if (i == 0) {
-                    HWND hwnd = FindWindowA(NULL, "gw_renderer_test");
+                    HWND hwnd = FindWindowA(NULL, "nui_rhi_test");
                     if (hwnd) SetWindowPos(hwnd, NULL, 0, 0, 260, 210, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
                 }
 #endif

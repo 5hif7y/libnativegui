@@ -234,7 +234,7 @@ NuiRhiTexture* nui_rhi_create_text_texture(NuiRhiDevice* r, NuiFont* font, const
     if (width) *width = 0;
     if (height) *height = 0;
     if (!r || !font || !utf8 || !*utf8) return NULL;
-    // Rasterize with LibGW into a memory "window" (only the backbuffer and
+    // Rasterize with nui_gfx into a memory "window" (only the backbuffer and
     // size are used by the text code): white on black, so the red channel
     // is the glyph coverage.
     const int pad = NUI__RHI_TEXT_PAD;

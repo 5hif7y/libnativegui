@@ -10,11 +10,11 @@
 // The old GW_TEST_* names of these variables also work.
 //
 // Build (Developer prompt, repo root, after building the library):
-//   cl /nologo /MD /Iinclude examples\gw_text_test.c build\Release\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\gw_text_test.exe
+//   cl /nologo /MD /Iinclude examples\nui_gfx_text_test.c build\Release\nativegui.lib user32.lib gdi32.lib comdlg32.lib shell32.lib /Fe:build\nui_gfx_text_test.exe
 //   NATIVEGUI_FREETYPE=ON (vcpkg): also <vcpkg>\installed\x64-windows\lib\freetype.lib harfbuzz.lib;
 //   run with <vcpkg>\installed\x64-windows\bin on PATH.
 // Linux (X11):
-//   cc -Iinclude examples/gw_text_test.c build/libnativegui.a -lX11 -lm -o build/gw_text_test
+//   cc -Iinclude examples/nui_gfx_text_test.c build/libnativegui.a -lX11 -lm -o build/nui_gfx_text_test
 //   NATIVEGUI_FREETYPE=ON: also -lfreetype -lharfbuzz
 #define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
@@ -420,7 +420,7 @@ static void check_wide(NuiWindow* w, NuiFont* f) {
 }
 
 int main(void) {
-    NuiWindow* w = nui_wsi_create_window("gw_text_test", W, H);
+    NuiWindow* w = nui_wsi_create_window("nui_gfx_text_test", W, H);
     CHECK(w != NULL, "window");
     if (!w) { printf("%d checks, %d failures\n", checks, fails); return 1; }
 

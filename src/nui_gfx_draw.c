@@ -156,7 +156,7 @@ NuiFont* nui_gfx_load_font(const char* font_path, float font_size) {
 #endif
     
     if (!font_data) {
-        fprintf(stderr, "LibGW Error: Could not load any font file!\n");
+        fprintf(stderr, "libnativegui: Could not load any font file!\n");
         return NULL;
     }
 
@@ -194,7 +194,7 @@ static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float fon
     // A collection (.ttc) holds several fonts: use the first one.
     int offset = stbtt_GetFontOffsetForIndex(font->font_buffer, 0);
     if (offset < 0 || !stbtt_InitFont(&font->info, font->font_buffer, offset)) {
-        fprintf(stderr, "LibGW Error: Failed to initialize font info with stb_truetype.\n");
+        fprintf(stderr, "libnativegui: Failed to initialize font info with stb_truetype.\n");
         free(font->font_buffer);
         free(font);
         return NULL;

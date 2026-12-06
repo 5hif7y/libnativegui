@@ -121,7 +121,7 @@ if(NATIVEGUI_FREETYPE)
     target_sources(nativegui PRIVATE src/nui_gfx_text_ft.c)
     target_compile_definitions(nativegui PRIVATE NUI_GFX_USE_FREETYPE)
     target_link_libraries(nativegui PUBLIC Freetype::Freetype)
-    set(_gw_hb "no")
+    set(_nui_hb "no")
     if(NOT NATIVEGUI_HARFBUZZ STREQUAL "OFF")
         # HarfBuzz ships a CMake package (harfbuzz::harfbuzz) on most
         # systems and in vcpkg; otherwise look for the header and library.
@@ -139,12 +139,12 @@ if(NATIVEGUI_FREETYPE)
         if(TARGET harfbuzz::harfbuzz)
             target_compile_definitions(nativegui PRIVATE NUI_GFX_USE_HARFBUZZ)
             target_link_libraries(nativegui PUBLIC harfbuzz::harfbuzz)
-            set(_gw_hb "yes")
+            set(_nui_hb "yes")
         elseif(NATIVEGUI_HARFBUZZ STREQUAL "ON")
             message(FATAL_ERROR "NATIVEGUI_HARFBUZZ=ON but HarfBuzz was not found")
         endif()
     endif()
-    message(STATUS "libnativegui text: FreeType ${FREETYPE_VERSION_STRING}, HarfBuzz shaping: ${_gw_hb}")
+    message(STATUS "libnativegui text: FreeType ${FREETYPE_VERSION_STRING}, HarfBuzz shaping: ${_nui_hb}")
 endif()
 
 # Input module (input/, formerly libnativeueis in ueis/): optional
@@ -245,11 +245,6 @@ option(NATIVEGUI_BUILD_EXAMPLES "Build examples/ (demos and automated tests)" ${
 if(NATIVEGUI_BUILD_EXAMPLES)
     find_package(Threads)
     enable_testing()
-    # Tests that show windows on screen (see the LABELS below). On Win32 the
-    # built-in dialogs are the system ones and only gw_save_ext_test --native
-    # (opt-in, not run by ctest) shows one, and nui_wsi_window_test skips its
-    # show / focus part; on X11 these map real windows.
-    set(NATIVEGUI_VISIBLE_TESTS gw_dialog_test gw_save_ext_test nui_wsi_window_test)
     file(GLOB NATIVEGUI_EXAMPLE_SOURCES CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*.c)
     foreach(src IN LISTS NATIVEGUI_EXAMPLE_SOURCES)
         get_filename_component(ex ${src} NAME_WE)
@@ -264,8 +259,14 @@ if(NATIVEGUI_BUILD_EXAMPLES)
             # "visible": the test maps windows on screen (dialogs, popup
             # menus, tray), so it shows up on the desktop (on WSLg too).
             # Every other test uses hidden windows or offscreen buffers.
-            # Silent run: ctest -LE visible
-            if(ex IN_LIST NATIVEGUI_VISIBLE_TESTS)
+            # Silent run: ctest -LE visible. A test is "visible" when its
+            # source has the line "// ctest-label: visible", so the label
+            # follows the file through renames. (On Win32 the built-in
+            # dialogs are the system ones: only nui_wsi_save_dialog_test
+            # --native, not run by ctest, shows one, and nui_wsi_window_test
+            # skips its show / focus part; on X11 these map real windows.)
+            file(STRINGS ${src} _nui_visible_mark REGEX "^// ctest-label: visible")
+            if(_nui_visible_mark)
                 set_tests_properties(${ex} PROPERTIES LABELS visible)
             else()
                 set_tests_properties(${ex} PROPERTIES LABELS headless)

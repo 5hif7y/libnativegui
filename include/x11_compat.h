@@ -12,7 +12,7 @@
 #include "gw.h"
 #include "gw_internal.h"
 
-// Basic X11 Types mapped to LibGW
+// Basic X11 Types mapped to libnativegui
 typedef void* Display;
 typedef GW_Window* Window;
 typedef GW_Window* Drawable;
@@ -73,7 +73,7 @@ typedef struct {
 
 typedef unsigned long KeySym;
 
-// Event Mask constants (Dummies for LibGW compatibility)
+// Event Mask constants (dummies: libnativegui does not use them)
 #define ExposureMask 0
 #define StructureNotifyMask 0
 #define KeyPressMask 0

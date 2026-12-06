@@ -1,5 +1,5 @@
-/* dmenu_gw: suckless dmenu 5.2 (https://tools.suckless.org/dmenu/) on
- * LibGW. Reads items from stdin, prints the chosen one. MIT/X license: see
+/* dmenu_nui: suckless dmenu 5.2 (https://tools.suckless.org/dmenu/) on
+ * libnativegui. Reads items from stdin, prints the chosen one. MIT/X license: see
  * LICENSE in this folder. Extra option -c: a centred box, half the screen
  * wide. -fn takes a .ttf path (default: a monospace system font).
  *
@@ -393,10 +393,10 @@ int main(int argc, char *argv[])
 
 	readstdin();
 
-	// Initialize LibGW window with default parameters
+	// Initialize the window with default parameters
 	NuiWindow *win = nui_wsi_create_window("dmenu", 800, 30);
 	if (!win) {
-		fprintf(stderr, "dmenu: failed to create LibGW window\n");
+		fprintf(stderr, "dmenu: failed to create the window\n");
 		return 1;
 	}
 

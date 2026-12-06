@@ -1,3 +1,4 @@
+// ctest-label: visible  (maps the X11 dialogs and the popup menu; read by CMakeLists.txt)
 // Automated checks for the X11 desktop parts: built-in dialogs and popup
 // menu (nui_wsi_x11_dialogs.c), clipboard and tray icon (nui_wsi_x11_ext.c). A
 // helper thread with its own X connection waits for each dialog window (by
@@ -12,7 +13,7 @@
 // NUI_TEST_VERBOSE=1 prints the time of each step and each window found.
 // The old names GW_FONT, GW_TEST_FONT and GW_TEST_VERBOSE also work.
 //
-//   cc -Iinclude -Isrc examples/gw_dialog_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/gw_dialog_test
+//   cc -Iinclude -Isrc examples/nui_wsi_dialog_test.c build/libnativegui.a -lX11 -lm -lpthread -o build/nui_wsi_dialog_test
 #ifdef _WIN32
 #include <stdio.h>
 int main(void) { printf("X11 only\n"); return 0; }
@@ -120,8 +121,8 @@ static Window wait_window(Display* d, const char* name) {
 
 // The release goes after the press; when the press closes the dialog (Enter,
 // Escape) the window is gone by then and the server answers BadWindow to
-// this helper connection. The X error handler is per process, so LibGW's
-// handler prints it ("LibGW X11 error: BadWindow ... request 25"): expected.
+// this helper connection. The X error handler is per process, so libnativegui's
+// handler prints it ("libnativegui: X11 error: BadWindow ... request 25"): expected.
 static void send_key(Display* d, Window w, KeySym ks, unsigned state) {
     XEvent e;
     memset(&e, 0, sizeof(e));
@@ -353,7 +354,7 @@ static void desktop_tests(NuiWindow* main_w) {
     static const char* items[] = { "Open", "", "Pause", "Quit" };
     {
         step("popup menu: Down, Down, Enter");
-        Script k = { "gw-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0 };
+        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0 };
         pthread_t tk = start_user(&k);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(tk, NULL);
@@ -362,7 +363,7 @@ static void desktop_tests(NuiWindow* main_w) {
     {
         // Click on "Quit": pad 4 + item 28 + separator 9 + item 28 + half an item.
         step("popup menu: click");
-        Script c = { "gw-popup-menu", NULL, 0, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14 };
+        Script c = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14 };
         pthread_t tc = start_user(&c);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(tc, NULL);
@@ -371,7 +372,7 @@ static void desktop_tests(NuiWindow* main_w) {
     pthread_t t;
     {
         step("popup menu: Escape");
-        Script esc = { "gw-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 0, 0 };
+        Script esc = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 0, 0 };
         t = start_user(&esc);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(t, NULL);
@@ -466,7 +467,7 @@ int main(void) {
     clock_gettime(CLOCK_MONOTONIC, &g_t0);
     signal(SIGALRM, on_alarm);
     step("main window");
-    NuiWindow* main_w = nui_wsi_create_window("gw_dialog_test main", 200, 120);
+    NuiWindow* main_w = nui_wsi_create_window("nui_wsi_dialog_test main", 200, 120);
     CHECK(main_w != NULL, "main window");
     if (!main_w) { // no X server: every step would fail and the clipboard ones crash
         const char* disp = getenv("DISPLAY");
@@ -505,7 +506,7 @@ int main(void) {
     CHECK(got, "event for the main window posted during the dialog is delivered after it");
 
     /* file dialogs in a scratch folder */
-    char tmpl[] = "/tmp/gw_dialog_test_XXXXXX";
+    char tmpl[] = "/tmp/nui_wsi_dialog_test_XXXXXX";
     char* dir = mkdtemp(tmpl);
     CHECK(dir != NULL, "temp dir");
     if (!dir) return 1;

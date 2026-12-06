@@ -1,10 +1,10 @@
 # Programs on Wagner's graph library
 
-Examples for libgraph, Alexander Wagner's 2D/3D plotting and menu library, which lives in `src/` of this repository and is ported to LibGW.
+Examples for libgraph, Alexander Wagner's 2D/3D plotting and menu library, which lives in `src/` of this repository and is ported to libnativegui (formerly LibGW).
 
 | Program | What it shows | Origin | License |
 |---|---|---|---|
-| `bouncing_box` | A ball with gravity bouncing in a box. It uses the `freedraw` graph type, plus a menu for gravity, time step, radius, elasticity, pause and reset. | Own code, written for the LibGW port | Repository MIT |
+| `bouncing_box` | A ball with gravity bouncing in a box. It uses the `freedraw` graph type, plus a menu for gravity, time step, radius, elasticity, pause and reset. | Own code, written for the libnativegui port | Repository MIT |
 
 ```sh
 cmake -S . -B build -DNATIVEGUI_BUILD_EXAMPLES=ON
