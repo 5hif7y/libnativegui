@@ -23,6 +23,7 @@ struct NuiFont {
     float scale;
     int ascent, descent, line_gap;
     nui__gfx_glyph ascii_cache[128];
+    NuiFont* fallback; // nui_gfx_set_font_fallback (not owned)
 #ifdef NUI_GFX_USE_FREETYPE
     nui__gfx_ft_font* ft; // set: FreeType draws this font (nui_gfx_text_ft.c), stb is unused
 #endif
@@ -231,6 +232,22 @@ void nui_gfx_free_font(NuiFont* font) {
     free(font);
 }
 
+// Font that draws codepoint: font itself, or the first font of its
+// fallback chain (stb_truetype fonts only) that has a glyph for it.
+#define NUI__GFX_FALLBACK_DEPTH 8
+static NuiFont* font_for_codepoint(NuiFont* font, int codepoint) {
+    if (codepoint < 128 || !font->fallback) return font;
+    if (stbtt_FindGlyphIndex(&font->info, codepoint)) return font;
+    NuiFont* f = font->fallback;
+    for (int depth = 0; f && depth < NUI__GFX_FALLBACK_DEPTH; depth++, f = f->fallback) {
+#ifdef NUI_GFX_USE_FREETYPE
+        if (f->ft) continue;
+#endif
+        if (stbtt_FindGlyphIndex(&f->info, codepoint)) return f;
+    }
+    return font;
+}
+
 static nui__gfx_glyph get_glyph(NuiFont* font, int codepoint, int* needs_free) {
     *needs_free = 0;
     if (codepoint >= 32 && codepoint < 128) {
@@ -280,8 +297,9 @@ static void text_draw_cps(NuiWindow* win, NuiFont* font, int x, int y, const uin
         // Nothing left to draw past the right edge of the drawable area.
         if (cur_x > bx2) break;
 
+        NuiFont* gf = font_for_codepoint(font, codepoint);
         int needs_free = 0;
-        nui__gfx_glyph glyph = get_glyph(font, codepoint, &needs_free);
+        nui__gfx_glyph glyph = get_glyph(gf, codepoint, &needs_free);
 
         int draw_x = cur_x + glyph.xoff;
         int draw_y = base_y + glyph.yoff;
@@ -324,13 +342,13 @@ static void text_draw_cps(NuiWindow* win, NuiFont* font, int x, int y, const uin
 
         // Advance horizontal cursor
         int advance, lsb;
-        stbtt_GetCodepointHMetrics(&font->info, codepoint, &advance, &lsb);
-        cur_x += (int)(advance * font->scale);
+        stbtt_GetCodepointHMetrics(&gf->info, codepoint, &advance, &lsb);
+        cur_x += (int)(advance * gf->scale);
 
-        // Apply kerning
-        if (i + 1 < n) {
-            int kern = stbtt_GetCodepointKernAdvance(&font->info, codepoint, (int)cps[i + 1]);
-            cur_x += (int)(kern * font->scale);
+        // Apply kerning (only between glyphs of the same font)
+        if (i + 1 < n && font_for_codepoint(font, (int)cps[i + 1]) == gf) {
+            int kern = stbtt_GetCodepointKernAdvance(&gf->info, codepoint, (int)cps[i + 1]);
+            cur_x += (int)(kern * gf->scale);
         }
 
         if (needs_free && glyph.pixels) {
@@ -354,13 +372,14 @@ static void text_measure_cps(NuiFont* font, const uint32_t* cps, int n, int* wid
             continue;
         }
 
+        NuiFont* gf = font_for_codepoint(font, codepoint);
         int advance, lsb;
-        stbtt_GetCodepointHMetrics(&font->info, codepoint, &advance, &lsb);
-        cur_x += (int)(advance * font->scale);
+        stbtt_GetCodepointHMetrics(&gf->info, codepoint, &advance, &lsb);
+        cur_x += (int)(advance * gf->scale);
 
-        if (i + 1 < n) {
-            int kern = stbtt_GetCodepointKernAdvance(&font->info, codepoint, (int)cps[i + 1]);
-            cur_x += (int)(kern * font->scale);
+        if (i + 1 < n && font_for_codepoint(font, (int)cps[i + 1]) == gf) {
+            int kern = stbtt_GetCodepointKernAdvance(&gf->info, codepoint, (int)cps[i + 1]);
+            cur_x += (int)(kern * gf->scale);
         }
     }
 
@@ -526,6 +545,48 @@ void nui_gfx_draw_text_utf8_rotated(NuiWindow* win, NuiFont* font, float x, floa
         }
     }
     nui_gfx_free_canvas(mask);
+}
+
+void nui_gfx_set_font_fallback(NuiFont* font, NuiFont* fallback) {
+    if (!font || font == fallback) return;
+    font->fallback = fallback;
+}
+
+int nui_gfx_font_has_glyph(NuiFont* font, uint32_t codepoint) {
+    if (!font) return 0;
+#ifdef NUI_GFX_USE_FREETYPE
+    if (font->ft) return 1; // not queried for FreeType fonts
+#endif
+    return stbtt_FindGlyphIndex(&font->info, (int)codepoint) != 0;
+}
+
+NuiFont* nui_gfx_load_fallback_font(float font_size) {
+    static const char* const paths[] = {
+#ifdef _WIN32
+        "C:/Windows/Fonts/msyh.ttc",     // Microsoft YaHei: Chinese (+ Latin)
+        "C:/Windows/Fonts/msyh.ttf",
+        "C:/Windows/Fonts/simsun.ttc",
+        "C:/Windows/Fonts/YuGothM.ttc",  // Japanese
+        "C:/Windows/Fonts/msgothic.ttc",
+        "C:/Windows/Fonts/malgun.ttf",   // Korean
+        "C:/Windows/Fonts/seguisym.ttf", // symbols
+#else
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+#endif
+    };
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+        size_t len = 0;
+        unsigned char* data = load_file(paths[i], &len);
+        if (!data) continue;
+        NuiFont* f = font_from_buffer(data, len, font_size, NUI__GFX_TEXT_STB);
+        if (f) return f;
+    }
+    return NULL;
 }
 
 void nui_gfx_get_font_metrics(NuiFont* font, int* ascent, int* descent, int* line_height) {
