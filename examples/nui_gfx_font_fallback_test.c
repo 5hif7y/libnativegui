@@ -51,7 +51,7 @@ int main(void) {
     W = nui_wsi_create_window("nui_gfx_font_fallback_test", 240, 80);
     if (!W) { printf("FAIL: no window\n"); return 1; }
 #ifdef _WIN32
-    const char* latin = getenv("NUI_FONT") ? getenv("NUI_FONT") : "C:\Windows\Fonts\arial.ttf";
+    const char* latin = getenv("NUI_FONT") ? getenv("NUI_FONT") : "C:/Windows/Fonts/arial.ttf";
 #else
     const char* latin = getenv("NUI_FONT") ? getenv("NUI_FONT") : "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf";
 #endif
