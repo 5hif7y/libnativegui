@@ -67,6 +67,15 @@ void nui_gfx_get_font_metrics(NuiFont* font, int* ascent, int* descent, int* lin
 // UTF-8 variants of DrawText / MeasureText.
 void nui_gfx_draw_text_utf8(NuiWindow* win, NuiFont* font, int x, int y, const char* text, uint32_t color);
 void nui_gfx_measure_text_utf8(NuiFont* font, const char* text, int* width, int* height);
+// Rotated UTF-8 text (one line). The text box is the one
+// nui_gfx_draw_text_utf8 fills (measured width x line height); its point at
+// fractions (anchor_x, anchor_y) of the box (0,0 = top-left, 0.5,0.5 =
+// center) is placed at (x, y) and the box is rotated about it by angle_deg,
+// clockwise on screen. Anti-aliased (bilinear), works with either text
+// backend, honours the clip rect. angle 0 matches nui_gfx_draw_text_utf8
+// up to sub-pixel placement.
+void nui_gfx_draw_text_utf8_rotated(NuiWindow* win, NuiFont* font, float x, float y, float angle_deg,
+                                    float anchor_x, float anchor_y, const char* text, uint32_t color);
 
 // Clip rectangle for every drawing call except nui_gfx_clear (which always
 // fills the whole backbuffer). It is intersected with the window at draw
