@@ -67,6 +67,20 @@ void nui_gfx_get_font_metrics(NuiFont* font, int* ascent, int* descent, int* lin
 // UTF-8 variants of DrawText / MeasureText.
 void nui_gfx_draw_text_utf8(NuiWindow* win, NuiFont* font, int x, int y, const char* text, uint32_t color);
 void nui_gfx_measure_text_utf8(NuiFont* font, const char* text, int* width, int* height);
+// Font fallback: characters font has no glyph for are drawn (and measured)
+// with the first font of its fallback chain that has one (each font may have
+// its own fallback; chains are followed up to 8 fonts). The fallback is not
+// owned: free it after the fonts that use it. Glyphs share font's baseline;
+// sizes are each font's own (load the fallback at the same size). Applies
+// to stb_truetype fonts; a FreeType font ignores its fallback for now.
+void nui_gfx_set_font_fallback(NuiFont* font, NuiFont* fallback);
+// 1 if font has a glyph for codepoint (always 1 for FreeType fonts).
+int nui_gfx_font_has_glyph(NuiFont* font, uint32_t codepoint);
+// Loads the first system font found with wide coverage (CJK first:
+// Microsoft YaHei, SimSun, Yu Gothic, Malgun on Windows; Noto Sans CJK,
+// WenQuanYi, Droid Fallback, DejaVu on Unix) at font_size, with
+// stb_truetype, or NULL.
+NuiFont* nui_gfx_load_fallback_font(float font_size);
 
 // Clip rectangle for every drawing call except nui_gfx_clear (which always
 // fills the whole backbuffer). It is intersected with the window at draw
