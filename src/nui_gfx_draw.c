@@ -165,6 +165,26 @@ NuiFont* nui_gfx_load_font(const char* font_path, float font_size) {
     return font_from_buffer(font_data, font_size_bytes, font_size, 0);
 }
 
+// Pixel size (ascent - descent, the size nui_gfx_load_font takes) of the
+// font in data when its em square is em_px pixels; em_px if unreadable.
+static float em_to_pixel_height(const unsigned char* data, float em_px) {
+    stbtt_fontinfo info;
+    int offset = stbtt_GetFontOffsetForIndex(data, 0);
+    if (offset < 0 || !stbtt_InitFont(&info, data, offset)) return em_px;
+    int ascent = 0, descent = 0, gap = 0;
+    stbtt_GetFontVMetrics(&info, &ascent, &descent, &gap);
+    float per_unit = stbtt_ScaleForMappingEmToPixels(&info, 1.0f); // 1 / unitsPerEm
+    if (ascent - descent <= 0 || per_unit <= 0.0f) return em_px;
+    return em_px * (float)(ascent - descent) * per_unit;
+}
+
+NuiFont* nui_gfx_load_font_em(const char* font_path, float em_px) {
+    size_t len = 0;
+    unsigned char* data = font_path ? load_file(font_path, &len) : NULL;
+    if (!data) return NULL;
+    return font_from_buffer(data, len, em_to_pixel_height(data, em_px), 0);
+}
+
 // Takes ownership of font_data (malloc'ed); frees it on failure. backend:
 // 0 = the library's default (FreeType when built with it, stb_truetype if
 // FreeType cannot open the data), or NUI__GFX_TEXT_STB / NUI__GFX_TEXT_FREETYPE only.
@@ -560,7 +580,12 @@ int nui_gfx_font_has_glyph(NuiFont* font, uint32_t codepoint) {
     return stbtt_FindGlyphIndex(&font->info, (int)codepoint) != 0;
 }
 
-NuiFont* nui_gfx_load_fallback_font(float font_size) {
+static NuiFont* load_fallback(float font_size, int em);
+
+NuiFont* nui_gfx_load_fallback_font(float font_size) { return load_fallback(font_size, 0); }
+NuiFont* nui_gfx_load_fallback_font_em(float em_px) { return load_fallback(em_px, 1); }
+
+static NuiFont* load_fallback(float font_size, int em) {
     static const char* const paths[] = {
 #ifdef _WIN32
         "C:/Windows/Fonts/msyh.ttc",     // Microsoft YaHei: Chinese (+ Latin)
@@ -583,7 +608,7 @@ NuiFont* nui_gfx_load_fallback_font(float font_size) {
         size_t len = 0;
         unsigned char* data = load_file(paths[i], &len);
         if (!data) continue;
-        NuiFont* f = font_from_buffer(data, len, font_size, NUI__GFX_TEXT_STB);
+        NuiFont* f = font_from_buffer(data, len, em ? em_to_pixel_height(data, font_size) : font_size, NUI__GFX_TEXT_STB);
         if (f) return f;
     }
     return NULL;

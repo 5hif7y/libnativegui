@@ -18,6 +18,7 @@ diagramas escrito en Odin (bindings propios en `src/nui`):
 | 1 | Líneas de señal / patrones de línea (`LinePattern`): guiones, puntos, guión-punto que continúen a través de los vértices | `feat/dashed-polyline` | `nui_gfx_draw_polyline_aa(win, xy, n, thickness, color, dash, dash_count, dash_offset)` | `examples/nui_gfx_polyline_test.c` (19 checks) |
 | 2 | Texto rotado: etiquetas verticales de swimlanes, rótulos sobre tramos verticales de tubería, shapes con `Angle` | `feat/rotated-text` | `nui_gfx_draw_text_utf8_rotated(win, font, x, y, angle_deg, anchor_x, anchor_y, text, color)` | `examples/nui_gfx_text_rotated_test.c` (10 checks) |
 | 3 | Fuente de respaldo: los documentos en chino salían como cajas `.notdef` | `feat/font-fallback` | `nui_gfx_set_font_fallback`, `nui_gfx_font_has_glyph`, `nui_gfx_load_fallback_font` | `examples/nui_gfx_font_fallback_test.c` (8 checks) |
+| 3b | Tamaño de fuente em: los documentos dan el tamaño en puntos = cuadro em, y `nui_gfx_load_font` toma alto ascent−descent (con Segoe UI el texto salía ~25 % más chico de lo pedido) | `feat/font-em-size` | `nui_gfx_load_font_em(path, em_px)`, `nui_gfx_load_fallback_font_em(em_px)` | `examples/nui_gfx_font_em_test.c` (7 checks) |
 
 `feat/diagram-editor` junta las tres (más este documento) y es la que usa
 el editor. Con las tres juntas: los 16 tests headless de

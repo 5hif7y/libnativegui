@@ -27,6 +27,11 @@ void nui_gfx_fill_rect(NuiWindow* win, int x, int y, int w, int h, uint32_t colo
 // Font rendering
 typedef struct NuiFont NuiFont;
 NuiFont* nui_gfx_load_font(const char* font_path, float font_size);
+// Like nui_gfx_load_font, but em_px is the em size (what documents and
+// most toolkits call the font size: "12 px" = 12 px em square). The font is
+// loaded at the ascent - descent height that gives that em. No fallback list:
+// NULL if font_path cannot be read.
+NuiFont* nui_gfx_load_font_em(const char* font_path, float em_px);
 void nui_gfx_free_font(NuiFont* font);
 void nui_gfx_draw_text(NuiWindow* win, NuiFont* font, int x, int y, const wchar_t* text, uint32_t color);
 void nui_gfx_measure_text(NuiFont* font, const wchar_t* text, int* width, int* height);
@@ -90,6 +95,8 @@ int nui_gfx_font_has_glyph(NuiFont* font, uint32_t codepoint);
 // WenQuanYi, Droid Fallback, DejaVu on Unix) at font_size, with
 // stb_truetype, or NULL.
 NuiFont* nui_gfx_load_fallback_font(float font_size);
+// nui_gfx_load_fallback_font with an em size (see nui_gfx_load_font_em).
+NuiFont* nui_gfx_load_fallback_font_em(float em_px);
 
 // Clip rectangle for every drawing call except nui_gfx_clear (which always
 // fills the whole backbuffer). It is intersected with the window at draw
