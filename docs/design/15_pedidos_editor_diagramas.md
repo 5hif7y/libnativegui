@@ -1,0 +1,51 @@
+# Pedidos de un editor de diagramas
+
+Escrito mientras se usaba la librería (`main`, `dcc0caf`) en un editor de
+diagramas escrito en Odin (bindings propios en `src/nui`):
+
+- ventana con ribbon estilo Office (pestañas, grupos, botones grandes y chicos,
+  backstage), construido con `nui_ui_interact` + `nui_gfx`;
+- canvas que dibuja páginas con shapes vectoriales: paths con arcos y Bézier,
+  rellenos, conectores con flechas, texto por shape;
+- diagramas P&ID de prueba (refrigeración, hidroponía, refinería de bauxita
+  y fundición de aluminio), que exigen líneas punteadas, etiquetas rotadas y
+  texto en varios idiomas.
+
+## 1. Implementado en ramas `feat/*` (este pedido)
+
+| # | Necesidad | Rama | API | Test |
+|---|---|---|---|---|
+| 1 | Líneas de señal / patrones de línea (`LinePattern`): guiones, puntos, guión-punto que continúen a través de los vértices | `feat/dashed-polyline` | `nui_gfx_draw_polyline_aa(win, xy, n, thickness, color, dash, dash_count, dash_offset)` | `examples/nui_gfx_polyline_test.c` (19 checks) |
+| 2 | Texto rotado: etiquetas verticales de swimlanes, rótulos sobre tramos verticales de tubería, shapes con `Angle` | `feat/rotated-text` | `nui_gfx_draw_text_utf8_rotated(win, font, x, y, angle_deg, anchor_x, anchor_y, text, color)` | `examples/nui_gfx_text_rotated_test.c` (10 checks) |
+| 3 | Fuente de respaldo: los documentos en chino salían como cajas `.notdef` | `feat/font-fallback` | `nui_gfx_set_font_fallback`, `nui_gfx_font_has_glyph`, `nui_gfx_load_fallback_font` | `examples/nui_gfx_font_fallback_test.c` (8 checks) |
+
+`feat/diagram-editor` junta las tres (más este documento) y es la que usa
+el editor. Con las tres juntas: los 16 tests headless de
+`ctest -LE visible` pasan en Windows (MSVC). No se probó en X11.
+
+Notas de diseño:
+
+- **Polilínea**: cada tramo dibujado es un segmento con extremos redondos
+  (`nui_gfx_draw_line_aa`), así que las uniones son redondas; con color
+  translúcido la unión se mezcla dos veces. Un guión de largo 0 es un punto.
+- **Texto rotado**: rasteriza la línea en un canvas (sirve para stb_truetype
+  y FreeType por igual) y la remuestrea con bilineal; positivo = horario en
+  pantalla. Coste: un canvas temporal por llamada (un cache por string sería
+  la mejora natural si se usa mucho).
+- **Fallback**: sólo en el camino stb_truetype; una fuente FreeType ignora su
+  fallback por ahora (con HarfBuzz habría que segmentar en runs por fuente).
+  La cadena se recorre por carácter; el kerning sólo aplica entre glifos de
+  la misma fuente.
+
+## 2. Lo que todavía falta (resuelto del lado de la app o pendiente)
+
+| # | Necesidad | Workaround en el editor | Propuesta |
+|---|---|---|---|
+| 4 | Uniones y remates de línea (miter/bevel, butt/square) | uniones redondas | parámetro `join`/`cap` en la polilínea |
+| 5 | Relleno con gradiente y transparencia por shape (`FillFormat` Gradient) | color sólido | `nui_gfx_fill_polygon_gradient` (lineal/radial) |
+| 6 | Arcos y Bézier como primitivas | se teselan en Odin | `nui_gfx_path_*` (move/line/cubic/arc + fill/stroke) |
+| 7 | Tooltips | — | `nui_ui_tooltip(ui, rect, text)` |
+| 8 | Popups anclados a un rect (galerías, split buttons, menú de color) | `nui_wsi_show_popup_menu` en el puntero | `nui_ui_begin_popup_at(ui, id, anchor_rect)` |
+| 9 | Key tips (Alt + letra) para el ribbon | — | evento de Alt suelto + overlay de letras |
+| 10 | Repintado parcial / GPU para páginas grandes con zoom | repintado completo por software | rect sucio en `nui_wsi_present`, o `nui_rhi2d` |
+| 11 | FreeType + fallback | — | ver nota de la tabla 1 |

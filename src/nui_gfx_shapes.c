@@ -254,6 +254,56 @@ void nui_gfx_draw_line_aa(NuiWindow* win, float x1f, float y1f, float x2f, float
     }
 }
 
+void nui_gfx_draw_polyline_aa(NuiWindow* win, const float* xy, int n, float thickness, uint32_t color,
+                              const float* dash, int dash_count, float dash_offset) {
+    if (!win || !win->backbuffer || !xy || n < 2 || ((color >> 24) & 0xFF) == 0) return;
+    // Pattern: odd counts repeat (SVG); a pattern summing to ~0 means solid.
+    float pat[32];
+    int np = 0;
+    float total = 0;
+    if (dash && dash_count > 0) {
+        int reps = (dash_count % 2) ? 2 : 1;
+        for (int r = 0; r < reps; r++)
+            for (int i = 0; i < dash_count && np < 32; i++) {
+                float d = dash[i] > 0 ? dash[i] : 0;
+                pat[np++] = d;
+                total += d;
+            }
+        if (np % 2) np--; // keep on/off pairs after truncation
+    }
+    if (np == 0 || total < 0.01f) {
+        for (int i = 0; i + 1 < n; i++)
+            nui_gfx_draw_line_aa(win, xy[2 * i], xy[2 * i + 1], xy[2 * i + 2], xy[2 * i + 3], thickness, color);
+        return;
+    }
+    // Where the pattern starts: element k with `left` px remaining.
+    float off = fmodf(dash_offset, total);
+    if (off < 0) off += total;
+    int k = 0;
+    while (off > 0 && off >= pat[k]) { off -= pat[k]; k = (k + 1) % np; }
+    float left = pat[k] - off;
+    for (int i = 0; i + 1 < n; i++) {
+        float ax = xy[2 * i], ay = xy[2 * i + 1], bx = xy[2 * i + 2], by = xy[2 * i + 3];
+        float len = sqrtf((bx - ax) * (bx - ax) + (by - ay) * (by - ay));
+        float pos = 0;
+        while (pos < len) {
+            float step = left < len - pos ? left : len - pos;
+            if (k % 2 == 0 && pat[k] == 0) { // zero-length dash: a round dot
+                float t = pos / len;
+                nui_gfx_draw_line_aa(win, ax + (bx - ax) * t, ay + (by - ay) * t,
+                                     ax + (bx - ax) * t, ay + (by - ay) * t, thickness, color);
+            } else if (k % 2 == 0 && step > 0) {
+                float t0 = pos / len, t1 = (pos + step) / len;
+                nui_gfx_draw_line_aa(win, ax + (bx - ax) * t0, ay + (by - ay) * t0,
+                                     ax + (bx - ax) * t1, ay + (by - ay) * t1, thickness, color);
+            }
+            pos += step;
+            left -= step;
+            if (left <= 1e-4f) { k = (k + 1) % np; left = pat[k]; }
+        }
+    }
+}
+
 // Even-odd fill of a polygon given as n points (xy = x0, y0, x1, y1, ...;
 // closed implicitly), anti-aliased: 4 sub-scanlines per row and fractional
 // span ends give each pixel its covered fraction. Honours the clip rect.

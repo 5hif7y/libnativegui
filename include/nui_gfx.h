@@ -67,6 +67,29 @@ void nui_gfx_get_font_metrics(NuiFont* font, int* ascent, int* descent, int* lin
 // UTF-8 variants of DrawText / MeasureText.
 void nui_gfx_draw_text_utf8(NuiWindow* win, NuiFont* font, int x, int y, const char* text, uint32_t color);
 void nui_gfx_measure_text_utf8(NuiFont* font, const char* text, int* width, int* height);
+// Rotated UTF-8 text (one line). The text box is the one
+// nui_gfx_draw_text_utf8 fills (measured width x line height); its point at
+// fractions (anchor_x, anchor_y) of the box (0,0 = top-left, 0.5,0.5 =
+// center) is placed at (x, y) and the box is rotated about it by angle_deg,
+// clockwise on screen. Anti-aliased (bilinear), works with either text
+// backend, honours the clip rect. angle 0 matches nui_gfx_draw_text_utf8
+// up to sub-pixel placement.
+void nui_gfx_draw_text_utf8_rotated(NuiWindow* win, NuiFont* font, float x, float y, float angle_deg,
+                                    float anchor_x, float anchor_y, const char* text, uint32_t color);
+// Font fallback: characters font has no glyph for are drawn (and measured)
+// with the first font of its fallback chain that has one (each font may have
+// its own fallback; chains are followed up to 8 fonts). The fallback is not
+// owned: free it after the fonts that use it. Glyphs share font's baseline;
+// sizes are each font's own (load the fallback at the same size). Applies
+// to stb_truetype fonts; a FreeType font ignores its fallback for now.
+void nui_gfx_set_font_fallback(NuiFont* font, NuiFont* fallback);
+// 1 if font has a glyph for codepoint (always 1 for FreeType fonts).
+int nui_gfx_font_has_glyph(NuiFont* font, uint32_t codepoint);
+// Loads the first system font found with wide coverage (CJK first:
+// Microsoft YaHei, SimSun, Yu Gothic, Malgun on Windows; Noto Sans CJK,
+// WenQuanYi, Droid Fallback, DejaVu on Unix) at font_size, with
+// stb_truetype, or NULL.
+NuiFont* nui_gfx_load_fallback_font(float font_size);
 
 // Clip rectangle for every drawing call except nui_gfx_clear (which always
 // fills the whole backbuffer). It is intersected with the window at draw
@@ -83,6 +106,14 @@ void nui_gfx_fill_circle(NuiWindow* win, int cx, int cy, int radius, uint32_t co
 void nui_gfx_draw_line_aa(NuiWindow* win, float x1, float y1, float x2, float y2, float thickness, uint32_t color);
 // Even-odd, anti-aliased polygon fill; xy = n points as x0, y0, x1, y1, ...
 void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color);
+// Open polyline through n points (xy as above), anti-aliased, thickness in
+// px. dash: lengths in px alternating drawn, gap, drawn, gap... (an odd
+// count is repeated, as in SVG); NULL or dash_count 0 = solid. The pattern
+// runs on across vertices, starting dash_offset px into it. Each drawn
+// piece is a round-capped segment, so joins are round; with a translucent
+// color the overlap at a join is blended twice.
+void nui_gfx_draw_polyline_aa(NuiWindow* win, const float* xy, int n, float thickness, uint32_t color,
+                              const float* dash, int dash_count, float dash_offset);
 // Draws an image tinted: every pixel's RGB is replaced by tint's RGB and
 // its alpha multiplied by tint's alpha (monochrome icons in any color).
 void nui_gfx_draw_image_tinted(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, int dh, uint32_t tint);

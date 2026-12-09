@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 // Definition of nui__gfx_glyph
 typedef struct {
@@ -22,6 +23,7 @@ struct NuiFont {
     float scale;
     int ascent, descent, line_gap;
     nui__gfx_glyph ascii_cache[128];
+    NuiFont* fallback; // nui_gfx_set_font_fallback (not owned)
 #ifdef NUI_GFX_USE_FREETYPE
     nui__gfx_ft_font* ft; // set: FreeType draws this font (nui_gfx_text_ft.c), stb is unused
 #endif
@@ -230,6 +232,22 @@ void nui_gfx_free_font(NuiFont* font) {
     free(font);
 }
 
+// Font that draws codepoint: font itself, or the first font of its
+// fallback chain (stb_truetype fonts only) that has a glyph for it.
+#define NUI__GFX_FALLBACK_DEPTH 8
+static NuiFont* font_for_codepoint(NuiFont* font, int codepoint) {
+    if (codepoint < 128 || !font->fallback) return font;
+    if (stbtt_FindGlyphIndex(&font->info, codepoint)) return font;
+    NuiFont* f = font->fallback;
+    for (int depth = 0; f && depth < NUI__GFX_FALLBACK_DEPTH; depth++, f = f->fallback) {
+#ifdef NUI_GFX_USE_FREETYPE
+        if (f->ft) continue;
+#endif
+        if (stbtt_FindGlyphIndex(&f->info, codepoint)) return f;
+    }
+    return font;
+}
+
 static nui__gfx_glyph get_glyph(NuiFont* font, int codepoint, int* needs_free) {
     *needs_free = 0;
     if (codepoint >= 32 && codepoint < 128) {
@@ -279,8 +297,9 @@ static void text_draw_cps(NuiWindow* win, NuiFont* font, int x, int y, const uin
         // Nothing left to draw past the right edge of the drawable area.
         if (cur_x > bx2) break;
 
+        NuiFont* gf = font_for_codepoint(font, codepoint);
         int needs_free = 0;
-        nui__gfx_glyph glyph = get_glyph(font, codepoint, &needs_free);
+        nui__gfx_glyph glyph = get_glyph(gf, codepoint, &needs_free);
 
         int draw_x = cur_x + glyph.xoff;
         int draw_y = base_y + glyph.yoff;
@@ -323,13 +342,13 @@ static void text_draw_cps(NuiWindow* win, NuiFont* font, int x, int y, const uin
 
         // Advance horizontal cursor
         int advance, lsb;
-        stbtt_GetCodepointHMetrics(&font->info, codepoint, &advance, &lsb);
-        cur_x += (int)(advance * font->scale);
+        stbtt_GetCodepointHMetrics(&gf->info, codepoint, &advance, &lsb);
+        cur_x += (int)(advance * gf->scale);
 
-        // Apply kerning
-        if (i + 1 < n) {
-            int kern = stbtt_GetCodepointKernAdvance(&font->info, codepoint, (int)cps[i + 1]);
-            cur_x += (int)(kern * font->scale);
+        // Apply kerning (only between glyphs of the same font)
+        if (i + 1 < n && font_for_codepoint(font, (int)cps[i + 1]) == gf) {
+            int kern = stbtt_GetCodepointKernAdvance(&gf->info, codepoint, (int)cps[i + 1]);
+            cur_x += (int)(kern * gf->scale);
         }
 
         if (needs_free && glyph.pixels) {
@@ -353,13 +372,14 @@ static void text_measure_cps(NuiFont* font, const uint32_t* cps, int n, int* wid
             continue;
         }
 
+        NuiFont* gf = font_for_codepoint(font, codepoint);
         int advance, lsb;
-        stbtt_GetCodepointHMetrics(&font->info, codepoint, &advance, &lsb);
-        cur_x += (int)(advance * font->scale);
+        stbtt_GetCodepointHMetrics(&gf->info, codepoint, &advance, &lsb);
+        cur_x += (int)(advance * gf->scale);
 
-        if (i + 1 < n) {
-            int kern = stbtt_GetCodepointKernAdvance(&font->info, codepoint, (int)cps[i + 1]);
-            cur_x += (int)(kern * font->scale);
+        if (i + 1 < n && font_for_codepoint(font, (int)cps[i + 1]) == gf) {
+            int kern = stbtt_GetCodepointKernAdvance(&gf->info, codepoint, (int)cps[i + 1]);
+            cur_x += (int)(kern * gf->scale);
         }
     }
 
@@ -462,6 +482,111 @@ void nui_gfx_measure_text_utf8(NuiFont* font, const char* text, int* width, int*
     uint32_t* cps = cps_from_utf8(text, stack, &n);
     text_measure_cps(font, cps, n, width, height);
     if (cps != stack) free(cps);
+}
+
+// Rotated text: the line is rendered white on black into a canvas (any
+// text backend), whose red channel is then the coverage mask; each target
+// pixel is mapped back into the mask and sampled bilinearly.
+void nui_gfx_draw_text_utf8_rotated(NuiWindow* win, NuiFont* font, float x, float y, float angle_deg,
+                                    float anchor_x, float anchor_y, const char* text, uint32_t color) {
+    if (!win || !win->backbuffer || !font || !text || !text[0] || ((color >> 24) & 0xFF) == 0) return;
+    int tw = 0, th = 0;
+    nui_gfx_measure_text_utf8(font, text, &tw, &th);
+    if (tw <= 0 || th <= 0) return;
+    const int pad = 2; // glyphs may overhang the advance box a little
+    int mw = tw + 2 * pad, mh = th + 2 * pad;
+    NuiWindow* mask = nui_gfx_create_canvas(mw, mh);
+    if (!mask) return;
+    nui_gfx_draw_text_utf8(mask, font, pad, pad, text, 0xFFFFFFFF);
+
+    // Mask point (u, v) -> screen: rotate (u - pad - ax*tw, v - pad - ay*th) and add (x, y).
+    float rad = angle_deg * 3.14159265358979f / 180.0f;
+    float c = cosf(rad), s = sinf(rad);
+    float ou = pad + anchor_x * (float)tw, ov = pad + anchor_y * (float)th;
+    float minx = 1e30f, miny = 1e30f, maxx = -1e30f, maxy = -1e30f;
+    for (int k = 0; k < 4; k++) {
+        float u = (k & 1) ? (float)mw : 0.0f, v = (k & 2) ? (float)mh : 0.0f;
+        float du = u - ou, dv = v - ov;
+        float sx = x + du * c - dv * s, sy = y + du * s + dv * c;
+        if (sx < minx) minx = sx;
+        if (sx > maxx) maxx = sx;
+        if (sy < miny) miny = sy;
+        if (sy > maxy) maxy = sy;
+    }
+    int bx1, by1, bx2, by2;
+    if (nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) {
+        int x0 = (int)floorf(minx), x1 = (int)ceilf(maxx), y0 = (int)floorf(miny), y1 = (int)ceilf(maxy);
+        if (x0 < bx1) x0 = bx1;
+        if (y0 < by1) y0 = by1;
+        if (x1 > bx2) x1 = bx2;
+        if (y1 > by2) y1 = by2;
+        for (int py = y0; py < y1; py++) {
+            uint32_t* row = win->backbuffer + (size_t)py * win->width;
+            for (int px = x0; px < x1; px++) {
+                // Inverse rotation of the pixel center, minus the half-texel
+                // so (u, v) addresses texel centers.
+                float dx = (float)px + 0.5f - x, dy = (float)py + 0.5f - y;
+                float u = ou + dx * c + dy * s - 0.5f;
+                float v = ov - dx * s + dy * c - 0.5f;
+                if (u <= -1.0f || v <= -1.0f || u >= (float)mw || v >= (float)mh) continue;
+                int iu = (int)floorf(u), iv = (int)floorf(v);
+                float fu = u - (float)iu, fv = v - (float)iv;
+                float acc = 0;
+                for (int k = 0; k < 4; k++) {
+                    int su = iu + (k & 1), sv = iv + (k >> 1);
+                    if (su < 0 || sv < 0 || su >= mw || sv >= mh) continue;
+                    float wgt = ((k & 1) ? fu : 1.0f - fu) * ((k >> 1) ? fv : 1.0f - fv);
+                    acc += wgt * (float)((mask->backbuffer[(size_t)sv * mw + su] >> 16) & 0xFF);
+                }
+                unsigned cov = (unsigned)(acc + 0.5f);
+                if (cov > 255) cov = 255;
+                if (cov) nui__gfx_blend_pixel(&row[px], color, cov);
+            }
+        }
+    }
+    nui_gfx_free_canvas(mask);
+}
+
+void nui_gfx_set_font_fallback(NuiFont* font, NuiFont* fallback) {
+    if (!font || font == fallback) return;
+    font->fallback = fallback;
+}
+
+int nui_gfx_font_has_glyph(NuiFont* font, uint32_t codepoint) {
+    if (!font) return 0;
+#ifdef NUI_GFX_USE_FREETYPE
+    if (font->ft) return 1; // not queried for FreeType fonts
+#endif
+    return stbtt_FindGlyphIndex(&font->info, (int)codepoint) != 0;
+}
+
+NuiFont* nui_gfx_load_fallback_font(float font_size) {
+    static const char* const paths[] = {
+#ifdef _WIN32
+        "C:/Windows/Fonts/msyh.ttc",     // Microsoft YaHei: Chinese (+ Latin)
+        "C:/Windows/Fonts/msyh.ttf",
+        "C:/Windows/Fonts/simsun.ttc",
+        "C:/Windows/Fonts/YuGothM.ttc",  // Japanese
+        "C:/Windows/Fonts/msgothic.ttc",
+        "C:/Windows/Fonts/malgun.ttf",   // Korean
+        "C:/Windows/Fonts/seguisym.ttf", // symbols
+#else
+        "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/google-noto-cjk/NotoSansCJK-Regular.ttc",
+        "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
+        "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+#endif
+    };
+    for (size_t i = 0; i < sizeof(paths) / sizeof(paths[0]); i++) {
+        size_t len = 0;
+        unsigned char* data = load_file(paths[i], &len);
+        if (!data) continue;
+        NuiFont* f = font_from_buffer(data, len, font_size, NUI__GFX_TEXT_STB);
+        if (f) return f;
+    }
+    return NULL;
 }
 
 void nui_gfx_get_font_metrics(NuiFont* font, int* ascent, int* descent, int* line_height) {
