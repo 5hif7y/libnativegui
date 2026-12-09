@@ -83,6 +83,14 @@ void nui_gfx_fill_circle(NuiWindow* win, int cx, int cy, int radius, uint32_t co
 void nui_gfx_draw_line_aa(NuiWindow* win, float x1, float y1, float x2, float y2, float thickness, uint32_t color);
 // Even-odd, anti-aliased polygon fill; xy = n points as x0, y0, x1, y1, ...
 void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color);
+// Open polyline through n points (xy as above), anti-aliased, thickness in
+// px. dash: lengths in px alternating drawn, gap, drawn, gap... (an odd
+// count is repeated, as in SVG); NULL or dash_count 0 = solid. The pattern
+// runs on across vertices, starting dash_offset px into it. Each drawn
+// piece is a round-capped segment, so joins are round; with a translucent
+// color the overlap at a join is blended twice.
+void nui_gfx_draw_polyline_aa(NuiWindow* win, const float* xy, int n, float thickness, uint32_t color,
+                              const float* dash, int dash_count, float dash_offset);
 // Draws an image tinted: every pixel's RGB is replaced by tint's RGB and
 // its alpha multiplied by tint's alpha (monochrome icons in any color).
 void nui_gfx_draw_image_tinted(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, int dh, uint32_t tint);
