@@ -114,6 +114,20 @@ void nui_ui_end_scroll(NuiUiContext* ui);
 // Scroll position of a scroll area, in pixels (set it to jump).
 int  nui_ui_get_scroll(NuiUiContext* ui, const char* id);
 void nui_ui_set_scroll(NuiUiContext* ui, const char* id, int y);
+// Requests that [y, y + h) be scrolled into view on the scroll area / table id
+// once its current content height is known (safe even right after growth).
+void nui_ui_scroll_into_view(NuiUiContext* ui, const char* id, int y, int h);
+
+// 2D scrollable viewport (H+V scrollbars, wheel + Shift/H-wheel). Clips to
+// the visible viewport (written to *viewport if non-NULL) and clamps scroll_x/y.
+void nui_ui_begin_scroll_2d(NuiUiContext* ui, const char* id, NuiUiRect r,
+                            int content_w, int content_h, int* scroll_x, int* scroll_y,
+                            NuiUiRect* viewport);
+void nui_ui_end_scroll_2d(NuiUiContext* ui);
+
+// True if keycode was pressed this frame with at least mod_mask modifiers held
+// (and no text input currently owns keyboard focus unless ignored by caller).
+int  nui_ui_key_pressed(NuiUiContext* ui, int keycode, int mod_mask);
 
 // Text.
 #define NUI_UI_ALIGN_LEFT   0
@@ -283,6 +297,8 @@ int  nui_ui_table_row(NuiUiContext* ui, int row, int selected);
 NuiUiRect nui_ui_table_cell(NuiUiContext* ui, int col);
 // Text in a cell of the current row, aligned as its column; color 0 = theme text.
 void nui_ui_table_text(NuiUiContext* ui, int col, const char* text, uint32_t color);
+// Returns the column index whose header was clicked this frame, or -1.
+int  nui_ui_table_header_clicked(NuiUiContext* ui);
 void nui_ui_end_table(NuiUiContext* ui);
 
 // Multi-line text editor in the next cell (set its height with nui_ui_row)
