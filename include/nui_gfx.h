@@ -64,6 +64,8 @@ NuiImage* nui_gfx_create_image(int w, int h, const uint32_t* pixels);
 // Free it with nui_gfx_free_canvas, not nui_wsi_destroy_window.
 NuiWindow* nui_gfx_create_canvas(int width, int height);
 void nui_gfx_free_canvas(NuiWindow* canvas);
+// Writes the window or canvas backbuffer as an RGB PNG file. Returns 1 on success.
+int nui_gfx_save_png(NuiWindow* win, const char* filepath);
 
 // Fonts from memory (the buffer is copied).
 NuiFont* nui_gfx_load_font_from_memory(const unsigned char* data, int len, float font_size);

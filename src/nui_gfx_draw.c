@@ -1174,6 +1174,122 @@ void nui_gfx_free_canvas(NuiWindow* canvas) {
     free(canvas);
 }
 
+static void png_put_be32(unsigned char* p, uint32_t v) {
+    p[0] = (unsigned char)((v >> 24) & 0xFF);
+    p[1] = (unsigned char)((v >> 16) & 0xFF);
+    p[2] = (unsigned char)((v >> 8) & 0xFF);
+    p[3] = (unsigned char)(v & 0xFF);
+}
+
+static uint32_t png_crc32_update(uint32_t crc, const unsigned char* buf, size_t len) {
+    static uint32_t table[256];
+    static int init = 0;
+    if (!init) {
+        for (uint32_t n = 0; n < 256; n++) {
+            uint32_t c = n;
+            for (int k = 0; k < 8; k++) c = (c & 1u) ? (0xEDB88320u ^ (c >> 1)) : (c >> 1);
+            table[n] = c;
+        }
+        init = 1;
+    }
+    for (size_t i = 0; i < len; i++) crc = table[(crc ^ buf[i]) & 0xFFu] ^ (crc >> 8);
+    return crc;
+}
+
+static int png_write_chunk(FILE* f, const char type[4], const unsigned char* data, uint32_t len) {
+    unsigned char hdr[8];
+    png_put_be32(hdr, len);
+    memcpy(hdr + 4, type, 4);
+    if (fwrite(hdr, 1, 8, f) != 8) return 0;
+    if (len > 0 && fwrite(data, 1, len, f) != len) return 0;
+    uint32_t crc = 0xFFFFFFFFu;
+    crc = png_crc32_update(crc, (const unsigned char*)type, 4);
+    if (len > 0) crc = png_crc32_update(crc, data, len);
+    crc ^= 0xFFFFFFFFu;
+    unsigned char cbuf[4];
+    png_put_be32(cbuf, crc);
+    return fwrite(cbuf, 1, 4, f) == 4;
+}
+
+int nui_gfx_save_png(NuiWindow* win, const char* filepath) {
+    if (!win || !win->backbuffer || win->width <= 0 || win->height <= 0 || !filepath || !*filepath) return 0;
+    uint32_t w = (uint32_t)win->width, h = (uint32_t)win->height;
+    size_t row_bytes = 1 + (size_t)w * 3;
+    if (row_bytes > ((size_t)-1) / h) return 0;
+    size_t raw_len = row_bytes * (size_t)h;
+    unsigned char* raw = (unsigned char*)malloc(raw_len);
+    if (!raw) return 0;
+
+    uint32_t s1 = 1, s2 = 0;
+    for (uint32_t y = 0; y < h; y++) {
+        unsigned char* dst = raw + (size_t)y * row_bytes;
+        const uint32_t* src = win->backbuffer + (size_t)y * w;
+        dst[0] = 0; // filter None
+        for (uint32_t x = 0; x < w; x++) {
+            uint32_t p = src[x];
+            dst[1 + x * 3 + 0] = (unsigned char)((p >> 16) & 0xFF);
+            dst[1 + x * 3 + 1] = (unsigned char)((p >> 8) & 0xFF);
+            dst[1 + x * 3 + 2] = (unsigned char)(p & 0xFF);
+        }
+        for (size_t i = 0; i < row_bytes; i++) {
+            s1 += dst[i];
+            if (s1 >= 65521u) s1 -= 65521u;
+            s2 += s1;
+            if (s2 >= 65521u) s2 -= 65521u;
+        }
+    }
+
+    size_t nblocks = (raw_len + 65534) / 65535;
+    if (nblocks == 0) nblocks = 1;
+    size_t zlen = 2 + nblocks * 5 + raw_len + 4;
+    unsigned char* zbuf = (unsigned char*)malloc(zlen);
+    if (!zbuf) { free(raw); return 0; }
+    size_t zp = 0;
+    zbuf[zp++] = 0x78; // CMF: deflate, 32K window
+    zbuf[zp++] = 0x01; // FLG: no dict, check bits valid (0x7801 % 31 == 0)
+    size_t off = 0;
+    while (off < raw_len || off == 0) {
+        size_t chunk = raw_len - off;
+        if (chunk > 65535) chunk = 65535;
+        int is_last = (off + chunk >= raw_len) ? 1 : 0;
+        uint16_t len16 = (uint16_t)chunk;
+        uint16_t nlen16 = (uint16_t)(~len16);
+        zbuf[zp++] = (unsigned char)is_last;
+        zbuf[zp++] = (unsigned char)(len16 & 0xFF);
+        zbuf[zp++] = (unsigned char)((len16 >> 8) & 0xFF);
+        zbuf[zp++] = (unsigned char)(nlen16 & 0xFF);
+        zbuf[zp++] = (unsigned char)((nlen16 >> 8) & 0xFF);
+        if (chunk > 0) {
+            memcpy(zbuf + zp, raw + off, chunk);
+            zp += chunk;
+            off += chunk;
+        }
+        if (is_last) break;
+    }
+    png_put_be32(zbuf + zp, (s2 << 16) | s1);
+    zp += 4;
+    free(raw);
+
+    FILE* f = fopen(filepath, "wb");
+    if (!f) { free(zbuf); return 0; }
+    static const unsigned char sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
+    int ok = (fwrite(sig, 1, 8, f) == 8);
+    unsigned char ihdr[13];
+    png_put_be32(ihdr + 0, w);
+    png_put_be32(ihdr + 4, h);
+    ihdr[8] = 8; // bit depth
+    ihdr[9] = 2; // color type: RGB
+    ihdr[10] = 0;
+    ihdr[11] = 0;
+    ihdr[12] = 0;
+    if (ok) ok = png_write_chunk(f, "IHDR", ihdr, 13);
+    if (ok) ok = png_write_chunk(f, "IDAT", zbuf, (uint32_t)zp);
+    if (ok) ok = png_write_chunk(f, "IEND", NULL, 0);
+    if (fclose(f) != 0) ok = 0;
+    free(zbuf);
+    return ok;
+}
+
 NuiImage* nui_gfx_create_image(int w, int h, const uint32_t* pixels) {
     if (w <= 0 || h <= 0) return NULL;
     NuiImage* img = (NuiImage*)malloc(sizeof(NuiImage));
