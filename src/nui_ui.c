@@ -2423,3 +2423,315 @@ int nui_ui_text_area(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf) {
     }
     return result;
 }
+
+/* ---- virtualized read-only code view (feat/ui-code-view) ------------------- */
+
+static void cv_draw_colored_line(NuiUiContext* ui, NuiFont* f, int x0, int y,
+                                 const char* text, int text_len,
+                                 const NuiUiCodeSpan* spans, int span_count) {
+    if (text_len <= 0) return;
+    if (!spans || span_count <= 0) {
+        nui_gfx_draw_text_utf8(ui->win, f, x0, y, text, ui->t.text);
+        return;
+    }
+    char seg[TA_LINE_MAX];
+    int pos = 0;
+    for (int i = 0; i <= span_count; i++) {
+        int s_start = (i < span_count) ? spans[i].start : text_len;
+        int s_len   = (i < span_count) ? spans[i].len   : 0;
+        uint32_t s_col = (i < span_count && spans[i].color) ? spans[i].color : ui->t.text;
+        if (s_start < pos) {
+            int cut = pos - s_start;
+            s_start = pos;
+            s_len -= cut;
+        }
+        if (s_start > text_len) s_start = text_len;
+        if (s_start > pos) {
+            int glen = imin(s_start - pos, TA_LINE_MAX - 1);
+            memcpy(seg, text + pos, (size_t)glen);
+            seg[glen] = 0;
+            int sx = x0 + ta_x(f, text, pos);
+            nui_gfx_draw_text_utf8(ui->win, f, sx, y, seg, ui->t.text);
+            pos = s_start;
+        }
+        if (i < span_count && s_len > 0) {
+            int clen = imin(s_len, text_len - s_start);
+            if (clen > TA_LINE_MAX - 1) clen = TA_LINE_MAX - 1;
+            if (clen > 0) {
+                memcpy(seg, text + s_start, (size_t)clen);
+                seg[clen] = 0;
+                int sx = x0 + ta_x(f, text, s_start);
+                nui_gfx_draw_text_utf8(ui->win, f, sx, y, seg, s_col);
+                pos = s_start + clen;
+            }
+        }
+    }
+}
+
+static void cv_copy_selection(NuiUiContext* ui, int line_count,
+                              NuiUiCodeGetLineFn get_line, void* user_data,
+                              int sl, int sc, int el, int ec) {
+    if (sl < 0 || el < 0 || line_count <= 0) return;
+    if (sl > el || (sl == el && sc > ec)) {
+        int tl = sl, tc = sc; sl = el; sc = ec; el = tl; ec = tc;
+    }
+    if (sl == el && sc == ec) return;
+    if (sl < 0) sl = 0;
+    if (el >= line_count) el = line_count - 1;
+    size_t cap = 4096, len = 0;
+    char* buf = (char*)malloc(cap);
+    if (!buf) return;
+    for (int k = sl; k <= el; k++) {
+        NuiUiCodeLine ln;
+        memset(&ln, 0, sizeof(ln));
+        if (!get_line(k, &ln, user_data) || !ln.text) continue;
+        int n = (int)strlen(ln.text);
+        int a = (k == sl) ? imin(imax(sc, 0), n) : 0;
+        int b = (k == el) ? imin(imax(ec, 0), n) : n;
+        int take = imax(0, b - a);
+        size_t need = len + (size_t)take + 2;
+        if (need > cap) {
+            while (cap < need) cap *= 2;
+            char* nb = (char*)realloc(buf, cap);
+            if (!nb) { free(buf); return; }
+            buf = nb;
+        }
+        if (take > 0) { memcpy(buf + len, ln.text + a, (size_t)take); len += (size_t)take; }
+        if (k < el) buf[len++] = '\n';
+    }
+    buf[len] = 0;
+    nui_wsi_set_clipboard_text(ui->win, buf);
+    free(buf);
+}
+
+int nui_ui_code_view(NuiUiContext* ui, const char* id_str, NuiUiRect r,
+                     int line_count, NuiUiCodeGetLineFn get_line, void* user_data,
+                     const NuiUiCodeViewOpts* opts) {
+    if (!ui || !get_line || r.w <= 0 || r.h <= 0) return -1;
+    if (line_count < 0) line_count = 0;
+    NuiUiId id = nui_ui_get_id(ui, id_str);
+    NuiFont* f = (opts && opts->font) ? opts->font : ui->font;
+    int a, d, lh = 16;
+    nui_gfx_get_font_metrics(f, &a, &d, &lh);
+    if (lh < 1) lh = 1;
+
+    int gutter_w = (opts && opts->gutter_width > 0) ? opts->gutter_width : 0;
+    int ln_w = 0;
+    if (opts && opts->show_line_numbers) {
+        int digits = 2, n = line_count > 0 ? line_count : 1;
+        while (n >= 10) { digits++; n /= 10; }
+        char sample[32];
+        int p = 0;
+        for (int i = 0; i < digits && p < 30; i++) sample[p++] = '9';
+        sample[p] = 0;
+        ln_w = text_w(f, sample) + 14;
+    }
+
+    int sbw = ui->t.scrollbar_width;
+    int bar = sbw + 4;
+    int content_h = line_count * lh;
+    int inner_h = imax(0, r.h - 2);
+    int vbar = content_h > inner_h;
+    int avail_w = imax(0, r.w - 2 - (vbar ? bar : 0));
+    int code_x0 = r.x + 1 + gutter_w + ln_w;
+    int code_w = imax(0, r.x + 1 + avail_w - code_x0);
+
+    ScrollSlot* sy_slot = scroll_slot(ui, id, 1);
+    ScrollSlot* sx_slot = scroll_slot(ui, id ^ 0xC0DE0001u, 1);
+    int sy_val = (opts && opts->scroll_y) ? *opts->scroll_y : sy_slot->offset;
+    int sx_val = (opts && opts->scroll_x) ? *opts->scroll_x : sx_slot->offset;
+
+    int hbar = (sx_slot->content_h > code_w && code_w > 0);
+    if (hbar && !vbar && content_h > inner_h - bar) {
+        vbar = 1;
+        avail_w = imax(0, r.w - 2 - bar);
+        code_w = imax(0, r.x + 1 + avail_w - code_x0);
+    }
+    int view_h = imax(0, inner_h - (hbar ? bar : 0));
+
+    if (opts && opts->scroll_to_line >= 0 && opts->scroll_to_line < line_count) {
+        int target_y = opts->scroll_to_line * lh - view_h / 3;
+        if (target_y < 0) target_y = 0;
+        sy_val = target_y;
+        ui->again = 1;
+    }
+
+    if (nui_ui_mouse_over(ui, r)) {
+        if (ui->hwheel) {
+            sx_val -= ui->hwheel * 48 / 120;
+            ui->hwheel = 0;
+            ui->again = 1;
+        }
+        if (ui->wheel) {
+            if (ui->mods & NUI_EVT_MOD_SHIFT) sx_val -= ui->wheel * 48 / 120;
+            else sy_val -= ui->wheel * lh * 3 / 120;
+            ui->wheel = 0;
+            ui->again = 1;
+        }
+    }
+
+    int max_sy = imax(0, content_h - view_h);
+    if (sy_val < 0) sy_val = 0;
+    if (sy_val > max_sy) sy_val = max_sy;
+
+    // Background
+    nui_gfx_fill_round_rect(ui->win, r.x, r.y, r.w, r.h, ui->t.radius, ui->t.panel);
+    if (gutter_w > 0) nui_gfx_fill_rect_blend(ui->win, r.x + 1, r.y + 1, gutter_w, view_h, with_alpha(ui->t.panel_alt, 0xA0));
+    if (ln_w > 0) nui_gfx_fill_rect_blend(ui->win, r.x + 1 + gutter_w, r.y + 1, ln_w, view_h, with_alpha(ui->t.panel_alt, 0x60));
+
+    NuiUiRect code_rect = rect_make(code_x0, r.y + 1, code_w, view_h);
+    int hovered = 0, held = 0, clicked_line = -1;
+    int clicked = nui_ui_interact(ui, id, code_rect, &hovered, &held);
+    if (hovered) ui->cursor = NUI_WSI_CURSOR_IBEAM;
+
+    int local_sl = -1, local_sc = 0, local_el = -1, local_ec = 0;
+    int* p_sl = (opts && opts->sel_start_line) ? opts->sel_start_line : &local_sl;
+    int* p_sc = (opts && opts->sel_start_col)  ? opts->sel_start_col  : &local_sc;
+    int* p_el = (opts && opts->sel_end_line)   ? opts->sel_end_line   : &local_el;
+    int* p_ec = (opts && opts->sel_end_col)    ? opts->sel_end_col    : &local_ec;
+
+    if (line_count > 0 && ((ui->pressed && ui->active == id) || held)) {
+        if (ui->pressed && ui->active == id) {
+            ui->focus = id;
+            ui->focus_kept = 1;
+            ui->again = 1;
+        }
+        int line_idx = (ui->my - (r.y + 1) + sy_val) / lh;
+        if (line_idx < 0) line_idx = 0;
+        if (line_idx >= line_count) line_idx = line_count - 1;
+        NuiUiCodeLine ln;
+        memset(&ln, 0, sizeof(ln));
+        int col = 0;
+        if (get_line(line_idx, &ln, user_data) && ln.text) {
+            int n = (int)strlen(ln.text);
+            col = ta_hit(f, ln.text, n, ui->mx - (code_x0 + 6) + sx_val);
+        }
+        if (ui->pressed && ui->active == id) {
+            if (!(ui->mods & NUI_EVT_MOD_SHIFT) || *p_sl < 0) { *p_sl = line_idx; *p_sc = col; }
+            *p_el = line_idx; *p_ec = col;
+            clicked_line = line_idx;
+        } else if (held) {
+            if (*p_el != line_idx || *p_ec != col) {
+                *p_el = line_idx; *p_ec = col;
+                ui->again = 1;
+            }
+        }
+    }
+    if (clicked && clicked_line < 0 && line_count > 0) {
+        int line_idx = (ui->my - (r.y + 1) + sy_val) / lh;
+        if (line_idx >= 0 && line_idx < line_count) clicked_line = line_idx;
+    }
+
+    int focused = (ui->focus == id);
+    if (focused) {
+        ui->focus_kept |= !ui->pressed || nui_ui_mouse_over(ui, r);
+        if (key_pressed(ui, 'A', NUI_EVT_MOD_CTRL) && line_count > 0) {
+            *p_sl = 0; *p_sc = 0;
+            *p_el = line_count - 1;
+            NuiUiCodeLine ln; memset(&ln, 0, sizeof(ln));
+            *p_ec = (get_line(line_count - 1, &ln, user_data) && ln.text) ? (int)strlen(ln.text) : 0;
+            ui->again = 1;
+        }
+        if (key_pressed(ui, 'C', NUI_EVT_MOD_CTRL)) {
+            cv_copy_selection(ui, line_count, get_line, user_data, *p_sl, *p_sc, *p_el, *p_ec);
+        }
+        if (key_pressed(ui, NUI_EVT_KEY_PAGEUP, 0))   { sy_val = imax(0, sy_val - view_h); ui->again = 1; }
+        if (key_pressed(ui, NUI_EVT_KEY_PAGEDOWN, 0)) { sy_val = imin(max_sy, sy_val + view_h); ui->again = 1; }
+    }
+
+    int first = line_count > 0 ? imin(line_count, sy_val / lh) : 0;
+    int end   = line_count > 0 ? imin(line_count, (sy_val + view_h + lh - 1) / lh + 1) : 0;
+
+    int sel_a_l = *p_sl, sel_a_c = *p_sc, sel_b_l = *p_el, sel_b_c = *p_ec;
+    int has_sel = (sel_a_l >= 0 && sel_b_l >= 0 && (sel_a_l != sel_b_l || sel_a_c != sel_b_c));
+    if (has_sel && (sel_a_l > sel_b_l || (sel_a_l == sel_b_l && sel_a_c > sel_b_c))) {
+        int tl = sel_a_l, tc = sel_a_c; sel_a_l = sel_b_l; sel_a_c = sel_b_c; sel_b_l = tl; sel_b_c = tc;
+    }
+
+    int saved[4];
+    current_clip(ui, saved);
+    NuiUiRect view_clip = rect_intersect(rect_make(saved[0], saved[1], saved[2], saved[3]), rect_make(r.x + 1, r.y + 1, avail_w, view_h));
+    int max_line_w = sx_slot->content_h;
+
+    if (view_clip.w > 0 && view_clip.h > 0) {
+        for (int k = first; k < end; k++) {
+            int y = r.y + 1 + k * lh - sy_val;
+            if (y + lh < view_clip.y || y >= view_clip.y + view_clip.h) continue;
+
+            // Highlight line
+            if (opts && opts->highlight_line == k) {
+                nui_gfx_set_clip_rect(ui->win, view_clip.x, view_clip.y, view_clip.w, view_clip.h);
+                nui_gfx_fill_rect_blend(ui->win, code_x0, y, code_w, lh, with_alpha(ui->t.accent, 0x28));
+            }
+
+            // Custom left gutter
+            if (gutter_w > 0 && opts && opts->gutter_fn) {
+                NuiUiRect gr = rect_make(r.x + 1, y, gutter_w, lh);
+                NuiUiRect gclip = rect_intersect(view_clip, gr);
+                if (gclip.w > 0 && gclip.h > 0) {
+                    nui_gfx_set_clip_rect(ui->win, gclip.x, gclip.y, gclip.w, gclip.h);
+                    opts->gutter_fn(ui, k, gr, opts->gutter_user);
+                }
+            }
+
+            // Line number column
+            if (ln_w > 0) {
+                NuiUiRect lnr = rect_make(r.x + 1 + gutter_w, y, ln_w - 6, lh);
+                NuiUiRect lclip = rect_intersect(view_clip, rect_make(r.x + 1 + gutter_w, y, ln_w, lh));
+                if (lclip.w > 0 && lclip.h > 0) {
+                    nui_gfx_set_clip_rect(ui->win, lclip.x, lclip.y, lclip.w, lclip.h);
+                    char lnbuf[24];
+                    snprintf(lnbuf, sizeof(lnbuf), "%d", k + 1);
+                    nui_ui_draw_text(ui, lnr, lnbuf, f, ui->t.text_dim, NUI_UI_ALIGN_RIGHT);
+                }
+            }
+
+            // Code text
+            NuiUiRect cclip = rect_intersect(view_clip, code_rect);
+            if (cclip.w > 0 && cclip.h > 0) {
+                nui_gfx_set_clip_rect(ui->win, cclip.x, cclip.y, cclip.w, cclip.h);
+                NuiUiCodeLine ln;
+                memset(&ln, 0, sizeof(ln));
+                if (get_line(k, &ln, user_data) && ln.text) {
+                    int n = (int)strlen(ln.text);
+                    int lw = text_w(f, ln.text) + 16;
+                    if (lw > max_line_w) max_line_w = lw;
+                    int tx = code_x0 + 6 - sx_val;
+                    if (has_sel && k >= sel_a_l && k <= sel_b_l) {
+                        int c1 = (k == sel_a_l) ? imin(imax(sel_a_c, 0), n) : 0;
+                        int c2 = (k == sel_b_l) ? imin(imax(sel_b_c, 0), n) : n;
+                        int x1 = tx + ta_x(f, ln.text, c1);
+                        int x2 = tx + ta_x(f, ln.text, c2);
+                        if (k < sel_b_l) x2 += imax(6, text_w(f, " "));
+                        if (x2 > x1) nui_gfx_fill_rect_blend(ui->win, x1, y, x2 - x1, lh, ui->t.selection | 0xFF000000u);
+                    }
+                    cv_draw_colored_line(ui, f, tx, y, ln.text, n, ln.spans, ln.span_count);
+                }
+            }
+        }
+        // Vertical separators
+        nui_gfx_set_clip_rect(ui->win, view_clip.x, view_clip.y, view_clip.w, view_clip.h);
+        if (gutter_w > 0) nui_gfx_fill_rect_blend(ui->win, r.x + 1 + gutter_w, r.y + 1, 1, view_h, ui->t.border);
+        if (ln_w > 0) nui_gfx_fill_rect_blend(ui->win, code_x0 - 1, r.y + 1, 1, view_h, ui->t.border);
+    }
+    nui_gfx_set_clip_rect(ui->win, saved[0], saved[1], saved[2], saved[3]);
+
+    int max_sx = imax(0, max_line_w - code_w);
+    if (sx_val < 0) sx_val = 0;
+    if (sx_val > max_sx) sx_val = max_sx;
+
+    if (vbar)
+        scrollbar_impl(ui, id ^ 0x5C5C5C5Cu, rect_make(r.x + 1 + avail_w + 2, r.y + 3, sbw, imax(0, view_h - 4)),
+                       1, content_h, view_h, &sy_val);
+    if (hbar)
+        scrollbar_impl(ui, id ^ 0x5D5D5D5Du, rect_make(code_x0 + 2, r.y + 1 + view_h + 2, imax(0, code_w - 4), sbw),
+                       0, max_line_w, code_w, &sx_val);
+
+    sy_slot->view_h = view_h; sy_slot->content_h = content_h; sy_slot->offset = sy_val;
+    sx_slot->view_h = code_w; sx_slot->content_h = max_line_w; sx_slot->offset = sx_val;
+    if (opts && opts->scroll_y) *opts->scroll_y = sy_val;
+    if (opts && opts->scroll_x) *opts->scroll_x = sx_val;
+
+    nui_gfx_draw_round_rect(ui->win, r.x, r.y, r.w, r.h, ui->t.radius, 1, ui->t.border);
+    return clicked_line;
+}
