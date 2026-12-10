@@ -274,7 +274,8 @@ static void process_xevent_for(XEvent* xev) {
                 case XK_Page_Up:   keycode = NUI_EVT_KEY_PAGEUP; break;
                 case XK_Page_Down: keycode = NUI_EVT_KEY_PAGEDOWN; break;
                 default:
-                    if (keysym >= XK_a && keysym <= XK_z) keycode = (int)(keysym - XK_a + 'A');
+                    if (keysym >= XK_F1 && keysym <= XK_F12) keycode = NUI_EVT_KEY_F1 + (int)(keysym - XK_F1);
+                    else if (keysym >= XK_a && keysym <= XK_z) keycode = (int)(keysym - XK_a + 'A');
                     else keycode = (int)keysym;
                     break;
             }
