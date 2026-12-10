@@ -333,6 +333,7 @@ typedef struct { char* name; int is_dir; } Entry;
 #define MAX_FILTERS 16
 typedef struct {
     int save;
+    int dir_only;
     const char* default_ext; // save: added to a name without an extension
     char dir[PATH_MAX];
     char name[512];
@@ -396,6 +397,7 @@ static void load_dir(FileDlg* f) {
         if (fl < 0 || fl >= (int)sizeof(full)) continue; // path too long to stat
         struct stat st;
         int is_dir = stat(full, &st) == 0 && S_ISDIR(st.st_mode);
+        if (f->dir_only && !is_dir) continue;
         if (!is_dir && !matches_filter(f, n)) continue;
         if (f->n_entries == f->cap_entries) {
             int cap = f->cap_entries ? f->cap_entries * 2 : 64;
@@ -433,6 +435,26 @@ static void enter_dir(FileDlg* f, const char* name) {
 
 // Tries to finish with the typed / selected name. Returns 1 when done.
 static int accept(FileDlg* f) {
+    if (f->dir_only) {
+        if (!f->name[0]) {
+            f->result = strdup(f->dir);
+            return 1;
+        }
+        char full[PATH_MAX];
+        if (f->name[0] == '/') snprintf(full, sizeof(full), "%s", f->name);
+        else {
+            int fl = snprintf(full, sizeof(full), "%s/%s", strcmp(f->dir, "/") == 0 ? "" : f->dir, f->name);
+            if (fl < 0 || fl >= (int)sizeof(full)) { snprintf(f->error, sizeof(f->error), "Path too long"); return 0; }
+        }
+        struct stat st;
+        if (stat(full, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            snprintf(f->error, sizeof(f->error), "Folder not found");
+            return 0;
+        }
+        char real[PATH_MAX];
+        f->result = strdup(realpath(full, real) ? real : full);
+        return 1;
+    }
     if (!f->name[0]) return 0;
     char full[PATH_MAX];
     if (f->name[0] == '/') snprintf(full, sizeof(full), "%s", f->name);
@@ -547,7 +569,8 @@ static int filedlg_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     } else {
         nui_ui_row(ui, 1, NULL, rh);
     }
-    if (nui_ui_text_input(ui, "name", f->name, sizeof(f->name), f->save ? "File name" : "File name or path") & NUI_UI_TEXT_SUBMITTED) {
+    if (nui_ui_text_input(ui, "name", f->name, sizeof(f->name),
+                          f->dir_only ? "Folder path (leave empty for current)" : (f->save ? "File name" : "File name or path")) & NUI_UI_TEXT_SUBMITTED) {
         if (accept(f)) { nui_ui_end_panel(ui); return 1; }
     }
     if (f->n_filters > 0) {
@@ -561,8 +584,8 @@ static int filedlg_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     nui_ui_row(ui, 3, btns, rh);
     (void)nui_ui_next_rect(ui);
     if (nui_ui_button(ui, "Cancel##cancel")) { nui_ui_end_panel(ui); return 0; }
-    if (nui_ui_button_ex(ui, f->save ? "Save##ok" : "Open##ok", NUI_UI_BUTTON_PRIMARY, NULL)) {
-        if (f->selected >= 0 && f->selected < f->n_entries && f->entries[f->selected].is_dir && !f->name[0]) {
+    if (nui_ui_button_ex(ui, f->dir_only ? "Select##ok" : (f->save ? "Save##ok" : "Open##ok"), NUI_UI_BUTTON_PRIMARY, NULL)) {
+        if (!f->dir_only && f->selected >= 0 && f->selected < f->n_entries && f->entries[f->selected].is_dir && !f->name[0]) {
             char name[PATH_MAX];
             snprintf(name, sizeof(name), "%s", f->entries[f->selected].name);
             enter_dir(f, name);
@@ -591,22 +614,23 @@ static void parse_filter(FileDlg* f, const char* filter) {
     }
 }
 
-static char* file_dialog(NuiWindow* parent, const char* title, const char* filter, int save, const char* default_ext) {
+static char* file_dialog(NuiWindow* parent, const char* title, const char* filter, int save, int dir_only, const char* default_ext) {
     (void)parent;
     FileDlg* f = (FileDlg*)calloc(1, sizeof(FileDlg));
     if (!f) return NULL;
     f->save = save;
+    f->dir_only = dir_only;
     f->default_ext = default_ext;
     f->selected = -1;
-    parse_filter(f, filter);
+    if (!dir_only) parse_filter(f, filter);
     if (!getcwd(f->dir, sizeof(f->dir))) snprintf(f->dir, sizeof(f->dir), "/");
     char* result = NULL;
     NuiFont* font = dialog_font(15.0f);
     if (!font) {
-        fprintf(stderr, "nui_wsi_show_%s_file_dialog: no font for the X11 dialog (set NUI_FONT)\n", save ? "save" : "open");
+        fprintf(stderr, "nui_wsi_show_%s_dialog: no font for the X11 dialog (set NUI_FONT)\n", dir_only ? "open_dir" : (save ? "save_file" : "open_file"));
         goto done;
     }
-    f->win = nui_wsi_create_window(title ? title : (save ? "Save" : "Open"), 640, 460);
+    f->win = nui_wsi_create_window(title ? title : (dir_only ? "Select Folder" : (save ? "Save" : "Open")), 640, 460);
     if (!f->win) goto done;
     nui_wsi_set_min_window_size(f->win, 420, 300);
     NuiUiContext* ui = nui_ui_create(f->win, font, NULL);
@@ -625,7 +649,7 @@ done:
 }
 
 char* nui_wsi_show_open_file_dialog(NuiWindow* parent, const char* title, const char* filter) {
-    return file_dialog(parent, title, filter, 0, NULL);
+    return file_dialog(parent, title, filter, 0, 0, NULL);
 }
 
 char* nui_wsi_show_save_file_dialog(NuiWindow* parent, const char* title, const char* filter) {
@@ -633,7 +657,11 @@ char* nui_wsi_show_save_file_dialog(NuiWindow* parent, const char* title, const 
 }
 
 char* nui_wsi_show_save_file_dialog_ex(NuiWindow* parent, const char* title, const char* filter, const char* default_ext) {
-    return file_dialog(parent, title, filter, 1, default_ext);
+    return file_dialog(parent, title, filter, 1, 0, default_ext);
+}
+
+char* nui_wsi_show_open_dir_dialog(NuiWindow* parent, const char* title) {
+    return file_dialog(parent, title, NULL, 0, 1, NULL);
 }
 
 #endif // !NUI_WSI_X11_EXTERNAL_DIALOGS

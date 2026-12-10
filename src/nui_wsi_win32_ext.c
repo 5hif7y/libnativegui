@@ -340,4 +340,26 @@ void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* 
     if (wy) *wy = pt.y;
 }
 
+#include <shlobj.h>
+char* nui_wsi_show_open_dir_dialog(NuiWindow* parent, const char* title) {
+    BROWSEINFOW bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.hwndOwner = (parent && parent->hwnd) ? (HWND)parent->hwnd : NULL;
+    wchar_t* wtitle = title ? utf8_to_wide_alloc(title) : NULL;
+    bi.lpszTitle = wtitle ? wtitle : L"Select Folder";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    free(wtitle);
+    if (!pidl) return NULL;
+    wchar_t wpath[MAX_PATH] = { 0 };
+    char* out = NULL;
+    if (SHGetPathFromIDListW(pidl, wpath)) {
+        int cap = (int)wcslen(wpath) * 4 + 1;
+        out = (char*)malloc((size_t)cap);
+        if (out) nui_wsi_wide_to_utf8(wpath, out, cap);
+    }
+    CoTaskMemFree(pidl);
+    return out;
+}
+
 #endif // _WIN32
