@@ -87,6 +87,10 @@ else()
         ${X11_LIBRARIES}
         m # Math library for Unix-like OS
     )
+    if(X11_XShm_FOUND AND X11_Xext_LIB)
+        list(APPEND PLATFORM_LIBS ${X11_Xext_LIB})
+        add_compile_definitions(NUI_WSI_X11_SHM)
+    endif()
     include_directories(${X11_INCLUDE_DIR})
     if(NATIVEGUI_X11_DIALOGS)
         add_compile_definitions(NUI_WSI_X11_EXTERNAL_DIALOGS)

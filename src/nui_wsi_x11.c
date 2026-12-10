@@ -3,6 +3,11 @@
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 #include <X11/keysym.h>
+#ifdef NUI_WSI_X11_SHM
+#include <X11/extensions/XShm.h>
+#include <sys/ipc.h>
+#include <sys/shm.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -65,6 +70,17 @@ static NuiWindow* find_window(Window w) {
 
 static void push_event(NuiEvent ev) {
     if (!ev.window) ev.window = cur_event_window ? cur_event_window : g_active_window;
+    // Coalesce consecutive high-frequency motion / expose / resize events for the same window.
+    if (queue_head != queue_tail &&
+        (ev.type == NUI_EVT_TYPE_MOUSE_MOTION ||
+         ev.type == NUI_EVT_TYPE_WINDOW_EXPOSE ||
+         ev.type == NUI_EVT_TYPE_WINDOW_RESIZE)) {
+        int prev = (queue_head - 1 + EVENT_QUEUE_SIZE) % EVENT_QUEUE_SIZE;
+        if (event_queue[prev].type == ev.type && event_queue[prev].window == ev.window) {
+            event_queue[prev] = ev;
+            return;
+        }
+    }
     int next_head = (queue_head + 1) % EVENT_QUEUE_SIZE;
     if (next_head != queue_tail) {
         event_queue[queue_head] = ev;
@@ -112,6 +128,9 @@ static void process_xevent(XEvent* xev) {
     cur_event_window = NULL;
 }
 
+static int x11_alloc_backbuffer(NuiWindow* win, int width, int height);
+static void x11_free_backbuffer(NuiWindow* win);
+
 static void process_xevent_for(XEvent* xev) {
     switch (xev->type) {
         case ClientMessage: {
@@ -137,38 +156,22 @@ static void process_xevent_for(XEvent* xev) {
             if (cw) {
                 int new_w = xev->xconfigure.width;
                 int new_h = xev->xconfigure.height;
-                if (new_w != cw->width || new_h != cw->height) {
-                    Display* dpy = (Display*)cw->dpy;
-                    int ds = DefaultScreen(dpy);
-                    
-                    if (cw->ximage) {
-                        // Destroy old XImage and its buffer
-                        XDestroyImage((XImage*)cw->ximage);
+                // Drain any queued newer ConfigureNotify for this window before reallocating.
+                XEvent next_cfg;
+                while (XCheckTypedWindowEvent((Display*)cw->dpy, (Window)cw->win, ConfigureNotify, &next_cfg)) {
+                    new_w = next_cfg.xconfigure.width;
+                    new_h = next_cfg.xconfigure.height;
+                }
+                if (new_w > 0 && new_h > 0 && (new_w != cw->width || new_h != cw->height)) {
+                    x11_free_backbuffer(cw);
+                    if (x11_alloc_backbuffer(cw, new_w, new_h)) {
+                        NuiEvent ev;
+                        memset(&ev, 0, sizeof(ev));
+                        ev.type = NUI_EVT_TYPE_WINDOW_RESIZE;
+                        ev.resize.width = new_w;
+                        ev.resize.height = new_h;
+                        push_event(ev);
                     }
-                    
-                    cw->width = new_w;
-                    cw->height = new_h;
-                    cw->backbuffer = (uint32_t*)malloc(new_w * new_h * sizeof(uint32_t));
-                    
-                    cw->ximage = XCreateImage(
-                        dpy,
-                        DefaultVisual(dpy, ds),
-                        DefaultDepth(dpy, ds),
-                        ZPixmap,
-                        0,
-                        (char*)cw->backbuffer,
-                        new_w,
-                        new_h,
-                        32,
-                        0
-                    );
-                    
-                    NuiEvent ev;
-                    memset(&ev, 0, sizeof(ev));
-                    ev.type = NUI_EVT_TYPE_WINDOW_RESIZE;
-                    ev.resize.width = new_w;
-                    ev.resize.height = new_h;
-                    push_event(ev);
                 }
             }
             break;
@@ -333,12 +336,127 @@ static void process_xevent_for(XEvent* xev) {
 // Global active window pointer for resize events
 NuiWindow* g_active_window = NULL;
 
+static int nui__x11_shm_probe_failed = 0;
+
 static int nui__wsi_x11_error_handler(Display* d, XErrorEvent* e) {
+    nui__x11_shm_probe_failed = 1;
     char msg[160];
     XGetErrorText(d, e->error_code, msg, sizeof(msg));
     fprintf(stderr, "libnativegui: X11 error: %s (request %d.%d, resource 0x%lx)\n",
             msg, e->request_code, e->minor_code, e->resourceid);
     return 0;
+}
+
+static void x11_free_backbuffer(NuiWindow* win) {
+    if (!win) return;
+#ifdef NUI_WSI_X11_SHM
+    if (win->use_shm && win->shm_info) {
+        Display* dpy = (Display*)win->dpy;
+        XShmSegmentInfo* si = (XShmSegmentInfo*)win->shm_info;
+        if (dpy) {
+            XShmDetach(dpy, si);
+            XSync(dpy, False);
+        }
+        if (win->ximage) {
+            XImage* img = (XImage*)win->ximage;
+            img->data = NULL; // owned by shmdt, not free()
+            XDestroyImage(img);
+            win->ximage = NULL;
+        }
+        if (si->shmaddr && si->shmaddr != (char*)-1) shmdt(si->shmaddr);
+        free(si);
+        win->shm_info = NULL;
+        win->use_shm = 0;
+        win->backbuffer = NULL;
+        return;
+    }
+#endif
+    if (win->ximage) {
+        XDestroyImage((XImage*)win->ximage);
+        win->ximage = NULL;
+        win->backbuffer = NULL;
+    } else if (win->backbuffer) {
+        free(win->backbuffer);
+        win->backbuffer = NULL;
+    }
+}
+
+static int x11_alloc_backbuffer(NuiWindow* win, int width, int height) {
+    if (!win || !win->dpy || width <= 0 || height <= 0) return 0;
+    Display* dpy = (Display*)win->dpy;
+    int ds = DefaultScreen(dpy);
+    win->width = width;
+    win->height = height;
+    win->use_shm = 0;
+    win->shm_info = NULL;
+
+#ifdef NUI_WSI_X11_SHM
+    static int shm_checked = 0;
+    static int shm_available = 0;
+    if (!shm_checked) {
+        shm_checked = 1;
+        shm_available = XShmQueryExtension(dpy) ? 1 : 0;
+    }
+    if (shm_available) {
+        XShmSegmentInfo* si = (XShmSegmentInfo*)calloc(1, sizeof(XShmSegmentInfo));
+        if (si) {
+            XImage* img = XShmCreateImage(dpy, DefaultVisual(dpy, ds), (unsigned)DefaultDepth(dpy, ds),
+                                          ZPixmap, NULL, si, (unsigned)width, (unsigned)height);
+            if (img && img->bits_per_pixel == 32 && img->bytes_per_line == width * 4) {
+                size_t bytes = (size_t)img->bytes_per_line * (size_t)img->height;
+                si->shmid = shmget(IPC_PRIVATE, bytes, IPC_CREAT | 0600);
+                if (si->shmid >= 0) {
+                    si->shmaddr = (char*)shmat(si->shmid, NULL, 0);
+                    if (si->shmaddr != (char*)-1) {
+                        img->data = si->shmaddr;
+                        si->readOnly = False;
+                        nui__x11_shm_probe_failed = 0;
+                        Status attached = XShmAttach(dpy, si);
+                        XSync(dpy, False);
+                        shmctl(si->shmid, IPC_RMID, NULL); // auto-reclaim even on abrupt exit
+                        if (attached && !nui__x11_shm_probe_failed) {
+                            win->ximage = img;
+                            win->backbuffer = (uint32_t*)si->shmaddr;
+                            win->shm_info = si;
+                            win->use_shm = 1;
+                            return 1;
+                        }
+                        if (nui__x11_shm_probe_failed) shm_available = 0;
+                        shmdt(si->shmaddr);
+                    } else {
+                        shmctl(si->shmid, IPC_RMID, NULL);
+                    }
+                }
+            }
+            if (img) {
+                img->data = NULL;
+                XDestroyImage(img);
+            }
+            free(si);
+        }
+    }
+#endif
+
+    win->backbuffer = (uint32_t*)malloc((size_t)width * (size_t)height * sizeof(uint32_t));
+    if (!win->backbuffer) return 0;
+    win->ximage = XCreateImage(
+        dpy,
+        DefaultVisual(dpy, ds),
+        DefaultDepth(dpy, ds),
+        ZPixmap,
+        0,
+        (char*)win->backbuffer,
+        (unsigned)width,
+        (unsigned)height,
+        32,
+        0
+    );
+    if (!win->ximage) {
+        free(win->backbuffer);
+        win->backbuffer = NULL;
+        return 0;
+    }
+    return 1;
 }
 
 static int ensure_user_pipe(void); // extensions, below
@@ -425,20 +543,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     gwin->width = width;
     gwin->height = height;
     gwin->gc = (void*)XCreateGC(dpy, win, 0, NULL);
-    
-    gwin->backbuffer = (uint32_t*)malloc(width * height * sizeof(uint32_t));
-    gwin->ximage = XCreateImage(
-        dpy,
-        DefaultVisual(dpy, ds),
-        DefaultDepth(dpy, ds),
-        ZPixmap,
-        0,
-        (char*)gwin->backbuffer,
-        width,
-        height,
-        32,
-        0
-    );
+    x11_alloc_backbuffer(gwin, width, height);
     
     global_win = win;
     g_active_window = gwin;
@@ -457,9 +562,7 @@ void nui_wsi_destroy_window(NuiWindow* win) {
     Window w = (Window)win->win;
     GC gc = (GC)win->gc;
     
-    if (win->ximage) {
-        XDestroyImage((XImage*)win->ximage);
-    }
+    x11_free_backbuffer(win);
     
     if (win->xic) XDestroyIC((XIC)win->xic);
     XFreeGC(dpy, gc);
@@ -745,8 +848,14 @@ void nui_wsi_present(NuiWindow* win) {
     Window w = (Window)win->win;
     GC gc = (GC)win->gc;
     XImage* ximage = (XImage*)win->ximage;
-    
-    XPutImage(dpy, w, gc, ximage, 0, 0, 0, 0, win->width, win->height);
+#ifdef NUI_WSI_X11_SHM
+    if (win->use_shm) {
+        XShmPutImage(dpy, w, gc, ximage, 0, 0, 0, 0, (unsigned)win->width, (unsigned)win->height, False);
+        XFlush(dpy);
+        return;
+    }
+#endif
+    XPutImage(dpy, w, gc, ximage, 0, 0, 0, 0, (unsigned)win->width, (unsigned)win->height);
     XFlush(dpy);
 }
 
