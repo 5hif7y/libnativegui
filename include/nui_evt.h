@@ -25,18 +25,18 @@ extern "C" {
 #define NUI_EVT_KEY_END       0x23
 #define NUI_EVT_KEY_PAGEUP    0x21
 #define NUI_EVT_KEY_PAGEDOWN  0x22
-#define NUI_EVT_KEY_F1        0x70
-#define NUI_EVT_KEY_F2        0x71
-#define NUI_EVT_KEY_F3        0x72
-#define NUI_EVT_KEY_F4        0x73
-#define NUI_EVT_KEY_F5        0x74
-#define NUI_EVT_KEY_F6        0x75
-#define NUI_EVT_KEY_F7        0x76
-#define NUI_EVT_KEY_F8        0x77
-#define NUI_EVT_KEY_F9        0x78
-#define NUI_EVT_KEY_F10       0x79
-#define NUI_EVT_KEY_F11       0x7A
-#define NUI_EVT_KEY_F12       0x7B
+#define NUI_EVT_KEY_F1        0x101
+#define NUI_EVT_KEY_F2        0x102
+#define NUI_EVT_KEY_F3        0x103
+#define NUI_EVT_KEY_F4        0x104
+#define NUI_EVT_KEY_F5        0x105
+#define NUI_EVT_KEY_F6        0x106
+#define NUI_EVT_KEY_F7        0x107
+#define NUI_EVT_KEY_F8        0x108
+#define NUI_EVT_KEY_F9        0x109
+#define NUI_EVT_KEY_F10       0x10A
+#define NUI_EVT_KEY_F11       0x10B
+#define NUI_EVT_KEY_F12       0x10C
 
 // Modifiers
 #define NUI_EVT_MOD_SHIFT     (1 << 0)
