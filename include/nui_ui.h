@@ -308,6 +308,44 @@ void nui_ui_end_table(NuiUiContext* ui);
 // scroll horizontally with the caret. Returns NUI_UI_TEXT_CHANGED when edited.
 int nui_ui_text_area(NuiUiContext* ui, const char* id, NuiGapBuf* buf);
 
+// Virtualized read-only code viewer with per-line colored spans, line numbers,
+// synchronized custom left gutter, line highlight, selection, and Ctrl+C copy.
+typedef struct {
+    int start;       // byte offset in line text
+    int len;         // byte length
+    uint32_t color;  // 0xAARRGGBB (0 = theme text)
+} NuiUiCodeSpan;
+
+typedef struct {
+    const char* text;             // UTF-8 line (without trailing \n)
+    const NuiUiCodeSpan* spans;   // optional sorted non-overlapping color runs
+    int span_count;
+} NuiUiCodeLine;
+
+typedef int  (*NuiUiCodeGetLineFn)(int line_index, NuiUiCodeLine* out, void* user_data);
+typedef void (*NuiUiCodeGutterFn)(NuiUiContext* ui, int line_index, NuiUiRect gutter_rect, void* user_data);
+
+typedef struct {
+    NuiFont* font;                // NULL = regular font
+    int show_line_numbers;        // non-zero = draw 1-based line number column
+    int gutter_width;             // custom left gutter width in px (0 = none)
+    NuiUiCodeGutterFn gutter_fn;  // called for each visible line
+    void* gutter_user;
+    int highlight_line;           // 0-based line to highlight (-1 = none)
+    int scroll_to_line;           // 0-based line to scroll into view this frame (-1 = none)
+    int* scroll_x;                // optional caller-owned horizontal scroll px
+    int* scroll_y;                // optional caller-owned vertical scroll px
+    int* sel_start_line;          // optional selection anchor (0-based line / byte col)
+    int* sel_start_col;
+    int* sel_end_line;            // optional selection caret (0-based line / byte col)
+    int* sel_end_col;
+} NuiUiCodeViewOpts;
+
+// Renders a virtualized code view inside r. Returns clicked 0-based line index, or -1.
+int nui_ui_code_view(NuiUiContext* ui, const char* id, NuiUiRect r,
+                     int line_count, NuiUiCodeGetLineFn get_line, void* user_data,
+                     const NuiUiCodeViewOpts* opts);
+
 
 #ifdef __cplusplus
 }
