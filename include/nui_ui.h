@@ -157,8 +157,35 @@ int nui_ui_selectable(NuiUiContext* ui, const char* label, int selected);
 void nui_ui_icon(NuiUiContext* ui, NuiImage* img, int size, uint32_t tint);
 // Small colored badge ("Allowed", "Blocked"...).
 void nui_ui_badge(NuiUiContext* ui, const char* text, uint32_t color);
-// Horizontal progress bar (0..1).
+// Horizontal progress bar (0..1), and pulsing indeterminate variant (phase in [0, 1)).
 void nui_ui_progress(NuiUiContext* ui, float value, uint32_t color);
+void nui_ui_progress_indeterminate(NuiUiContext* ui, float phase, uint32_t color);
+
+// Disabled scope: while depth > 0, interactive widgets ignore input and dim.
+void nui_ui_begin_disabled(NuiUiContext* ui, int disabled);
+void nui_ui_end_disabled(NuiUiContext* ui);
+
+// Integer spinbox with -/+ buttons, wheel, and direct text editing.
+// Returns 1 when *value changed.
+int nui_ui_spinbox(NuiUiContext* ui, const char* id, int* value, int min_val, int max_val, int step);
+
+// Deferred tooltip shown when the pointer is over r (rendered on top in nui_ui_end).
+void nui_ui_tooltip(NuiUiContext* ui, NuiUiRect r, const char* text);
+
+// Menubar and rich dropdown menus (checked, radio, disabled, shortcut hint).
+#define NUI_UI_MENU_SEPARATOR (1 << 0)
+#define NUI_UI_MENU_DISABLED  (1 << 1)
+#define NUI_UI_MENU_CHECKED   (1 << 2)
+#define NUI_UI_MENU_RADIO     (1 << 3)
+typedef struct {
+    const char* label;
+    const char* shortcut; // optional right-aligned hint, e.g. "Ctrl+S"
+    int id;               // returned (> 0) when chosen
+    int flags;            // NUI_UI_MENU_*
+} NuiUiMenuItem;
+void nui_ui_begin_menubar(NuiUiContext* ui, NuiUiRect r);
+int  nui_ui_menu_ex(NuiUiContext* ui, const char* label, const NuiUiMenuItem* items, int count);
+void nui_ui_end_menubar(NuiUiContext* ui);
 
 // Interaction on an arbitrary rect (custom widgets): 1 if clicked; hovered
 // and held (may be NULL) report the state.
