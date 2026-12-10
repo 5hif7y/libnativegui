@@ -504,6 +504,8 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
         BlackPixel(dpy, ds),
         WhitePixel(dpy, ds)
     );
+    // Avoid X11 erasing the window background on expose/resize before our backbuffer presents.
+    XSetWindowBackgroundPixmap(dpy, win, None);
     
     set_title_props(dpy, win, title);
     
@@ -851,7 +853,9 @@ void nui_wsi_present(NuiWindow* win) {
 #ifdef NUI_WSI_X11_SHM
     if (win->use_shm) {
         XShmPutImage(dpy, w, gc, ximage, 0, 0, 0, 0, (unsigned)win->width, (unsigned)win->height, False);
-        XFlush(dpy);
+        // Wait until the X server finishes reading the shared backbuffer so the
+        // next frame's clear/draw cannot race with XShmPutImage and flash black.
+        XSync(dpy, False);
         return;
     }
 #endif
