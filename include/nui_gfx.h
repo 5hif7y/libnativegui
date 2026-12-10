@@ -98,6 +98,14 @@ NuiFont* nui_gfx_load_fallback_font(float font_size);
 // nui_gfx_load_fallback_font with an em size (see nui_gfx_load_font_em).
 NuiFont* nui_gfx_load_fallback_font_em(float em_px);
 
+// System font discovery. Returns a heap-allocated UTF-8 path (free with
+// nui_wsi_free) to a readable TrueType/OpenType font matching style, or NULL.
+// Checks $NUI_FONT / $GW_FONT (and $NUI_FONT_MONO for MONO), curated OS paths,
+// and a bounded scan of standard font directories on Unix.
+#define NUI_GFX_FONT_UI   0
+#define NUI_GFX_FONT_MONO 1
+char* nui_gfx_find_system_font(int style);
+
 // Clip rectangle for every drawing call except nui_gfx_clear (which always
 // fills the whole backbuffer). It is intersected with the window at draw
 // time, so it survives resizes.
