@@ -131,6 +131,12 @@ void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color
 // color the overlap at a join is blended twice.
 void nui_gfx_draw_polyline_aa(NuiWindow* win, const float* xy, int n, float thickness, uint32_t color,
                               const float* dash, int dash_count, float dash_offset);
+// Anti-aliased cubic Bezier curve through (x0,y0)..(x3,y3) with optional dash
+// pattern (same rules as nui_gfx_draw_polyline_aa).
+void nui_gfx_draw_cubic_bezier_aa(NuiWindow* win, float x0, float y0, float x1, float y1,
+                                  float x2, float y2, float x3, float y3,
+                                  float thickness, uint32_t color,
+                                  const float* dash, int dash_count, float dash_offset);
 // Draws an image tinted: every pixel's RGB is replaced by tint's RGB and
 // its alpha multiplied by tint's alpha (monochrome icons in any color).
 void nui_gfx_draw_image_tinted(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, int dh, uint32_t tint);
