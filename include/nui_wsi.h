@@ -32,8 +32,10 @@ void nui_wsi_present(NuiWindow* win);
 
 // Dialogs
 int nui_wsi_show_message_box(NuiWindow* parent, const char* title, const wchar_t* text, const wchar_t** buttons, int num_buttons);
+int nui_wsi_show_message_box_utf8(NuiWindow* parent, const char* title, const char* text, const char** buttons, int num_buttons);
 char* nui_wsi_show_open_file_dialog(NuiWindow* parent, const char* title, const char* filter);
 char* nui_wsi_show_save_file_dialog(NuiWindow* parent, const char* title, const char* filter);
+char* nui_wsi_show_open_dir_dialog(NuiWindow* parent, const char* title);
 
 // Character Conversion Helpers
 int nui_wsi_utf8_to_wide(const char* utf8, wchar_t* wide, int max_wide_chars);

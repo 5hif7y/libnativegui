@@ -5,9 +5,35 @@
 #include "nui_internal.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 void nui_wsi_free(void* ptr) {
     free(ptr);
+}
+
+int nui_wsi_show_message_box_utf8(NuiWindow* parent, const char* title, const char* text, const char** buttons, int num_buttons) {
+    if (!text) text = "";
+    size_t tcap = strlen(text) + 1;
+    wchar_t* wtext = (wchar_t*)calloc(tcap, sizeof(wchar_t));
+    if (!wtext) return -1;
+    nui_wsi_utf8_to_wide(text, wtext, (int)tcap);
+    wchar_t** wbtns = NULL;
+    if (buttons && num_buttons > 0) {
+        wbtns = (wchar_t**)calloc((size_t)num_buttons, sizeof(wchar_t*));
+        for (int i = 0; wbtns && i < num_buttons; i++) {
+            const char* b = buttons[i] ? buttons[i] : "";
+            size_t bcap = strlen(b) + 1;
+            wbtns[i] = (wchar_t*)calloc(bcap, sizeof(wchar_t));
+            if (wbtns[i]) nui_wsi_utf8_to_wide(b, wbtns[i], (int)bcap);
+        }
+    }
+    int r = nui_wsi_show_message_box(parent, title, wtext, (const wchar_t**)wbtns, num_buttons);
+    if (wbtns) {
+        for (int i = 0; i < num_buttons; i++) free(wbtns[i]);
+        free(wbtns);
+    }
+    free(wtext);
+    return r;
 }
 
 void nui_evt_set_wheel_mode(NuiWindow* win, int mode) {
