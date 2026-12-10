@@ -6,7 +6,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <math.h>
+#ifndef _WIN32
+#include <dirent.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
 
 // Definition of nui__gfx_glyph
 typedef struct {
@@ -137,6 +143,163 @@ NuiFont* nui__gfx_load_font_from_memory_with(const unsigned char* data, int len,
     return font_from_buffer(copy, (size_t)len, font_size, backend);
 }
 
+static int file_readable(const char* path) {
+    if (!path || !*path) return 0;
+#ifdef _WIN32
+    FILE* f = fopen(path, "rb");
+    if (!f) return 0;
+    fclose(f);
+    return 1;
+#else
+    return access(path, R_OK) == 0;
+#endif
+}
+
+static char* dup_str(const char* s) {
+    if (!s) return NULL;
+    size_t n = strlen(s) + 1;
+    char* out = (char*)malloc(n);
+    if (out) memcpy(out, s, n);
+    return out;
+}
+
+#ifndef _WIN32
+static int str_contains_ci(const char* hay, const char* needle) {
+    if (!hay || !needle || !*needle) return 0;
+    size_t nlen = strlen(needle);
+    for (; *hay; hay++) {
+        size_t i = 0;
+        while (i < nlen && hay[i] && tolower((unsigned char)hay[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nlen) return 1;
+    }
+    return 0;
+}
+
+static int has_font_ext(const char* name) {
+    size_t len = strlen(name);
+    if (len < 4) return 0;
+    const char* ext = name + len - 4;
+    return (tolower((unsigned char)ext[0]) == '.' &&
+            ((tolower((unsigned char)ext[1]) == 't' && tolower((unsigned char)ext[2]) == 't' && tolower((unsigned char)ext[3]) == 'f') ||
+             (tolower((unsigned char)ext[1]) == 'o' && tolower((unsigned char)ext[2]) == 't' && tolower((unsigned char)ext[3]) == 'f')));
+}
+
+static int score_font_name(const char* name, int style) {
+    int score = 10;
+    int is_mono = str_contains_ci(name, "mono") || str_contains_ci(name, "code") || str_contains_ci(name, "console") || str_contains_ci(name, "term");
+    if (style == NUI_GFX_FONT_MONO) {
+        if (is_mono) score += 40;
+    } else {
+        if (str_contains_ci(name, "sans") || str_contains_ci(name, "propo") || str_contains_ci(name, "inter") || str_contains_ci(name, "roboto")) score += 30;
+        if (!is_mono) score += 15;
+    }
+    if (str_contains_ci(name, "regular")) score += 20;
+    if (str_contains_ci(name, "bold") || str_contains_ci(name, "italic") || str_contains_ci(name, "oblique") ||
+        str_contains_ci(name, "light") || str_contains_ci(name, "thin") || str_contains_ci(name, "black")) score -= 12;
+    if (str_contains_ci(name, "emoji") || str_contains_ci(name, "symbol") || str_contains_ci(name, "math")) score -= 30;
+    return score;
+}
+
+static void scan_font_dir(const char* dir, int style, int depth, char* best, size_t best_cap, int* best_score) {
+    if (depth > 4) return;
+    DIR* d = opendir(dir);
+    if (!d) return;
+    struct dirent* ent;
+    while ((ent = readdir(d)) != NULL) {
+        if (ent->d_name[0] == '.') continue;
+        char full[1024];
+        int n = snprintf(full, sizeof(full), "%s/%s", dir, ent->d_name);
+        if (n <= 0 || (size_t)n >= sizeof(full)) continue;
+        struct stat st;
+        if (stat(full, &st) != 0) continue;
+        if (S_ISDIR(st.st_mode)) {
+            scan_font_dir(full, style, depth + 1, best, best_cap, best_score);
+        } else if (S_ISREG(st.st_mode) && has_font_ext(ent->d_name) && access(full, R_OK) == 0) {
+            int sc = score_font_name(ent->d_name, style);
+            if (sc > *best_score) {
+                *best_score = sc;
+                snprintf(best, best_cap, "%s", full);
+            }
+        }
+    }
+    closedir(d);
+}
+#endif
+
+char* nui_gfx_find_system_font(int style) {
+    const char* env = NULL;
+    if (style == NUI_GFX_FONT_MONO) env = getenv("NUI_FONT_MONO");
+    if (!env || !*env) env = getenv("NUI_FONT");
+    if (!env || !*env) env = getenv("GW_FONT");
+    if (env && file_readable(env)) return dup_str(env);
+
+#ifdef _WIN32
+    static const char* const UI_LIST[] = {
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+        "C:\\Windows\\Fonts\\arial.ttf",
+        "C:\\Windows\\Fonts\\tahoma.ttf",
+        "C:\\Windows\\Fonts\\consola.ttf",
+    };
+    static const char* const MONO_LIST[] = {
+        "C:\\Windows\\Fonts\\consola.ttf",
+        "C:\\Windows\\Fonts\\lucon.ttf",
+        "C:\\Windows\\Fonts\\cour.ttf",
+        "C:\\Windows\\Fonts\\segoeui.ttf",
+    };
+    const char* const* list = (style == NUI_GFX_FONT_MONO) ? MONO_LIST : UI_LIST;
+    size_t count = (style == NUI_GFX_FONT_MONO) ? (sizeof(MONO_LIST) / sizeof(MONO_LIST[0]))
+                                                : (sizeof(UI_LIST) / sizeof(UI_LIST[0]));
+    for (size_t i = 0; i < count; i++) {
+        if (file_readable(list[i])) return dup_str(list[i]);
+    }
+    return NULL;
+#else
+    static const char* const UI_LIST[] = {
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf",
+        "/usr/share/fonts/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
+        "/usr/share/fonts/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+        "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
+    };
+    static const char* const MONO_LIST[] = {
+        "/usr/share/fonts/TTF/DejaVuSansMono.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",
+        "/usr/share/fonts/TTF/FiraCodeNerdFontMono-Regular.ttf",
+        "/usr/share/fonts/TTF/JetBrainsMonoNerdFontMono-Regular.ttf",
+        "/usr/share/fonts/noto/NotoSansMono-Regular.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationMono-Regular.ttf",
+        "/usr/share/fonts/truetype/freefont/FreeMono.ttf",
+    };
+    const char* const* list = (style == NUI_GFX_FONT_MONO) ? MONO_LIST : UI_LIST;
+    size_t count = (style == NUI_GFX_FONT_MONO) ? (sizeof(MONO_LIST) / sizeof(MONO_LIST[0]))
+                                                : (sizeof(UI_LIST) / sizeof(UI_LIST[0]));
+    for (size_t i = 0; i < count; i++) {
+        if (file_readable(list[i])) return dup_str(list[i]);
+    }
+
+    char best[1024] = {0};
+    int best_score = -10000;
+    const char* dirs[4];
+    int ndirs = 0;
+    dirs[ndirs++] = "/usr/share/fonts";
+    dirs[ndirs++] = "/usr/local/share/fonts";
+    char user_dir[1024] = {0};
+    const char* home = getenv("HOME");
+    if (home && *home) {
+        snprintf(user_dir, sizeof(user_dir), "%s/.local/share/fonts", home);
+        dirs[ndirs++] = user_dir;
+    }
+    for (int i = 0; i < ndirs; i++) {
+        scan_font_dir(dirs[i], style, 0, best, sizeof(best), &best_score);
+    }
+    return best[0] ? dup_str(best) : NULL;
+#endif
+}
+
 NuiFont* nui_gfx_load_font(const char* font_path, float font_size) {
     unsigned char* font_data = NULL;
     size_t font_size_bytes = 0;
@@ -145,17 +308,13 @@ NuiFont* nui_gfx_load_font(const char* font_path, float font_size) {
         font_data = load_file(font_path, &font_size_bytes);
     }
     
-    // Windows Fallback list
-#ifdef _WIN32
-    if (!font_data) font_data = load_file("C:\\Windows\\Fonts\\consola.ttf", &font_size_bytes);
-    if (!font_data) font_data = load_file("C:\\Windows\\Fonts\\arial.ttf", &font_size_bytes);
-    if (!font_data) font_data = load_file("C:\\Windows\\Fonts\\segoeui.ttf", &font_size_bytes);
-#else
-    // Linux Fallback list
-    if (!font_data) font_data = load_file("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf", &font_size_bytes);
-    if (!font_data) font_data = load_file("/usr/share/fonts/truetype/freefont/FreeMono.ttf", &font_size_bytes);
-    if (!font_data) font_data = load_file("/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf", &font_size_bytes);
-#endif
+    if (!font_data) {
+        char* found = nui_gfx_find_system_font(NUI_GFX_FONT_UI);
+        if (found) {
+            font_data = load_file(found, &font_size_bytes);
+            free(found);
+        }
+    }
     
     if (!font_data) {
         fprintf(stderr, "libnativegui: Could not load any font file!\n");
