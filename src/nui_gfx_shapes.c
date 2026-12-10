@@ -67,6 +67,40 @@ void nui_gfx_fill_rect_blend(NuiWindow* win, int x, int y, int w, int h, uint32_
     }
 }
 
+static uint32_t lerp_argb(uint32_t a, uint32_t b, unsigned t) {
+    unsigned ia = 255 - t;
+    unsigned oa = (((a >> 24) & 0xFF) * ia + ((b >> 24) & 0xFF) * t + 127) / 255;
+    unsigned or_ = (((a >> 16) & 0xFF) * ia + ((b >> 16) & 0xFF) * t + 127) / 255;
+    unsigned og = (((a >> 8) & 0xFF) * ia + ((b >> 8) & 0xFF) * t + 127) / 255;
+    unsigned ob = ((a & 0xFF) * ia + (b & 0xFF) * t + 127) / 255;
+    return (oa << 24) | (or_ << 16) | (og << 8) | ob;
+}
+
+void nui_gfx_fill_rect_gradient(NuiWindow* win, int x, int y, int w, int h, uint32_t c0, uint32_t c1, int horizontal) {
+    if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
+    if (((c0 >> 24) & 0xFF) == 0 && ((c1 >> 24) & 0xFF) == 0) return;
+    int x1, y1, x2, y2;
+    if (!clamp_span(win, x, y, w, h, &x1, &y1, &x2, &y2)) return;
+    if (horizontal) {
+        int denom = w > 1 ? (w - 1) : 1;
+        for (int cy = y1; cy < y2; cy++) {
+            uint32_t* row = win->backbuffer + (size_t)cy * win->width;
+            for (int cx = x1; cx < x2; cx++) {
+                unsigned t = (unsigned)((cx - x) * 255 / denom);
+                nui__gfx_blend_pixel(&row[cx], lerp_argb(c0, c1, t), 255);
+            }
+        }
+    } else {
+        int denom = h > 1 ? (h - 1) : 1;
+        for (int cy = y1; cy < y2; cy++) {
+            unsigned t = (unsigned)((cy - y) * 255 / denom);
+            uint32_t c = lerp_argb(c0, c1, t);
+            uint32_t* row = win->backbuffer + (size_t)cy * win->width;
+            for (int cx = x1; cx < x2; cx++) nui__gfx_blend_pixel(&row[cx], c, 255);
+        }
+    }
+}
+
 // Signed distance from (px, py) to a rounded rect given by its center,
 // half extents and radius.
 static float sd_round_rect(float px, float py, float cx, float cy, float hw, float hh, float r) {

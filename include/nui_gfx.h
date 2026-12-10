@@ -115,6 +115,8 @@ void nui_gfx_get_clip_rect(NuiWindow* win, int* x, int* y, int* w, int* h);
 
 // Alpha-aware shapes (color = 0xAARRGGBB).
 void nui_gfx_fill_rect_blend(NuiWindow* win, int x, int y, int w, int h, uint32_t color);
+// Linear gradient fill from c0 to c1 (horizontal != 0: left->right; 0: top->bottom).
+void nui_gfx_fill_rect_gradient(NuiWindow* win, int x, int y, int w, int h, uint32_t c0, uint32_t c1, int horizontal);
 void nui_gfx_fill_round_rect(NuiWindow* win, int x, int y, int w, int h, int radius, uint32_t color);
 void nui_gfx_draw_round_rect(NuiWindow* win, int x, int y, int w, int h, int radius, int thickness, uint32_t color);
 void nui_gfx_fill_circle(NuiWindow* win, int cx, int cy, int radius, uint32_t color);
