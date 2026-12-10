@@ -35,6 +35,8 @@ typedef struct {
     int offset;
     int content_h;
     int view_h;
+    int req_into_view;
+    int req_y, req_h;
 } ScrollSlot;
 
 #define POPUP_SELECT  0
@@ -52,9 +54,21 @@ typedef struct {
     int total_w, vbar, hbar;
     int sy, sx;               // scroll slots (indices): rows, columns
     int row;                  // current row, -1 = none
+    int header_clicked;       // column index clicked this frame, or -1
     NuiUiRect row_r;
     NuiUiId row_id;
 } Table;
+
+typedef struct {
+    int active;
+    NuiUiId id;
+    NuiUiRect r, view;
+    int content_w, content_h;
+    int vbar, hbar;
+    int* sx;
+    int* sy;
+    int saved_clip[4];
+} Scroll2D;
 
 struct NuiUiContext {
     NuiUiContext* next_ui;            // live NuiUiContexts (nui_ui_set_global_theme)
@@ -65,7 +79,7 @@ struct NuiUiContext {
     int line_h, small_line_h;
 
     // input accumulated since the last frame
-    int mx, my, down, pressed, released, dbl, mods, wheel;
+    int mx, my, down, pressed, released, dbl, mods, wheel, hwheel;
     int last_click_dbl; // the last left press was a double click (kept until the next press)
     char text_in[128];
     int text_len;
@@ -127,8 +141,9 @@ struct NuiUiContext {
     int modal_clip[4];
     NuiUiId focus_at_begin;
 
-    // table
+    // table & 2d scroll
     Table tb;
+    Scroll2D s2d;
 
     // text area (the focused one)
     NuiUiId ta_owner;
@@ -374,6 +389,8 @@ void nui_ui_handle_event(NuiUiContext* ui, const NuiEvent* ev) {
             ui->mx = ev->wheel.x; // the wheel goes to what is under the pointer
             ui->my = ev->wheel.y;
             if (!ev->wheel.horizontal) ui->wheel += ev->wheel.delta;
+            else ui->hwheel += ev->wheel.delta;
+            ui->mods = ev->wheel.mod;
             break;
         case NUI_EVT_TYPE_KEY_DOWN: {
             int k = ev->key.keycode;
@@ -409,6 +426,11 @@ static int key_pressed(NuiUiContext* ui, int key, int need_mods) {
         if (k == key && (m & need_mods) == need_mods) return 1;
     }
     return 0;
+}
+
+int nui_ui_key_pressed(NuiUiContext* ui, int keycode, int mod_mask) {
+    if (!ui) return 0;
+    return key_pressed(ui, keycode, mod_mask);
 }
 
 /* ---- identity ---------------------------------------------------------------------- */
@@ -559,6 +581,16 @@ static void clamp_scroll(ScrollSlot* s) {
     if (s->offset < 0) s->offset = 0;
 }
 
+static void apply_scroll_into_view(NuiUiContext* ui, ScrollSlot* s) {
+    if (!s->req_into_view || s->view_h <= 0) return;
+    int old = s->offset;
+    if (s->req_y < s->offset) s->offset = s->req_y;
+    else if (s->req_y + s->req_h > s->offset + s->view_h) s->offset = s->req_y + s->req_h - s->view_h;
+    clamp_scroll(s);
+    s->req_into_view = 0;
+    if (s->offset != old) ui->again = 1;
+}
+
 // Scrollbar along track (vertical or horizontal) for content px of which
 // view are visible: drag the thumb (id tid), or press on the rest of the
 // track (id tid ^ 0x10000) to move a page toward the pointer. *offset is
@@ -611,6 +643,7 @@ void nui_ui_end_scroll(NuiUiContext* ui) {
     NuiUiRect r = c->rect;
     int content_h = imax(0, c->max_y - c->body.y);
     if (content_h != s->content_h) { s->content_h = content_h; ui->again = 1; }
+    apply_scroll_into_view(ui, s);
 
     // Wheel: the innermost hovered scroll area takes it (inner ends first).
     if (ui->wheel && nui_ui_mouse_over(ui, r)) {
@@ -638,6 +671,83 @@ void nui_ui_set_scroll(NuiUiContext* ui, const char* id, int y) {
     s->offset = y;
     clamp_scroll(s);
     ui->again = 1;
+}
+
+void nui_ui_scroll_into_view(NuiUiContext* ui, const char* id, int y, int h) {
+    if (!ui) return;
+    ScrollSlot* s = scroll_slot(ui, nui_ui_get_id(ui, id), 1);
+    s->req_into_view = 1;
+    s->req_y = y;
+    s->req_h = imax(0, h);
+    ui->again = 1;
+}
+
+void nui_ui_begin_scroll_2d(NuiUiContext* ui, const char* id_str, NuiUiRect r,
+                            int content_w, int content_h, int* scroll_x, int* scroll_y,
+                            NuiUiRect* viewport) {
+    if (!ui) return;
+    Scroll2D* s = &ui->s2d;
+    memset(s, 0, sizeof(*s));
+    s->active = 1;
+    s->id = nui_ui_get_id(ui, id_str);
+    s->r = r;
+    s->content_w = imax(0, content_w);
+    s->content_h = imax(0, content_h);
+    s->sx = scroll_x;
+    s->sy = scroll_y;
+    int bar = ui->t.scrollbar_width + 4;
+    s->vbar = s->content_h > r.h;
+    int vw = imax(0, r.w - (s->vbar ? bar : 0));
+    s->hbar = s->content_w > vw;
+    if (s->hbar && !s->vbar && s->content_h > r.h - bar) { s->vbar = 1; vw = imax(0, r.w - bar); }
+    int vh = imax(0, r.h - (s->hbar ? bar : 0));
+    s->view = rect_make(r.x, r.y, vw, vh);
+
+    int ox = scroll_x ? *scroll_x : 0;
+    int oy = scroll_y ? *scroll_y : 0;
+    if (nui_ui_mouse_over(ui, r)) {
+        if (ui->hwheel && scroll_x) {
+            ox -= ui->hwheel * 48 / 120;
+            ui->hwheel = 0;
+            ui->again = 1;
+        }
+        if (ui->wheel) {
+            if ((ui->mods & NUI_EVT_MOD_SHIFT) && scroll_x) ox -= ui->wheel * 48 / 120;
+            else if (scroll_y) oy -= ui->wheel * 48 / 120;
+            ui->wheel = 0;
+            ui->again = 1;
+        }
+    }
+    int max_x = imax(0, s->content_w - vw), max_y = imax(0, s->content_h - vh);
+    if (ox < 0) ox = 0;
+    if (ox > max_x) ox = max_x;
+    if (oy < 0) oy = 0;
+    if (oy > max_y) oy = max_y;
+    if (scroll_x) *scroll_x = ox;
+    if (scroll_y) *scroll_y = oy;
+    if (viewport) *viewport = s->view;
+
+    current_clip(ui, s->saved_clip);
+    NuiUiRect clip = rect_intersect(rect_make(s->saved_clip[0], s->saved_clip[1], s->saved_clip[2], s->saved_clip[3]), s->view);
+    nui_gfx_set_clip_rect(ui->win, clip.x, clip.y, clip.w, clip.h);
+}
+
+void nui_ui_end_scroll_2d(NuiUiContext* ui) {
+    if (!ui || !ui->s2d.active) return;
+    Scroll2D* s = &ui->s2d;
+    nui_gfx_set_clip_rect(ui->win, s->saved_clip[0], s->saved_clip[1], s->saved_clip[2], s->saved_clip[3]);
+    int sbw = ui->t.scrollbar_width;
+    if (s->vbar && s->sy) {
+        scrollbar_impl(ui, s->id ^ 0x5C5C5C5Cu,
+                       rect_make(s->view.x + s->view.w + 2, s->view.y + 2, sbw, imax(0, s->view.h - 4)),
+                       1, s->content_h, s->view.h, s->sy);
+    }
+    if (s->hbar && s->sx) {
+        scrollbar_impl(ui, s->id ^ 0x5D5D5D5Du,
+                       rect_make(s->view.x + 2, s->view.y + s->view.h + 2, imax(0, s->view.w - 4), sbw),
+                       0, s->content_w, s->view.w, s->sx);
+    }
+    s->active = 0;
 }
 
 /* ---- frame --------------------------------------------------------------------------- */
@@ -686,6 +796,7 @@ int nui_ui_end(NuiUiContext* ui) {
     // Transient input is consumed by the first frame after the events.
     ui->pressed = ui->released = ui->dbl = 0;
     ui->wheel = 0;
+    ui->hwheel = 0;
     ui->text_len = 0;
     ui->text_in[0] = 0;
     ui->nkeys = 0;
@@ -1751,6 +1862,7 @@ void nui_ui_begin_table(NuiUiContext* ui, const char* id_str, NuiUiRect r, NuiUi
     tb->row_h = row_height > 0 ? row_height : ui->t.row_height;
     tb->header_h = ui->t.row_height;
     tb->row = -1;
+    tb->header_clicked = -1;
 
     // Scrollbars: vertical if the rows do not fit, horizontal if the columns do not.
     int bar = ui->t.scrollbar_width + 4;
@@ -1776,6 +1888,7 @@ void nui_ui_begin_table(NuiUiContext* ui, const char* id_str, NuiUiRect r, NuiUi
     // Wheel over the table scrolls its rows (before laying them out).
     sy->view_h = view_h;
     sy->content_h = content_h;
+    apply_scroll_into_view(ui, sy);
     if (ui->wheel && nui_ui_mouse_over(ui, r)) {
         sy->offset -= ui->wheel * tb->row_h * 3 / 120;
         ui->wheel = 0;
@@ -1816,6 +1929,16 @@ void nui_ui_begin_table(NuiUiContext* ui, const char* id_str, NuiUiRect r, NuiUi
         NuiUiRect hview = rect_intersect(hclip, rect_make(tb->view.x, r.y, tb->view.w, tb->header_h));
         nui_gfx_set_clip_rect(ui->win, hview.x, hview.y, hview.w, hview.h);
         for (int c = 0; c < ncols; c++) {
+            NuiUiRect hcell = rect_make(tb->col_x[c], r.y, imax(0, tb->col_w[c] - (cols[c].width > 0 ? 4 : 0)), tb->header_h);
+            int hhov = 0, hheld = 0;
+            if (nui_ui_interact(ui, hash_int(tb->id ^ 0x48454144u, c), hcell, &hhov, &hheld)) {
+                tb->header_clicked = c;
+                ui->again = 1;
+            }
+            if (hhov) {
+                nui_gfx_fill_rect_blend(ui->win, hcell.x, hcell.y, hcell.w, hcell.h, ui->t.hover);
+                ui->cursor = NUI_WSI_CURSOR_HAND;
+            }
             NuiUiRect cr = rect_make(tb->col_x[c] + TABLE_CELL_PAD, r.y, imax(0, tb->col_w[c] - 2 * TABLE_CELL_PAD), tb->header_h);
             if (cols[c].title) nui_ui_draw_text(ui, cr, cols[c].title, NULL, ui->t.text_dim, cols[c].align);
             if (c < ncols - 1) nui_gfx_fill_rect_blend(ui->win, tb->col_x[c] + tb->col_w[c] - 1, r.y + 6, 1, imax(0, tb->header_h - 12), ui->t.border);
@@ -1901,6 +2024,11 @@ void nui_ui_table_text(NuiUiContext* ui, int col, const char* text, uint32_t col
     nui_ui_draw_text(ui, nui_ui_table_cell(ui, col), text, NULL, color ? color : ui->t.text, tb->cols[col].align);
     Container* c = top(ui);
     if (c->fixed_cols && c->row_item == col) c->row_item = (col + 1) % c->row_count;
+}
+
+int nui_ui_table_header_clicked(NuiUiContext* ui) {
+    if (!ui) return -1;
+    return ui->tb.header_clicked;
 }
 
 void nui_ui_end_table(NuiUiContext* ui) {
