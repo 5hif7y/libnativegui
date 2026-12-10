@@ -213,21 +213,47 @@ static int text_w(NuiFont* f, const char* s) {
     return w;
 }
 
-// Writes s into out, cut with "..." so it fits max_w (UTF-8 safe).
+// Writes s into out, cut with "..." so it fits max_w (UTF-8 safe, binary search).
 static void fit_text(NuiFont* f, const char* s, int max_w, char* out, int cap) {
+    if (cap <= 0) return;
     int n = (int)strlen(s);
     if (n >= cap) n = cap - 1;
     memcpy(out, s, (size_t)n);
     out[n] = 0;
+    if (n == 0 || max_w <= 0) { if (max_w <= 0) out[0] = 0; return; }
     if (text_w(f, out) <= max_w) return;
     int ell = text_w(f, "...");
-    while (n > 0) {
-        n--;
-        while (n > 0 && ((unsigned char)out[n] & 0xC0) == 0x80) n--; // to a char boundary
-        out[n] = 0;
-        if (text_w(f, out) + ell <= max_w) break;
+    int budget = max_w - ell;
+    if (budget <= 0) {
+        if (cap >= 4) memcpy(out, "...", 4);
+        else out[0] = 0;
+        return;
     }
-    if (n + 4 <= cap) memcpy(out + n, "...", 4);
+    // Collect UTF-8 character boundary byte offsets so binary search never splits a codepoint.
+    int bounds[512];
+    int nb = 0;
+    bounds[nb++] = 0;
+    for (int i = 0; i < n && nb < 511; ) {
+        i++;
+        while (i < n && ((unsigned char)s[i] & 0xC0) == 0x80) i++;
+        bounds[nb++] = i;
+    }
+    int lo = 0, hi = nb - 1, best = 0;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2;
+        int blen = bounds[mid];
+        memcpy(out, s, (size_t)blen);
+        out[blen] = 0;
+        if (text_w(f, out) <= budget) {
+            best = blen;
+            lo = mid + 1;
+        } else {
+            hi = mid - 1;
+        }
+    }
+    memcpy(out, s, (size_t)best);
+    if (best + 4 <= cap) memcpy(out + best, "...", 4);
+    else out[best] = 0;
 }
 
 /* ---- theme / lifecycle -------------------------------------------------------- */
@@ -850,21 +876,28 @@ int nui_ui_text_width(NuiUiContext* ui, const char* text, NuiFont* font) {
 }
 
 void nui_ui_draw_text(NuiUiContext* ui, NuiUiRect r, const char* text, NuiFont* font, uint32_t color, int align) {
-    if (!font) font = ui->font;
-    char buf[512];
-    char vis[512];
-    copy_label(vis, sizeof(vis), text);
-    fit_text(font, vis, r.w, buf, sizeof(buf));
-    int a, d, lh;
-    nui_gfx_get_font_metrics(font, &a, &d, &lh);
-    int tw = text_w(font, buf);
-    int x = r.x;
-    if (align == NUI_UI_ALIGN_CENTER) x = r.x + (r.w - tw) / 2;
-    else if (align == NUI_UI_ALIGN_RIGHT) x = r.x + r.w - tw;
-    int y = r.y + (r.h - lh) / 2;
+    if (!text || !*text || r.w <= 0 || r.h <= 0) return;
     int saved[4];
     current_clip(ui, saved);
     NuiUiRect clip = rect_intersect(rect_make(saved[0], saved[1], saved[2], saved[3]), r);
+    if (clip.w <= 0 || clip.h <= 0) return;
+    if (!font) font = ui->font;
+    char vis[512];
+    copy_label(vis, sizeof(vis), text);
+    if (!vis[0]) return;
+    char buf[512];
+    fit_text(font, vis, r.w, buf, sizeof(buf));
+    int a, d, lh;
+    nui_gfx_get_font_metrics(font, &a, &d, &lh);
+    int x = r.x;
+    if (align == NUI_UI_ALIGN_CENTER) {
+        int tw = text_w(font, buf);
+        x = r.x + (r.w - tw) / 2;
+    } else if (align == NUI_UI_ALIGN_RIGHT) {
+        int tw = text_w(font, buf);
+        x = r.x + r.w - tw;
+    }
+    int y = r.y + (r.h - lh) / 2;
     nui_gfx_set_clip_rect(ui->win, clip.x, clip.y, clip.w, clip.h);
     nui_gfx_draw_text_utf8(ui->win, font, x, y, buf, color);
     nui_gfx_set_clip_rect(ui->win, saved[0], saved[1], saved[2], saved[3]);
@@ -2434,9 +2467,13 @@ static void cv_draw_colored_line(NuiUiContext* ui, NuiFont* f, int x0, int y,
         nui_gfx_draw_text_utf8(ui->win, f, x0, y, text, ui->t.text);
         return;
     }
+    int clip[4];
+    current_clip(ui, clip);
+    int clip_right = clip[0] + clip[2];
     char seg[TA_LINE_MAX];
     int pos = 0;
-    for (int i = 0; i <= span_count; i++) {
+    int pen_x = x0;
+    for (int i = 0; i <= span_count && pen_x < clip_right; i++) {
         int s_start = (i < span_count) ? spans[i].start : text_len;
         int s_len   = (i < span_count) ? spans[i].len   : 0;
         uint32_t s_col = (i < span_count && spans[i].color) ? spans[i].color : ui->t.text;
@@ -2450,9 +2487,13 @@ static void cv_draw_colored_line(NuiUiContext* ui, NuiFont* f, int x0, int y,
             int glen = imin(s_start - pos, TA_LINE_MAX - 1);
             memcpy(seg, text + pos, (size_t)glen);
             seg[glen] = 0;
-            int sx = x0 + ta_x(f, text, pos);
-            nui_gfx_draw_text_utf8(ui->win, f, sx, y, seg, ui->t.text);
+            int w = text_w(f, seg);
+            if (pen_x + w > clip[0]) {
+                nui_gfx_draw_text_utf8(ui->win, f, pen_x, y, seg, ui->t.text);
+            }
+            pen_x += w;
             pos = s_start;
+            if (pen_x >= clip_right) break;
         }
         if (i < span_count && s_len > 0) {
             int clen = imin(s_len, text_len - s_start);
@@ -2460,8 +2501,11 @@ static void cv_draw_colored_line(NuiUiContext* ui, NuiFont* f, int x0, int y,
             if (clen > 0) {
                 memcpy(seg, text + s_start, (size_t)clen);
                 seg[clen] = 0;
-                int sx = x0 + ta_x(f, text, s_start);
-                nui_gfx_draw_text_utf8(ui->win, f, sx, y, seg, s_col);
+                int w = text_w(f, seg);
+                if (pen_x + w > clip[0]) {
+                    nui_gfx_draw_text_utf8(ui->win, f, pen_x, y, seg, s_col);
+                }
+                pen_x += w;
                 pos = s_start + clen;
             }
         }
