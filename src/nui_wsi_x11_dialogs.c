@@ -49,30 +49,12 @@
 
 /* ---- shared ---------------------------------------------------------------- */
 
-static const char* FONT_CANDIDATES[] = {
-    "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",   // Debian, Ubuntu
-    "/usr/share/fonts/TTF/DejaVuSans.ttf",               // Arch
-    "/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf", // Fedora, RHEL
-    "/usr/share/fonts/dejavu/DejaVuSans.ttf",            // openSUSE, Alpine
-    "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-    "/usr/share/fonts/noto/NotoSans-Regular.ttf",
-    "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
-    "/usr/share/fonts/liberation-sans/LiberationSans-Regular.ttf",
-};
-
 static NuiFont* dialog_font(float size) {
-    const char* env = getenv("NUI_FONT");
-    if (!env || !*env) env = getenv("GW_FONT"); // the name before nui_
-    if (env && *env && access(env, R_OK) == 0) {
-        NuiFont* f = nui_gfx_load_font(env, size);
-        if (f) return f;
-    }
-    for (size_t i = 0; i < sizeof(FONT_CANDIDATES) / sizeof(FONT_CANDIDATES[0]); i++) {
-        if (access(FONT_CANDIDATES[i], R_OK) != 0) continue;
-        NuiFont* f = nui_gfx_load_font(FONT_CANDIDATES[i], size);
-        if (f) return f;
-    }
-    return NULL;
+    char* path = nui_gfx_find_system_font(NUI_GFX_FONT_UI);
+    if (!path) return NULL;
+    NuiFont* f = nui_gfx_load_font(path, size);
+    nui_wsi_free(path);
+    return f;
 }
 
 static char* wide_to_utf8_alloc(const wchar_t* w) {
