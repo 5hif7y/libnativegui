@@ -3,6 +3,7 @@
 // software rasterizer; containers clip with nui_gfx_set_clip_rect.
 #include "nui_ui.h"
 #include <math.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -36,9 +37,10 @@ typedef struct {
     int view_h;
 } ScrollSlot;
 
-#define POPUP_SELECT 0
-#define POPUP_MENU   1
-#define POPUP_MULTI  2
+#define POPUP_SELECT  0
+#define POPUP_MENU    1
+#define POPUP_MULTI   2
+#define POPUP_MENU_EX 3
 
 typedef struct {
     int active;
@@ -95,6 +97,19 @@ struct NuiUiContext {
     int popup_drawn;  // the Select owning the popup ran this frame
     int popup_kind;   // POPUP_*
     char popup_checked[POPUP_MAX];
+    char popup_shortcuts[POPUP_MAX][32];
+    int popup_ids[POPUP_MAX];
+    int popup_flags[POPUP_MAX];
+
+    // disabled scope, tooltip, menubar
+    int disabled_depth;
+    int tooltip_active;
+    int tooltip_x, tooltip_y;
+    char tooltip_text[256];
+    int menubar_active;
+    NuiUiRect menubar_rect;
+    int menubar_x;
+    int menubar_any_open;
 
     // containers and scrolling
     Container cs[MAX_CONTAINERS];
@@ -642,18 +657,23 @@ void nui_ui_begin(NuiUiContext* ui) {
     ui->modal_drawn = 0;
     ui->focus_at_begin = ui->focus;
     ui->tb.active = 0;
+    ui->disabled_depth = 0;
+    ui->tooltip_active = 0;
+    ui->menubar_active = 0;
     ui->in_frame = 1;
     NuiUiRect all = rect_make(0, 0, w, h);
     push_container(ui, all, rect_inset(all, ui->t.padding), -1);
 }
 
 static void draw_popup_and_input(NuiUiContext* ui);
+static void draw_tooltip(NuiUiContext* ui);
 
 int nui_ui_end(NuiUiContext* ui) {
     while (ui->nc > 1) pop_container(ui);
     nui_gfx_reset_clip_rect(ui->win);
     if (ui->popup && !ui->popup_drawn) ui->popup = 0; // its Select is gone
     draw_popup_and_input(ui);
+    draw_tooltip(ui);
     ui->modal_block = ui->modal_drawn && ui->modal_still_open;
 
     if (ui->pressed && ui->active == 0) ui->active = VOID_ID;
@@ -697,6 +717,11 @@ int nui_ui_mouse_over(NuiUiContext* ui, NuiUiRect r) {
 }
 
 int nui_ui_interact(NuiUiContext* ui, NuiUiId id, NuiUiRect r, int* hovered, int* held) {
+    if (ui->disabled_depth > 0) {
+        if (hovered) *hovered = 0;
+        if (held) *held = 0;
+        return 0;
+    }
     int over = nui_ui_mouse_over(ui, r);
     int hov = over && (ui->active == 0 || ui->active == id);
     if (hov) ui->hot = id;
@@ -1078,7 +1103,11 @@ static void draw_chevron(NuiUiContext* ui, int cx, int cy, uint32_t color) {
 
 #define POPUP_SEP_H 9
 
-static int popup_is_sep(NuiUiContext* ui, int i) { return ui->popup_kind == POPUP_MENU && ui->popup_items[i][0] == 0; }
+static int popup_is_sep(NuiUiContext* ui, int i) {
+    if (ui->popup_kind == POPUP_MENU) return ui->popup_items[i][0] == 0;
+    if (ui->popup_kind == POPUP_MENU_EX) return (ui->popup_flags[i] & NUI_UI_MENU_SEPARATOR) != 0;
+    return 0;
+}
 
 // Called by the widget owning the open popup, every frame: copies its
 // items and places the list (w wide) under anchor, or above it if there is
@@ -1145,7 +1174,8 @@ static void draw_popup_and_input(NuiUiContext* ui) {
         }
         NuiUiRect ir = rect_make(pr.x + 4, iy, pr.w - 8, ih);
         iy += ih;
-        int over = rect_contains(ir, ui->mx, ui->my);
+        int disabled = (ui->popup_kind == POPUP_MENU_EX) && ((ui->popup_flags[i] & NUI_UI_MENU_DISABLED) != 0);
+        int over = !disabled && rect_contains(ir, ui->mx, ui->my);
         if (i == ui->popup_sel) nui_gfx_fill_round_rect(ui->win, ir.x, ir.y, ir.w, ir.h, 4, ui->t.selection);
         if (over) { nui_gfx_fill_round_rect(ui->win, ir.x, ir.y, ir.w, ir.h, 4, ui->t.hover); ui->cursor = NUI_WSI_CURSOR_HAND; }
         int tx = ir.x + 8;
@@ -1159,11 +1189,31 @@ static void draw_popup_and_input(NuiUiContext* ui) {
                 nui_gfx_draw_round_rect(ui->win, tx, by, bs, bs, 3, 1, ui->t.text_dim);
             }
             tx += bs + 8;
+        } else if (ui->popup_kind == POPUP_MENU_EX) {
+            int flags = ui->popup_flags[i];
+            if (flags & NUI_UI_MENU_CHECKED) {
+                int cy = ir.y + ir.h / 2;
+                if (flags & NUI_UI_MENU_RADIO) {
+                    nui_gfx_fill_circle(ui->win, tx + 5, cy, 3, disabled ? ui->t.text_dim : ui->t.accent);
+                } else {
+                    nui_gfx_draw_line_aa(ui->win, tx + 1.0f, (float)cy, tx + 4.5f, (float)cy + 3.5f, 1.6f, disabled ? ui->t.text_dim : ui->t.accent);
+                    nui_gfx_draw_line_aa(ui->win, tx + 4.5f, (float)cy + 3.5f, tx + 10.0f, (float)cy - 3.5f, 1.6f, disabled ? ui->t.text_dim : ui->t.accent);
+                }
+            }
+            tx += 18;
         }
-        nui_ui_draw_text(ui, rect_make(tx, ir.y, imax(0, ir.x + ir.w - 8 - tx), ir.h), ui->popup_items[i], NULL, ui->t.text, NUI_UI_ALIGN_LEFT);
+        int right_x = ir.x + ir.w - 8;
+        if (ui->popup_kind == POPUP_MENU_EX && ui->popup_shortcuts[i][0]) {
+            NuiFont* sf = ui->small ? ui->small : ui->font;
+            int sw = text_w(sf, ui->popup_shortcuts[i]);
+            nui_ui_draw_text(ui, rect_make(right_x - sw, ir.y, sw, ir.h), ui->popup_shortcuts[i], sf, ui->t.text_dim, NUI_UI_ALIGN_RIGHT);
+            right_x -= sw + 12;
+        }
+        nui_ui_draw_text(ui, rect_make(tx, ir.y, imax(0, right_x - tx), ir.h), ui->popup_items[i], NULL,
+                         disabled ? ui->t.text_dim : ui->t.text, NUI_UI_ALIGN_LEFT);
         if (over && ui->released && ui->popup_pressing) {
             ui->popup_chosen_id = ui->popup;
-            ui->popup_chosen = i;
+            ui->popup_chosen = (ui->popup_kind == POPUP_MENU_EX) ? ui->popup_ids[i] : i;
             ui->again = 1;
             if (ui->popup_kind == POPUP_MULTI) ui->popup_checked[i] = (char)!ui->popup_checked[i]; // stays open
             else ui->popup = 0;
@@ -1246,6 +1296,216 @@ void nui_ui_progress(NuiUiContext* ui, float value, uint32_t color) {
     nui_gfx_fill_round_rect(ui->win, r.x, y, r.w, h, h / 2, ui->t.panel_alt);
     int fw = (int)(r.w * value + 0.5f);
     if (fw > 0) nui_gfx_fill_round_rect(ui->win, r.x, y, imax(fw, h), h, h / 2, color ? color : ui->t.accent);
+}
+
+void nui_ui_progress_indeterminate(NuiUiContext* ui, float phase, uint32_t color) {
+    NuiUiRect r = nui_ui_next_rect(ui);
+    int h = 6;
+    int y = r.y + (r.h - h) / 2;
+    nui_gfx_fill_round_rect(ui->win, r.x, y, r.w, h, h / 2, ui->t.panel_alt);
+    float p = fmodf(phase, 1.0f);
+    if (p < 0.0f) p += 1.0f;
+    // Ping-pong triangle wave across [0, 1]
+    float pos = p < 0.5f ? (p * 2.0f) : (2.0f - p * 2.0f);
+    int pw = imax(h * 3, r.w / 3);
+    if (pw > r.w) pw = r.w;
+    int px = r.x + (int)((float)(r.w - pw) * pos + 0.5f);
+    if (pw > 0) nui_gfx_fill_round_rect(ui->win, px, y, pw, h, h / 2, color ? color : ui->t.accent);
+}
+
+void nui_ui_begin_disabled(NuiUiContext* ui, int disabled) {
+    if (ui && disabled) ui->disabled_depth++;
+}
+
+void nui_ui_end_disabled(NuiUiContext* ui) {
+    if (ui && ui->disabled_depth > 0) ui->disabled_depth--;
+}
+
+int nui_ui_spinbox(NuiUiContext* ui, const char* id_str, int* value, int min_val, int max_val, int step) {
+    NuiUiRect r = nui_ui_next_rect(ui);
+    if (!ui || !value) return 0;
+    if (step <= 0) step = 1;
+    if (max_val < min_val) max_val = min_val;
+    int v = *value;
+    if (v < min_val) v = min_val;
+    if (v > max_val) v = max_val;
+    int changed = (v != *value);
+
+    int bw = imin(28, r.w / 4);
+    NuiUiRect r_dec = rect_make(r.x, r.y, bw, r.h);
+    NuiUiRect r_inc = rect_make(r.x + r.w - bw, r.y, bw, r.h);
+    NuiUiRect r_mid = rect_make(r.x + bw + 2, r.y, imax(0, r.w - 2 * bw - 4), r.h);
+    int disabled = ui->disabled_depth > 0;
+
+    nui_ui_push_id(ui, id_str ? id_str : "spin");
+    int h_dec = 0, d_dec = 0, h_inc = 0, d_inc = 0;
+    if (nui_ui_interact(ui, nui_ui_get_id(ui, "dec"), r_dec, &h_dec, &d_dec)) { v -= step; changed = 1; ui->again = 1; }
+    if (nui_ui_interact(ui, nui_ui_get_id(ui, "inc"), r_inc, &h_inc, &d_inc)) { v += step; changed = 1; ui->again = 1; }
+    if (!disabled && ui->wheel && nui_ui_mouse_over(ui, r)) {
+        v += (ui->wheel > 0 ? step : -step);
+        ui->wheel = 0;
+        changed = 1;
+        ui->again = 1;
+    }
+    if (v < min_val) v = min_val;
+    if (v > max_val) v = max_val;
+
+    // Draw buttons
+    nui_gfx_fill_round_rect(ui->win, r_dec.x, r_dec.y, r_dec.w, r_dec.h, ui->t.radius, ui->t.panel_alt);
+    nui_gfx_draw_round_rect(ui->win, r_dec.x, r_dec.y, r_dec.w, r_dec.h, ui->t.radius, 1, ui->t.border);
+    hover_overlay(ui, r_dec, h_dec, d_dec, ui->t.radius);
+    nui_ui_draw_text(ui, r_dec, "-", NULL, disabled ? ui->t.text_dim : ui->t.text, NUI_UI_ALIGN_CENTER);
+
+    nui_gfx_fill_round_rect(ui->win, r_inc.x, r_inc.y, r_inc.w, r_inc.h, ui->t.radius, ui->t.panel_alt);
+    nui_gfx_draw_round_rect(ui->win, r_inc.x, r_inc.y, r_inc.w, r_inc.h, ui->t.radius, 1, ui->t.border);
+    hover_overlay(ui, r_inc, h_inc, d_inc, ui->t.radius);
+    nui_ui_draw_text(ui, r_inc, "+", NULL, disabled ? ui->t.text_dim : ui->t.text, NUI_UI_ALIGN_CENTER);
+
+    // Middle editable box
+    nui_gfx_fill_round_rect(ui->win, r_mid.x, r_mid.y, r_mid.w, r_mid.h, ui->t.radius, ui->t.panel_alt);
+    nui_gfx_draw_round_rect(ui->win, r_mid.x, r_mid.y, r_mid.w, r_mid.h, ui->t.radius, 1, ui->t.border);
+    char num[32];
+    snprintf(num, sizeof(num), "%d", v);
+    nui_ui_draw_text(ui, r_mid, num, NULL, disabled ? ui->t.text_dim : ui->t.text, NUI_UI_ALIGN_CENTER);
+
+    // Direct keyboard +/- when hovered or focused
+    NuiUiId mid_id = nui_ui_get_id(ui, "mid");
+    int h_mid = 0, d_mid = 0;
+    nui_ui_interact(ui, mid_id, r_mid, &h_mid, &d_mid);
+    if (!disabled && ui->pressed && ui->active == mid_id) { ui->focus = mid_id; ui->focus_kept = 1; ui->again = 1; }
+    if (!disabled && ui->focus == mid_id) {
+        ui->focus_kept |= !ui->pressed || nui_ui_mouse_over(ui, r_mid);
+        nui_gfx_draw_round_rect(ui->win, r_mid.x, r_mid.y, r_mid.w, r_mid.h, ui->t.radius, 2, ui->t.accent);
+        for (int k = 0; k < ui->nkeys; k++) {
+            int key = ui->keys[k] & 0xFFFF;
+            if (key == NUI_EVT_KEY_UP) { v += step; changed = 1; ui->again = 1; }
+            else if (key == NUI_EVT_KEY_DOWN) { v -= step; changed = 1; ui->again = 1; }
+            else if (key == NUI_EVT_KEY_BACKSPACE) { v /= 10; changed = 1; ui->again = 1; }
+        }
+        for (int i = 0; i < ui->text_len; i++) {
+            char ch = ui->text_in[i];
+            if (ch >= '0' && ch <= '9') {
+                long long nv = (long long)v * 10 + (ch - '0');
+                if (nv <= max_val) { v = (int)nv; changed = 1; ui->again = 1; }
+            } else if (ch == '-' && min_val < 0) {
+                v = -v; changed = 1; ui->again = 1;
+            }
+        }
+        if (v < min_val) v = min_val;
+        if (v > max_val) v = max_val;
+    }
+    if (!disabled && (h_dec || h_inc)) ui->cursor = NUI_WSI_CURSOR_HAND;
+    nui_ui_pop_id(ui);
+
+    if (changed) *value = v;
+    return changed;
+}
+
+void nui_ui_tooltip(NuiUiContext* ui, NuiUiRect r, const char* text) {
+    if (!ui || !text || !*text || ui->popup) return;
+    if (nui_ui_mouse_over(ui, r)) {
+        ui->tooltip_active = 1;
+        ui->tooltip_x = ui->mx + 12;
+        ui->tooltip_y = ui->my + 18;
+        snprintf(ui->tooltip_text, sizeof(ui->tooltip_text), "%s", text);
+    }
+}
+
+static void draw_tooltip(NuiUiContext* ui) {
+    if (!ui || !ui->tooltip_active || !ui->tooltip_text[0]) return;
+    NuiFont* f = ui->small ? ui->small : ui->font;
+    int tw = text_w(f, ui->tooltip_text);
+    int w = tw + 16;
+    int h = ui->small_line_h + 10;
+    int ww = 0, wh = 0;
+    nui_wsi_get_window_size(ui->win, &ww, &wh);
+    int x = ui->tooltip_x, y = ui->tooltip_y;
+    if (x + w > ww - 4) x = imax(4, ww - w - 4);
+    if (y + h > wh - 4) y = imax(4, ui->my - h - 8);
+    nui_gfx_fill_round_rect_with_shadow(ui->win, x, y, w, h, 4, ui->t.panel, ui->t.border, 8, 0, 3, 0x55000000);
+    nui_ui_draw_text(ui, rect_make(x + 8, y, tw, h), ui->tooltip_text, f, ui->t.text, NUI_UI_ALIGN_LEFT);
+}
+
+void nui_ui_begin_menubar(NuiUiContext* ui, NuiUiRect r) {
+    if (!ui) return;
+    ui->menubar_active = 1;
+    ui->menubar_rect = r;
+    ui->menubar_x = r.x + 6;
+    ui->menubar_any_open = 0;
+    nui_gfx_fill_rect_blend(ui->win, r.x, r.y, r.w, r.h, ui->t.panel | 0xFF000000u);
+    nui_gfx_fill_rect_blend(ui->win, r.x, r.y + r.h - 1, r.w, 1, ui->t.border);
+}
+
+int nui_ui_menu_ex(NuiUiContext* ui, const char* label, const NuiUiMenuItem* items, int count) {
+    if (!ui || !ui->menubar_active || !label) return 0;
+    char vis[128];
+    copy_label(vis, sizeof(vis), label);
+    int tw = text_w(ui->font, vis);
+    int w = tw + 18;
+    NuiUiRect r = rect_make(ui->menubar_x, ui->menubar_rect.y + 2, w, imax(0, ui->menubar_rect.h - 4));
+    ui->menubar_x += w + 2;
+
+    NuiUiId id = nui_ui_get_id(ui, label);
+    int chosen = 0;
+    if (ui->popup_chosen_id == id) {
+        chosen = ui->popup_chosen;
+        ui->popup_chosen_id = 0;
+    }
+    int hovered = 0, held = 0;
+    int clicked = nui_ui_interact(ui, id, r, &hovered, &held);
+    if (clicked) {
+        ui->popup = (ui->popup == id) ? 0 : id;
+        ui->popup_pressing = 0;
+        ui->again = 1;
+    } else if (hovered && ui->popup && ui->popup != id && ui->popup_kind == POPUP_MENU_EX) {
+        // Hover-switch between menubar dropdowns while a menu is already open.
+        ui->popup = id;
+        ui->popup_pressing = 0;
+        ui->again = 1;
+    }
+    if (hovered) ui->cursor = NUI_WSI_CURSOR_HAND;
+    int open = (ui->popup == id);
+    if (open) ui->menubar_any_open = 1;
+    if (open) nui_gfx_fill_round_rect(ui->win, r.x, r.y, r.w, r.h, 4, ui->t.selection);
+    else hover_overlay(ui, r, hovered, held, 4);
+    nui_ui_draw_text(ui, r, vis, NULL, ui->t.text, NUI_UI_ALIGN_CENTER);
+
+    if (open) {
+        ui->popup_drawn = 1;
+        ui->popup_kind = POPUP_MENU_EX;
+        ui->popup_count = imin(imax(count, 0), POPUP_MAX);
+        int ih = ui->t.row_height - 4, ph = 8, pw = 160;
+        NuiFont* sf = ui->small ? ui->small : ui->font;
+        for (int i = 0; i < ui->popup_count; i++) {
+            const NuiUiMenuItem* it = &items[i];
+            ui->popup_ids[i] = it->id;
+            ui->popup_flags[i] = it->flags;
+            copy_label(ui->popup_items[i], POPUP_ITEM_LEN, it->label ? it->label : "");
+            if (it->shortcut) snprintf(ui->popup_shortcuts[i], sizeof(ui->popup_shortcuts[i]), "%s", it->shortcut);
+            else ui->popup_shortcuts[i][0] = 0;
+            if (it->flags & NUI_UI_MENU_SEPARATOR) {
+                ph += POPUP_SEP_H;
+            } else {
+                ph += ih;
+                int lw = text_w(ui->font, ui->popup_items[i]);
+                int sw = ui->popup_shortcuts[i][0] ? (text_w(sf, ui->popup_shortcuts[i]) + 20) : 0;
+                pw = imax(pw, lw + sw + 44);
+            }
+        }
+        ui->popup_sel = -1;
+        int ww = 0, wh = 0;
+        nui_wsi_get_window_size(ui->win, &ww, &wh);
+        int py = r.y + r.h + 2;
+        if (py + ph > wh && r.y - ph - 2 >= 0) py = r.y - ph - 2;
+        int px = r.x;
+        if (px + pw > ww) px = imax(0, ww - pw);
+        ui->popup_rect = rect_make(px, py, pw, ph);
+    }
+    return chosen;
+}
+
+void nui_ui_end_menubar(NuiUiContext* ui) {
+    if (ui) ui->menubar_active = 0;
 }
 
 /* ==== Extensions (feature/ui-widgets) ======================================= */
