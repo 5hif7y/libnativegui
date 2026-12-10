@@ -32,8 +32,10 @@ void nui_wsi_present(NuiWindow* win);
 
 // Dialogs
 int nui_wsi_show_message_box(NuiWindow* parent, const char* title, const wchar_t* text, const wchar_t** buttons, int num_buttons);
+int nui_wsi_show_message_box_utf8(NuiWindow* parent, const char* title, const char* text, const char** buttons, int num_buttons);
 char* nui_wsi_show_open_file_dialog(NuiWindow* parent, const char* title, const char* filter);
 char* nui_wsi_show_save_file_dialog(NuiWindow* parent, const char* title, const char* filter);
+char* nui_wsi_show_open_dir_dialog(NuiWindow* parent, const char* title);
 
 // Character Conversion Helpers
 int nui_wsi_utf8_to_wide(const char* utf8, wchar_t* wide, int max_wide_chars);
@@ -132,6 +134,15 @@ int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count);
 // '.' after its leading dots ("notes" and ".notes" get it; "notes.txt",
 // "v1.2" and "notes." are kept as typed).
 char* nui_wsi_show_save_file_dialog_ex(NuiWindow* parent, const char* title, const char* filter, const char* default_ext);
+
+// Opens a URL or local file/folder path with the OS default handler
+// (xdg-open on POSIX, ShellExecuteW on Win32). Returns 1 on launch success.
+int nui_wsi_open_url(const char* url_or_path);
+
+// Returns a heap-allocated UTF-8 path (free with nui_wsi_free) for per-user
+// application config (POSIX: $XDG_CONFIG_HOME/<app> or $HOME/.config/<app>;
+// Win32: %APPDATA%\<app>). If app_name is NULL or "", returns the base dir.
+char* nui_wsi_get_config_dir(const char* app_name);
 
 
 #ifdef __cplusplus
