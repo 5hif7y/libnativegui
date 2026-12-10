@@ -24,6 +24,8 @@ struct NuiWindow {
     void* gc;       // GC
     void* ximage;   // XImage*
     void* xic;      // XIC of the input method (NULL without one)
+    void* shm_info; // XShmSegmentInfo* when use_shm != 0
+    int use_shm;    // 1 if ximage/backbuffer is backed by MIT-SHM
 #endif
 
     // Extensions (feat/portmaster-ui)
