@@ -5,9 +5,35 @@
 #include "nui_internal.h"
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 void nui_wsi_free(void* ptr) {
     free(ptr);
+}
+
+int nui_wsi_show_message_box_utf8(NuiWindow* parent, const char* title, const char* text, const char** buttons, int num_buttons) {
+    if (!text) text = "";
+    size_t tcap = strlen(text) + 1;
+    wchar_t* wtext = (wchar_t*)calloc(tcap, sizeof(wchar_t));
+    if (!wtext) return -1;
+    nui_wsi_utf8_to_wide(text, wtext, (int)tcap);
+    wchar_t** wbtns = NULL;
+    if (buttons && num_buttons > 0) {
+        wbtns = (wchar_t**)calloc((size_t)num_buttons, sizeof(wchar_t*));
+        for (int i = 0; wbtns && i < num_buttons; i++) {
+            const char* b = buttons[i] ? buttons[i] : "";
+            size_t bcap = strlen(b) + 1;
+            wbtns[i] = (wchar_t*)calloc(bcap, sizeof(wchar_t));
+            if (wbtns[i]) nui_wsi_utf8_to_wide(b, wbtns[i], (int)bcap);
+        }
+    }
+    int r = nui_wsi_show_message_box(parent, title, wtext, (const wchar_t**)wbtns, num_buttons);
+    if (wbtns) {
+        for (int i = 0; i < num_buttons; i++) free(wbtns[i]);
+        free(wbtns);
+    }
+    free(wtext);
+    return r;
 }
 
 void nui_evt_set_wheel_mode(NuiWindow* win, int mode) {
@@ -58,12 +84,81 @@ static unsigned coverage(float d) {
 
 void nui_gfx_fill_rect_blend(NuiWindow* win, int x, int y, int w, int h, uint32_t color) {
     if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
-    if (((color >> 24) & 0xFF) == 0) return;
+    unsigned alpha = (color >> 24) & 0xFF;
+    if (alpha == 0) return;
     int x1, y1, x2, y2;
     if (!clamp_span(win, x, y, w, h, &x1, &y1, &x2, &y2)) return;
+    if (alpha == 255) {
+        uint32_t opq = 0xFF000000u | (color & 0x00FFFFFFu);
+        for (int cy = y1; cy < y2; cy++) {
+            uint32_t* row = win->backbuffer + (size_t)cy * win->width;
+            for (int cx = x1; cx < x2; cx++) row[cx] = opq;
+        }
+        return;
+    }
     for (int cy = y1; cy < y2; cy++) {
         uint32_t* row = win->backbuffer + (size_t)cy * win->width;
         for (int cx = x1; cx < x2; cx++) nui__gfx_blend_pixel(&row[cx], color, 255);
+    }
+}
+
+static uint32_t lerp_argb(uint32_t a, uint32_t b, unsigned t) {
+    unsigned ia = 255 - t;
+    unsigned oa = (((a >> 24) & 0xFF) * ia + ((b >> 24) & 0xFF) * t + 127) / 255;
+    unsigned or_ = (((a >> 16) & 0xFF) * ia + ((b >> 16) & 0xFF) * t + 127) / 255;
+    unsigned og = (((a >> 8) & 0xFF) * ia + ((b >> 8) & 0xFF) * t + 127) / 255;
+    unsigned ob = ((a & 0xFF) * ia + (b & 0xFF) * t + 127) / 255;
+    return (oa << 24) | (or_ << 16) | (og << 8) | ob;
+}
+
+void nui_gfx_fill_rect_gradient(NuiWindow* win, int x, int y, int w, int h, uint32_t c0, uint32_t c1, int horizontal) {
+    if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
+    unsigned a0 = (c0 >> 24) & 0xFF, a1 = (c1 >> 24) & 0xFF;
+    if (a0 == 0 && a1 == 0) return;
+    int x1, y1, x2, y2;
+    if (!clamp_span(win, x, y, w, h, &x1, &y1, &x2, &y2)) return;
+    int opaque = (a0 == 255 && a1 == 255);
+    if (horizontal) {
+        int denom = w > 1 ? (w - 1) : 1;
+        int span = x2 - x1;
+        uint32_t stack_strip[512];
+        uint32_t* strip = span <= 512 ? stack_strip : (uint32_t*)malloc((size_t)span * sizeof(uint32_t));
+        if (strip) {
+            for (int i = 0; i < span; i++) {
+                unsigned t = (unsigned)((x1 + i - x) * 255 / denom);
+                strip[i] = lerp_argb(c0, c1, t);
+            }
+            for (int cy = y1; cy < y2; cy++) {
+                uint32_t* row = win->backbuffer + (size_t)cy * win->width + x1;
+                if (opaque) {
+                    memcpy(row, strip, (size_t)span * sizeof(uint32_t));
+                } else {
+                    for (int i = 0; i < span; i++) nui__gfx_blend_pixel(&row[i], strip[i], 255);
+                }
+            }
+            if (strip != stack_strip) free(strip);
+        } else {
+            for (int cy = y1; cy < y2; cy++) {
+                uint32_t* row = win->backbuffer + (size_t)cy * win->width;
+                for (int cx = x1; cx < x2; cx++) {
+                    unsigned t = (unsigned)((cx - x) * 255 / denom);
+                    nui__gfx_blend_pixel(&row[cx], lerp_argb(c0, c1, t), 255);
+                }
+            }
+        }
+    } else {
+        int denom = h > 1 ? (h - 1) : 1;
+        for (int cy = y1; cy < y2; cy++) {
+            unsigned t = (unsigned)((cy - y) * 255 / denom);
+            uint32_t c = lerp_argb(c0, c1, t);
+            uint32_t* row = win->backbuffer + (size_t)cy * win->width;
+            if (opaque) {
+                uint32_t opq = 0xFF000000u | (c & 0x00FFFFFFu);
+                for (int cx = x1; cx < x2; cx++) row[cx] = opq;
+            } else {
+                for (int cx = x1; cx < x2; cx++) nui__gfx_blend_pixel(&row[cx], c, 255);
+            }
+        }
     }
 }
 
@@ -81,27 +176,63 @@ static float sd_round_rect(float px, float py, float cx, float cy, float hw, flo
 
 static void round_rect_impl(NuiWindow* win, int x, int y, int w, int h, int radius, int thickness, uint32_t color) {
     if (!win || !win->backbuffer || w <= 0 || h <= 0) return;
-    if (((color >> 24) & 0xFF) == 0) return;
+    unsigned alpha = (color >> 24) & 0xFF;
+    if (alpha == 0) return;
     int max_r = (w < h ? w : h) / 2;
     if (radius > max_r) radius = max_r;
     if (radius < 0) radius = 0;
     int x1, y1, x2, y2;
     if (!clamp_span(win, x, y, w, h, &x1, &y1, &x2, &y2)) return;
+    int opaque = (alpha == 255);
+    uint32_t opq = 0xFF000000u | (color & 0x00FFFFFFu);
+    if (thickness <= 0 && radius == 0) {
+        for (int py = y1; py < y2; py++) {
+            uint32_t* row = win->backbuffer + (size_t)py * win->width;
+            if (opaque) { for (int px = x1; px < x2; px++) row[px] = opq; }
+            else { for (int px = x1; px < x2; px++) nui__gfx_blend_pixel(&row[px], color, 255); }
+        }
+        return;
+    }
     float cx = x + w * 0.5f, cy = y + h * 0.5f, hw = w * 0.5f, hh = h * 0.5f, r = (float)radius;
     // Band near the border where the distance has to be computed: the
     // corners for a fill, the whole outline for a stroke.
     int band = thickness > 0 ? thickness + 1 : radius + 1;
+    int mid_x1 = x + band; if (mid_x1 < x1) mid_x1 = x1;
+    int mid_x2 = x + w - band; if (mid_x2 > x2) mid_x2 = x2;
     for (int py = y1; py < y2; py++) {
         uint32_t* row = win->backbuffer + (size_t)py * win->width;
         int near_y = (py < y + band) || (py >= y + h - band);
+        if (thickness <= 0 && !near_y) {
+            if (opaque) { for (int px = x1; px < x2; px++) row[px] = opq; }
+            else { for (int px = x1; px < x2; px++) nui__gfx_blend_pixel(&row[px], color, 255); }
+            continue;
+        }
+        if (thickness > 0 && !near_y) {
+            // Stroke: skip the hollow middle span directly instead of branching per pixel.
+            for (int px = x1; px < mid_x1 && px < x2; px++) {
+                float d = sd_round_rect(px + 0.5f, py + 0.5f, cx, cy, hw, hh, r);
+                unsigned cov = coverage(d);
+                unsigned inner = coverage(d + (float)thickness);
+                cov = cov > inner ? cov - inner : 0;
+                if (cov) nui__gfx_blend_pixel(&row[px], color, cov);
+            }
+            int rx = mid_x2 > x1 ? mid_x2 : x1;
+            if (rx < mid_x1) rx = mid_x1;
+            for (int px = rx; px < x2; px++) {
+                float d = sd_round_rect(px + 0.5f, py + 0.5f, cx, cy, hw, hh, r);
+                unsigned cov = coverage(d);
+                unsigned inner = coverage(d + (float)thickness);
+                cov = cov > inner ? cov - inner : 0;
+                if (cov) nui__gfx_blend_pixel(&row[px], color, cov);
+            }
+            continue;
+        }
         for (int px = x1; px < x2; px++) {
             int near_x = (px < x + band) || (px >= x + w - band);
-            if (thickness <= 0) {
-                // Fill: only the corner squares need the distance; straight
-                // edges of an integer rect are pixel-exact.
-                if (radius == 0 || !(near_x && near_y)) { nui__gfx_blend_pixel(&row[px], color, 255); continue; }
-            } else if (!near_x && !near_y) {
-                continue; // hollow middle of a stroke
+            if (thickness <= 0 && !near_x) {
+                if (opaque) row[px] = opq;
+                else nui__gfx_blend_pixel(&row[px], color, 255);
+                continue;
             }
             float d = sd_round_rect(px + 0.5f, py + 0.5f, cx, cy, hw, hh, r);
             unsigned cov = coverage(d);
@@ -302,6 +433,32 @@ void nui_gfx_draw_polyline_aa(NuiWindow* win, const float* xy, int n, float thic
             if (left <= 1e-4f) { k = (k + 1) % np; left = pat[k]; }
         }
     }
+}
+
+void nui_gfx_draw_cubic_bezier_aa(NuiWindow* win, float x0, float y0, float x1, float y1,
+                                  float x2, float y2, float x3, float y3,
+                                  float thickness, uint32_t color,
+                                  const float* dash, int dash_count, float dash_offset) {
+    if (!win || !win->backbuffer || ((color >> 24) & 0xFF) == 0) return;
+    float d01 = hypotf(x1 - x0, y1 - y0);
+    float d12 = hypotf(x2 - x1, y2 - y1);
+    float d23 = hypotf(x3 - x2, y3 - y2);
+    float approx_len = d01 + d12 + d23;
+    int steps = (int)(approx_len / 3.0f) + 1;
+    if (steps < 8) steps = 8;
+    if (steps > 64) steps = 64;
+    float pts[65 * 2];
+    for (int i = 0; i <= steps; i++) {
+        float t = (float)i / (float)steps;
+        float u = 1.0f - t;
+        float b0 = u * u * u;
+        float b1 = 3.0f * u * u * t;
+        float b2 = 3.0f * u * t * t;
+        float b3 = t * t * t;
+        pts[2 * i]     = b0 * x0 + b1 * x1 + b2 * x2 + b3 * x3;
+        pts[2 * i + 1] = b0 * y0 + b1 * y1 + b2 * y2 + b3 * y3;
+    }
+    nui_gfx_draw_polyline_aa(win, pts, steps + 1, thickness, color, dash, dash_count, dash_offset);
 }
 
 // Even-odd fill of a polygon given as n points (xy = x0, y0, x1, y1, ...;

@@ -15,6 +15,7 @@
 #include <string.h>
 #include <sys/select.h>
 #include <time.h>
+#include <unistd.h>
 #include "nui_internal.h"
 
 /* ---- cursor ------------------------------------------------------------------- */
@@ -557,5 +558,36 @@ void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* 
 int nui_wsi_claim_instance(const char* app_id) { (void)app_id; return -1; }
 int nui_wsi_register_instance_window(NuiWindow* win, const char* app_id) { (void)win; (void)app_id; return 0; }
 int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeout_ms) { (void)app_id; (void)message; (void)timeout_ms; return -1; }
+
+int nui_wsi_open_url(const char* url_or_path) {
+    if (!url_or_path || !*url_or_path) return 0;
+    pid_t pid = fork();
+    if (pid < 0) return 0;
+    if (pid == 0) {
+        setsid();
+        execlp("xdg-open", "xdg-open", url_or_path, (char*)NULL);
+        _exit(127);
+    }
+    return 1;
+}
+
+char* nui_wsi_get_config_dir(const char* app_name) {
+    const char* xdg = getenv("XDG_CONFIG_HOME");
+    char base[1024];
+    if (xdg && *xdg) {
+        snprintf(base, sizeof(base), "%s", xdg);
+    } else {
+        const char* home = getenv("HOME");
+        if (!home || !*home) return NULL;
+        snprintf(base, sizeof(base), "%s/.config", home);
+    }
+    char out[1280];
+    if (app_name && *app_name) snprintf(out, sizeof(out), "%s/%s", base, app_name);
+    else snprintf(out, sizeof(out), "%s", base);
+    size_t len = strlen(out) + 1;
+    char* res = (char*)malloc(len);
+    if (res) memcpy(res, out, len);
+    return res;
+}
 
 #endif // !_WIN32

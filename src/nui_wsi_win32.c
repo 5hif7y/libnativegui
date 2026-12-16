@@ -204,7 +204,10 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 case VK_END:    keycode = NUI_EVT_KEY_END; break;
                 case VK_PRIOR:  keycode = NUI_EVT_KEY_PAGEUP; break;
                 case VK_NEXT:   keycode = NUI_EVT_KEY_PAGEDOWN; break;
-                default:        keycode = (int)wParam; break;
+                default:
+                    if (wParam >= VK_F1 && wParam <= VK_F12) keycode = NUI_EVT_KEY_F1 + (int)(wParam - VK_F1);
+                    else keycode = (int)wParam;
+                    break;
             }
             
             ev.key.keycode = keycode;

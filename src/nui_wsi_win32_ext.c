@@ -414,4 +414,47 @@ int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeou
     return ok && result ? 1 : 0;
 }
 
+#include <shlobj.h>
+char* nui_wsi_show_open_dir_dialog(NuiWindow* parent, const char* title) {
+    BROWSEINFOW bi;
+    memset(&bi, 0, sizeof(bi));
+    bi.hwndOwner = (parent && parent->hwnd) ? (HWND)parent->hwnd : NULL;
+    wchar_t* wtitle = title ? utf8_to_wide_alloc(title) : NULL;
+    bi.lpszTitle = wtitle ? wtitle : L"Select Folder";
+    bi.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE;
+    PIDLIST_ABSOLUTE pidl = SHBrowseForFolderW(&bi);
+    free(wtitle);
+    if (!pidl) return NULL;
+    wchar_t wpath[MAX_PATH] = { 0 };
+    char* out = NULL;
+    if (SHGetPathFromIDListW(pidl, wpath)) {
+        int cap = (int)wcslen(wpath) * 4 + 1;
+        out = (char*)malloc((size_t)cap);
+        if (out) nui_wsi_wide_to_utf8(wpath, out, cap);
+    }
+    CoTaskMemFree(pidl);
+    return out;
+}
+
+int nui_wsi_open_url(const char* url_or_path) {
+    if (!url_or_path || !*url_or_path) return 0;
+    wchar_t* w = utf8_to_wide_alloc(url_or_path);
+    if (!w) return 0;
+    HINSTANCE r = ShellExecuteW(NULL, L"open", w, NULL, NULL, SW_SHOWNORMAL);
+    free(w);
+    return (INT_PTR)r > 32 ? 1 : 0;
+}
+
+char* nui_wsi_get_config_dir(const char* app_name) {
+    const char* appdata = getenv("APPDATA");
+    if (!appdata || !*appdata) return NULL;
+    char out[1280];
+    if (app_name && *app_name) snprintf(out, sizeof(out), "%s\\%s", appdata, app_name);
+    else snprintf(out, sizeof(out), "%s", appdata);
+    size_t len = strlen(out) + 1;
+    char* res = (char*)malloc(len);
+    if (res) memcpy(res, out, len);
+    return res;
+}
+
 #endif // _WIN32

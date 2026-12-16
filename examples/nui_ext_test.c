@@ -26,9 +26,18 @@
 static int fails = 0, checks = 0;
 /* Test font: $NUI_TEST_FONT (or the old $GW_TEST_FONT), else a platform default. */
 static const char* test_font(void) {
+    static char cached[1024];
     const char* f = getenv("NUI_TEST_FONT");
     if (!f || !*f) f = getenv("GW_TEST_FONT"); // the name before nui_
     if (f && *f) return f;
+    if (!cached[0]) {
+        char* found = nui_gfx_find_system_font(NUI_GFX_FONT_UI);
+        if (found) {
+            snprintf(cached, sizeof(cached), "%s", found);
+            nui_wsi_free(found);
+        }
+    }
+    if (cached[0]) return cached;
 #ifdef _WIN32
     return "C:\\Windows\\Fonts\\segoeui.ttf";
 #else

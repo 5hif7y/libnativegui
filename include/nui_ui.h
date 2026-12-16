@@ -114,6 +114,20 @@ void nui_ui_end_scroll(NuiUiContext* ui);
 // Scroll position of a scroll area, in pixels (set it to jump).
 int  nui_ui_get_scroll(NuiUiContext* ui, const char* id);
 void nui_ui_set_scroll(NuiUiContext* ui, const char* id, int y);
+// Requests that [y, y + h) be scrolled into view on the scroll area / table id
+// once its current content height is known (safe even right after growth).
+void nui_ui_scroll_into_view(NuiUiContext* ui, const char* id, int y, int h);
+
+// 2D scrollable viewport (H+V scrollbars, wheel + Shift/H-wheel). Clips to
+// the visible viewport (written to *viewport if non-NULL) and clamps scroll_x/y.
+void nui_ui_begin_scroll_2d(NuiUiContext* ui, const char* id, NuiUiRect r,
+                            int content_w, int content_h, int* scroll_x, int* scroll_y,
+                            NuiUiRect* viewport);
+void nui_ui_end_scroll_2d(NuiUiContext* ui);
+
+// True if keycode was pressed this frame with at least mod_mask modifiers held
+// (and no text input currently owns keyboard focus unless ignored by caller).
+int  nui_ui_key_pressed(NuiUiContext* ui, int keycode, int mod_mask);
 
 // Text.
 #define NUI_UI_ALIGN_LEFT   0
@@ -157,8 +171,35 @@ int nui_ui_selectable(NuiUiContext* ui, const char* label, int selected);
 void nui_ui_icon(NuiUiContext* ui, NuiImage* img, int size, uint32_t tint);
 // Small colored badge ("Allowed", "Blocked"...).
 void nui_ui_badge(NuiUiContext* ui, const char* text, uint32_t color);
-// Horizontal progress bar (0..1).
+// Horizontal progress bar (0..1), and pulsing indeterminate variant (phase in [0, 1)).
 void nui_ui_progress(NuiUiContext* ui, float value, uint32_t color);
+void nui_ui_progress_indeterminate(NuiUiContext* ui, float phase, uint32_t color);
+
+// Disabled scope: while depth > 0, interactive widgets ignore input and dim.
+void nui_ui_begin_disabled(NuiUiContext* ui, int disabled);
+void nui_ui_end_disabled(NuiUiContext* ui);
+
+// Integer spinbox with -/+ buttons, wheel, and direct text editing.
+// Returns 1 when *value changed.
+int nui_ui_spinbox(NuiUiContext* ui, const char* id, int* value, int min_val, int max_val, int step);
+
+// Deferred tooltip shown when the pointer is over r (rendered on top in nui_ui_end).
+void nui_ui_tooltip(NuiUiContext* ui, NuiUiRect r, const char* text);
+
+// Menubar and rich dropdown menus (checked, radio, disabled, shortcut hint).
+#define NUI_UI_MENU_SEPARATOR (1 << 0)
+#define NUI_UI_MENU_DISABLED  (1 << 1)
+#define NUI_UI_MENU_CHECKED   (1 << 2)
+#define NUI_UI_MENU_RADIO     (1 << 3)
+typedef struct {
+    const char* label;
+    const char* shortcut; // optional right-aligned hint, e.g. "Ctrl+S"
+    int id;               // returned (> 0) when chosen
+    int flags;            // NUI_UI_MENU_*
+} NuiUiMenuItem;
+void nui_ui_begin_menubar(NuiUiContext* ui, NuiUiRect r);
+int  nui_ui_menu_ex(NuiUiContext* ui, const char* label, const NuiUiMenuItem* items, int count);
+void nui_ui_end_menubar(NuiUiContext* ui);
 
 // Interaction on an arbitrary rect (custom widgets): 1 if clicked; hovered
 // and held (may be NULL) report the state.
@@ -256,6 +297,8 @@ int  nui_ui_table_row(NuiUiContext* ui, int row, int selected);
 NuiUiRect nui_ui_table_cell(NuiUiContext* ui, int col);
 // Text in a cell of the current row, aligned as its column; color 0 = theme text.
 void nui_ui_table_text(NuiUiContext* ui, int col, const char* text, uint32_t color);
+// Returns the column index whose header was clicked this frame, or -1.
+int  nui_ui_table_header_clicked(NuiUiContext* ui);
 void nui_ui_end_table(NuiUiContext* ui);
 
 // Multi-line text editor in the next cell (set its height with nui_ui_row)
@@ -264,6 +307,44 @@ void nui_ui_end_table(NuiUiContext* ui);
 // Enter, Tab (4 spaces), wheel and scrollbar. No word wrap: long lines
 // scroll horizontally with the caret. Returns NUI_UI_TEXT_CHANGED when edited.
 int nui_ui_text_area(NuiUiContext* ui, const char* id, NuiGapBuf* buf);
+
+// Virtualized read-only code viewer with per-line colored spans, line numbers,
+// synchronized custom left gutter, line highlight, selection, and Ctrl+C copy.
+typedef struct {
+    int start;       // byte offset in line text
+    int len;         // byte length
+    uint32_t color;  // 0xAARRGGBB (0 = theme text)
+} NuiUiCodeSpan;
+
+typedef struct {
+    const char* text;             // UTF-8 line (without trailing \n)
+    const NuiUiCodeSpan* spans;   // optional sorted non-overlapping color runs
+    int span_count;
+} NuiUiCodeLine;
+
+typedef int  (*NuiUiCodeGetLineFn)(int line_index, NuiUiCodeLine* out, void* user_data);
+typedef void (*NuiUiCodeGutterFn)(NuiUiContext* ui, int line_index, NuiUiRect gutter_rect, void* user_data);
+
+typedef struct {
+    NuiFont* font;                // NULL = regular font
+    int show_line_numbers;        // non-zero = draw 1-based line number column
+    int gutter_width;             // custom left gutter width in px (0 = none)
+    NuiUiCodeGutterFn gutter_fn;  // called for each visible line
+    void* gutter_user;
+    int highlight_line;           // 0-based line to highlight (-1 = none)
+    int scroll_to_line;           // 0-based line to scroll into view this frame (-1 = none)
+    int* scroll_x;                // optional caller-owned horizontal scroll px
+    int* scroll_y;                // optional caller-owned vertical scroll px
+    int* sel_start_line;          // optional selection anchor (0-based line / byte col)
+    int* sel_start_col;
+    int* sel_end_line;            // optional selection caret (0-based line / byte col)
+    int* sel_end_col;
+} NuiUiCodeViewOpts;
+
+// Renders a virtualized code view inside r. Returns clicked 0-based line index, or -1.
+int nui_ui_code_view(NuiUiContext* ui, const char* id, NuiUiRect r,
+                     int line_count, NuiUiCodeGetLineFn get_line, void* user_data,
+                     const NuiUiCodeViewOpts* opts);
 
 
 #ifdef __cplusplus

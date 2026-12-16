@@ -64,6 +64,8 @@ NuiImage* nui_gfx_create_image(int w, int h, const uint32_t* pixels);
 // Free it with nui_gfx_free_canvas, not nui_wsi_destroy_window.
 NuiWindow* nui_gfx_create_canvas(int width, int height);
 void nui_gfx_free_canvas(NuiWindow* canvas);
+// Writes the window or canvas backbuffer as an RGB PNG file. Returns 1 on success.
+int nui_gfx_save_png(NuiWindow* win, const char* filepath);
 
 // Fonts from memory (the buffer is copied).
 NuiFont* nui_gfx_load_font_from_memory(const unsigned char* data, int len, float font_size);
@@ -98,6 +100,14 @@ NuiFont* nui_gfx_load_fallback_font(float font_size);
 // nui_gfx_load_fallback_font with an em size (see nui_gfx_load_font_em).
 NuiFont* nui_gfx_load_fallback_font_em(float em_px);
 
+// System font discovery. Returns a heap-allocated UTF-8 path (free with
+// nui_wsi_free) to a readable TrueType/OpenType font matching style, or NULL.
+// Checks $NUI_FONT / $GW_FONT (and $NUI_FONT_MONO for MONO), curated OS paths,
+// and a bounded scan of standard font directories on Unix.
+#define NUI_GFX_FONT_UI   0
+#define NUI_GFX_FONT_MONO 1
+char* nui_gfx_find_system_font(int style);
+
 // Clip rectangle for every drawing call except nui_gfx_clear (which always
 // fills the whole backbuffer). It is intersected with the window at draw
 // time, so it survives resizes.
@@ -107,6 +117,8 @@ void nui_gfx_get_clip_rect(NuiWindow* win, int* x, int* y, int* w, int* h);
 
 // Alpha-aware shapes (color = 0xAARRGGBB).
 void nui_gfx_fill_rect_blend(NuiWindow* win, int x, int y, int w, int h, uint32_t color);
+// Linear gradient fill from c0 to c1 (horizontal != 0: left->right; 0: top->bottom).
+void nui_gfx_fill_rect_gradient(NuiWindow* win, int x, int y, int w, int h, uint32_t c0, uint32_t c1, int horizontal);
 void nui_gfx_fill_round_rect(NuiWindow* win, int x, int y, int w, int h, int radius, uint32_t color);
 void nui_gfx_draw_round_rect(NuiWindow* win, int x, int y, int w, int h, int radius, int thickness, uint32_t color);
 void nui_gfx_fill_circle(NuiWindow* win, int cx, int cy, int radius, uint32_t color);
@@ -121,6 +133,12 @@ void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color
 // color the overlap at a join is blended twice.
 void nui_gfx_draw_polyline_aa(NuiWindow* win, const float* xy, int n, float thickness, uint32_t color,
                               const float* dash, int dash_count, float dash_offset);
+// Anti-aliased cubic Bezier curve through (x0,y0)..(x3,y3) with optional dash
+// pattern (same rules as nui_gfx_draw_polyline_aa).
+void nui_gfx_draw_cubic_bezier_aa(NuiWindow* win, float x0, float y0, float x1, float y1,
+                                  float x2, float y2, float x3, float y3,
+                                  float thickness, uint32_t color,
+                                  const float* dash, int dash_count, float dash_offset);
 // Draws an image tinted: every pixel's RGB is replaced by tint's RGB and
 // its alpha multiplied by tint's alpha (monochrome icons in any color).
 void nui_gfx_draw_image_tinted(NuiWindow* win, NuiImage* img, int dx, int dy, int dw, int dh, uint32_t tint);
