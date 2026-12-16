@@ -19,6 +19,7 @@ diagramas escrito en Odin (bindings propios en `src/nui`):
 | 2 | Texto rotado: etiquetas verticales de swimlanes, rótulos sobre tramos verticales de tubería, shapes con `Angle` | `feat/rotated-text` | `nui_gfx_draw_text_utf8_rotated(win, font, x, y, angle_deg, anchor_x, anchor_y, text, color)` | `examples/nui_gfx_text_rotated_test.c` (10 checks) |
 | 3 | Fuente de respaldo: los documentos en chino salían como cajas `.notdef` | `feat/font-fallback` | `nui_gfx_set_font_fallback`, `nui_gfx_font_has_glyph`, `nui_gfx_load_fallback_font` | `examples/nui_gfx_font_fallback_test.c` (8 checks) |
 | 3b | Tamaño de fuente em: los documentos dan el tamaño en puntos = cuadro em, y `nui_gfx_load_font` toma alto ascent−descent (con Segoe UI el texto salía ~25 % más chico de lo pedido) | `feat/font-em-size` | `nui_gfx_load_font_em(path, em_px)`, `nui_gfx_load_fallback_font_em(em_px)` | `examples/nui_gfx_font_em_test.c` (7 checks) |
+| 3c | Instancia única: abrir un archivo desde el Explorador o la línea de comandos con el editor ya abierto debe pasarlo a esa ventana y traerla al frente, no abrir otra | `feat/single-instance` | `nui_wsi_claim_instance(app_id)`, `nui_wsi_register_instance_window(win, app_id)`, `nui_wsi_send_to_instance(app_id, msg, timeout_ms)`, evento `NUI_EVT_TYPE_INSTANCE_MESSAGE` | `examples/nui_wsi_single_instance_test.c` (13 checks) |
 
 `feat/diagram-editor` junta las tres (más este documento) y es la que usa
 el editor. Con las tres juntas: los 16 tests headless de
@@ -33,6 +34,11 @@ Notas de diseño:
   y FreeType por igual) y la remuestrea con bilineal; positivo = horario en
   pantalla. Coste: un canvas temporal por llamada (un cache por string sería
   la mejora natural si se usa mucho).
+- **Instancia única** (Win32): mutex con nombre `Local\nui_instance_<id>`;
+  la primera instancia publica su HWND en un file mapping
+  `Local\nui_window_<id>` y recibe `WM_COPYDATA` (`dwData` = "NUI1"); el
+  emisor llama `AllowSetForegroundWindow` para que el receptor pueda pasar
+  al frente. En X11 todavía no existe (`claim` devuelve -1).
 - **Fallback**: sólo en el camino stb_truetype; una fuente FreeType ignora su
   fallback por ahora (con HarfBuzz habría que segmentar en runs por fuente).
   La cadena se recorre por carácter; el kerning sólo aplica entre glifos de

@@ -552,4 +552,10 @@ void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* 
     if (wy) *wy = cy;
 }
 
+// Single instance: not implemented on X11 yet; callers run as a normal
+// instance (claim returns -1, send returns -1).
+int nui_wsi_claim_instance(const char* app_id) { (void)app_id; return -1; }
+int nui_wsi_register_instance_window(NuiWindow* win, const char* app_id) { (void)win; (void)app_id; return 0; }
+int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeout_ms) { (void)app_id; (void)message; (void)timeout_ms; return -1; }
+
 #endif // !_WIN32

@@ -284,6 +284,24 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
 
+        case WM_COPYDATA: {
+            // nui_wsi_send_to_instance from another process.
+            const COPYDATASTRUCT* cds = (const COPYDATASTRUCT*)lParam;
+            if (!cds || cds->dwData != NUI__INSTANCE_MAGIC) break;
+            int len = (int)cds->cbData;
+            char* text = (char*)malloc((size_t)len + 1);
+            if (!text) return FALSE;
+            if (len > 0) memcpy(text, cds->lpData, (size_t)len);
+            text[len] = 0;
+            NuiEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = NUI_EVT_TYPE_INSTANCE_MESSAGE;
+            ev.instance.text = text;
+            ev.instance.length = len;
+            push_event(ev);
+            return TRUE;
+        }
+
         case NUI__WSI_WM_TRAY: {
             // NOTIFYICON_VERSION 0 semantics: lParam = mouse message, wParam = id.
             int action = 0;

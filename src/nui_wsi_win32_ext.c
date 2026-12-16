@@ -12,6 +12,8 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "nui_internal.h"
@@ -338,6 +340,78 @@ void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* 
     if (win && win->hwnd) ScreenToClient((HWND)win->hwnd, &pt);
     if (wx) *wx = pt.x;
     if (wy) *wy = pt.y;
+}
+
+// ---------------------------------------------------------------------------
+// Single instance: a named mutex claims app_id; the first instance publishes
+// its window handle in a small named file mapping; later instances send it a
+// WM_COPYDATA (dwData = NUI__INSTANCE_MAGIC), which the window procedure
+// turns into NUI_EVT_TYPE_INSTANCE_MESSAGE.
+
+static HANDLE nui__instance_mutex = NULL;
+static HANDLE nui__instance_map = NULL;
+
+// "Local\nui_<kind>_<app_id>", or 0 if app_id is empty or has other
+// characters than letters, digits, '.', '-', '_'.
+static int nui__instance_name(char* out, size_t cap, const char* kind, const char* app_id) {
+    if (!app_id || !*app_id) return 0;
+    for (const char* c = app_id; *c; c++) {
+        char ch = *c;
+        int ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_';
+        if (!ok) return 0;
+    }
+    int n = snprintf(out, cap, "Local\\nui_%s_%s", kind, app_id);
+    return n > 0 && (size_t)n < cap;
+}
+
+int nui_wsi_claim_instance(const char* app_id) {
+    char name[256];
+    if (!nui__instance_name(name, sizeof(name), "instance", app_id)) return -1;
+    HANDLE m = CreateMutexA(NULL, FALSE, name);
+    if (!m) return -1;
+    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+        CloseHandle(m);
+        return 0;
+    }
+    nui__instance_mutex = m; // held until the process exits
+    return 1;
+}
+
+int nui_wsi_register_instance_window(NuiWindow* win, const char* app_id) {
+    char name[256];
+    if (!win || !win->hwnd || !nui__instance_name(name, sizeof(name), "window", app_id)) return 0;
+    HANDLE map = CreateFileMappingA(INVALID_HANDLE_VALUE, NULL, PAGE_READWRITE, 0, sizeof(unsigned long long), name);
+    if (!map) return 0;
+    unsigned long long* slot = (unsigned long long*)MapViewOfFile(map, FILE_MAP_WRITE, 0, 0, sizeof(unsigned long long));
+    if (!slot) { CloseHandle(map); return 0; }
+    *slot = (unsigned long long)(uintptr_t)win->hwnd;
+    UnmapViewOfFile(slot);
+    if (nui__instance_map) CloseHandle(nui__instance_map);
+    nui__instance_map = map; // kept open so the mapping lives as long as we do
+    return 1;
+}
+
+int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeout_ms) {
+    char name[256];
+    if (!nui__instance_name(name, sizeof(name), "window", app_id)) return 0;
+    HANDLE map = OpenFileMappingA(FILE_MAP_READ, FALSE, name);
+    if (!map) return 0;
+    unsigned long long* slot = (unsigned long long*)MapViewOfFile(map, FILE_MAP_READ, 0, 0, sizeof(unsigned long long));
+    HWND hwnd = slot ? (HWND)(uintptr_t)*slot : NULL;
+    if (slot) UnmapViewOfFile(slot);
+    CloseHandle(map);
+    if (!hwnd || !IsWindow(hwnd)) return 0;
+    // Let the receiving process take the foreground when it handles this.
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid) AllowSetForegroundWindow(pid);
+    COPYDATASTRUCT cds;
+    cds.dwData = NUI__INSTANCE_MAGIC;
+    cds.cbData = message ? (DWORD)strlen(message) : 0;
+    cds.lpData = (PVOID)(message ? message : "");
+    DWORD_PTR result = 0;
+    LRESULT ok = SendMessageTimeoutA(hwnd, WM_COPYDATA, 0, (LPARAM)&cds, SMTO_ABORTIFHUNG, (UINT)(timeout_ms > 0 ? timeout_ms : 1000), &result);
+    return ok && result ? 1 : 0;
 }
 
 #endif // _WIN32

@@ -50,7 +50,8 @@ typedef enum {
     NUI_EVT_TYPE_FOCUS_GAINED,
     NUI_EVT_TYPE_FOCUS_LOST,
     NUI_EVT_TYPE_DPI_CHANGED,   // after nui_wsi_enable_high_dpi; window already resized
-    NUI_EVT_TYPE_TRAY           // nui_wsi_create_tray_icon
+    NUI_EVT_TYPE_TRAY,          // nui_wsi_create_tray_icon
+    NUI_EVT_TYPE_INSTANCE_MESSAGE // nui_wsi_send_to_instance from another process
 } NuiEventType;
 
 // Tray icon actions (NuiEvent.tray.action)
@@ -107,6 +108,10 @@ typedef struct {
             int action; // NUI_EVT_TRAY_*
             int id;     // the id given to nui_wsi_create_tray_icon
         } tray;
+        struct {
+            char* text; // UTF-8, NUL-terminated; the receiver frees it with nui_wsi_free
+            int length; // bytes, without the NUL
+        } instance;
     };
 } NuiEvent;
 
