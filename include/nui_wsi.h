@@ -133,6 +133,23 @@ int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count);
 // "v1.2" and "notes." are kept as typed).
 char* nui_wsi_show_save_file_dialog_ex(NuiWindow* parent, const char* title, const char* filter, const char* default_ext);
 
+// Single instance (extension). app_id names the application (letters,
+// digits, '.', '-', '_'; per user session).
+// nui_wsi_claim_instance: 1 if this process is the first one with app_id
+// (it keeps the claim until it exits), 0 if another process holds it, -1
+// on error or where unsupported (X11 for now: callers should then just
+// run as a normal instance).
+int nui_wsi_claim_instance(const char* app_id);
+// In the first instance: `win` receives what later instances send, as
+// NUI_EVT_TYPE_INSTANCE_MESSAGE events. Returns 1 on success.
+int nui_wsi_register_instance_window(NuiWindow* win, const char* app_id);
+// In a later instance: delivers `message` (UTF-8, may be "" or NULL) to the
+// first instance's window and lets it come to the front (it should call
+// nui_wsi_focus_window when the event arrives). Waits at most timeout_ms.
+// Returns 1 if delivered, 0 if no instance window is registered or it did
+// not answer, -1 where unsupported.
+int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeout_ms);
+
 
 #ifdef __cplusplus
 }

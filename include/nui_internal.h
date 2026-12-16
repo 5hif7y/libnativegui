@@ -47,6 +47,8 @@ void nui__wsi_x11_add_event_hook(nui__wsi_x11_event_hook hook);
 // Private window messages of the Win32 backend (WM_APP + n).
 #define NUI__WSI_WM_USER_EVENT (0x8000 + 1)
 #define NUI__WSI_WM_TRAY       (0x8000 + 2)
+// COPYDATASTRUCT.dwData of a nui_wsi_send_to_instance message ("NUI1").
+#define NUI__INSTANCE_MAGIC    0x3149554Eu
 #endif
 
 // Effective drawing bounds [x1, x2) x [y1, y2): the window, intersected
