@@ -501,7 +501,8 @@ static const NuiRhiBackendOps k_sw_ops = {
     sw_present,
     sw_read_pixels,
     NULL,           // no vsync
-    NULL            // texture_updated: the pixels are read where they are
+    NULL,           // texture_updated: the pixels are read where they are
+    NULL            // buffer_destroyed: buffers stay in CPU memory
 };
 
 int nui__rhi_software_init_window(NuiRhiDevice* r, NuiWindow* win) {

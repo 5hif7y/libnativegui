@@ -126,6 +126,7 @@ NuiRhiBuffer* nui_rhi_create_buffer(NuiRhiDevice* r, const void* data, size_t si
         else memset(b->data, 0, size);
     }
     b->size = b->capacity = size;
+    b->generation = 1;
     return b;
 }
 
@@ -144,12 +145,13 @@ int nui_rhi_update_buffer(NuiRhiDevice* r, NuiRhiBuffer* buf, const void* data, 
         else memset(buf->data, 0, size);
     }
     buf->size = size;
+    buf->generation++;
     return 1;
 }
 
 void nui_rhi_destroy_buffer(NuiRhiDevice* r, NuiRhiBuffer* buf) {
-    (void)r;
     if (!buf) return;
+    if (r && r->ops && r->ops->buffer_destroyed) r->ops->buffer_destroyed(r, buf);
     free(buf->data);
     free(buf);
 }

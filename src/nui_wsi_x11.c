@@ -279,6 +279,15 @@ static void process_xevent_for(XEvent* xev) {
                 default:
                     if (keysym >= XK_F1 && keysym <= XK_F12) keycode = NUI_EVT_KEY_F1 + (int)(keysym - XK_F1);
                     else if (keysym >= XK_a && keysym <= XK_z) keycode = (int)(keysym - XK_a + 'A');
+                    else if ((keysym >= 0x21 && keysym <= 0x28) || keysym == 0x2E) {
+                        // Avoid colliding ASCII punctuation keysyms (! " # $ % & ' ( .)
+                        // with Win32-numbered NUI_EVT_KEY_PAGEUP..DOWN / DELETE (0x21..0x28, 0x2E).
+                        KeySym base = XLookupKeysym(&xev->xkey, 0);
+                        if (base >= '0' && base <= '9') keycode = (int)base;
+                        else if (keysym == XK_period) keycode = 0xBE;
+                        else if (keysym == XK_apostrophe) keycode = 0xDE;
+                        else keycode = 0x01000000 | (int)keysym;
+                    }
                     else keycode = (int)keysym;
                     break;
             }

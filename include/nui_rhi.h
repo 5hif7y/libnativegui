@@ -36,13 +36,13 @@
 //                             -DNATIVEGUI_RENDERER_VULKAN=ON (needs the
 //                             Vulkan headers; the loader is opened at run
 //                             time, so without a Vulkan driver the device
-//                             is simply NULL). Windows on Win32 (swapchain
-//                             on the HWND); offscreen devices anywhere. On
-//                             X11 nui_rhi_create_device returns NULL for it
-//                             (no Xlib surface yet). Renders into its own
-//                             image and copies it to the swapchain on
-//                             Present. NUI_RHI_VULKAN_VALIDATION=1 enables
-//                             the Khronos validation layer if installed.
+//                             is simply NULL). Window targets work on Win32
+//                             (VK_KHR_win32_surface) and X11
+//                             (VK_KHR_xlib_surface); offscreen devices work
+//                             anywhere. Renders into its own image and copies
+//                             it to the swapchain on Present.
+//                             NUI_RHI_VULKAN_VALIDATION=1 enables the Khronos
+//                             validation layer if installed.
 //
 // Conventions shared by all backends:
 //   - Clip space is OpenGL's: x, y, z in [-w, w]; NDC y points up. cglm

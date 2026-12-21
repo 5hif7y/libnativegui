@@ -15,6 +15,8 @@ struct NuiRhiBuffer {
     unsigned char* data;
     size_t size;
     size_t capacity;
+    uint64_t generation;
+    uintptr_t backend_handle;  // optional backend-owned GPU cache (e.g. Vulkan static buffer)
 };
 
 struct NuiRhiTexture {
@@ -78,6 +80,7 @@ struct NuiRhiBackendOps {
     // The rectangle of t->pixels changed (nui_rhi_update_texture); mirror
     // it. NULL: the backend reads t->pixels directly.
     int  (*texture_updated)(NuiRhiDevice* r, NuiRhiTexture* t, int x, int y, int w, int h);
+    void (*buffer_destroyed)(NuiRhiDevice* r, NuiRhiBuffer* b); // may be NULL
 };
 
 struct NuiRhiDevice {

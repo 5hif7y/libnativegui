@@ -10,10 +10,13 @@
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
 #include <X11/cursorfont.h>
+#include <errno.h>
+#include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/select.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 #include "nui_internal.h"
@@ -560,14 +563,28 @@ int nui_wsi_register_instance_window(NuiWindow* win, const char* app_id) { (void
 int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeout_ms) { (void)app_id; (void)message; (void)timeout_ms; return -1; }
 
 int nui_wsi_open_url(const char* url_or_path) {
-    if (!url_or_path || !*url_or_path) return 0;
-    pid_t pid = fork();
-    if (pid < 0) return 0;
-    if (pid == 0) {
-        setsid();
-        execlp("xdg-open", "xdg-open", url_or_path, (char*)NULL);
-        _exit(127);
+    if (!url_or_path || !*url_or_path || url_or_path[0] == '-') return 0;
+    // Double-fork so xdg-open is reparented and never leaves a zombie process.
+    pid_t p1 = fork();
+    if (p1 < 0) return 0;
+    if (p1 == 0) {
+        pid_t p2 = fork();
+        if (p2 == 0) {
+            setsid();
+            int dn = open("/dev/null", O_RDWR);
+            if (dn >= 0) {
+                dup2(dn, STDIN_FILENO);
+                dup2(dn, STDOUT_FILENO);
+                dup2(dn, STDERR_FILENO);
+                if (dn > STDERR_FILENO) close(dn);
+            }
+            execlp("xdg-open", "xdg-open", url_or_path, (char*)NULL);
+            _exit(127);
+        }
+        _exit(0);
     }
+    int st = 0;
+    while (waitpid(p1, &st, 0) < 0 && errno == EINTR) {}
     return 1;
 }
 
