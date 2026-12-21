@@ -54,6 +54,8 @@
 #define VK_USE_PLATFORM_WIN32_KHR
 #else
 #include <dlfcn.h>
+#include <X11/Xlib.h>
+#define VK_USE_PLATFORM_XLIB_KHR
 #endif
 #define VK_NO_PROTOTYPES
 #include <vulkan/vulkan.h>
@@ -83,7 +85,7 @@
 #ifdef _WIN32
 #define NUI_VK_PLATFORM_SURFACE_FUNCS(X) X(vkCreateWin32SurfaceKHR)
 #else
-#define NUI_VK_PLATFORM_SURFACE_FUNCS(X)
+#define NUI_VK_PLATFORM_SURFACE_FUNCS(X) X(vkCreateXlibSurfaceKHR)
 #endif
 
 #define NUI_VK_SURFACE_FUNCS(X) \
@@ -1446,8 +1448,14 @@ static int create_instance(VkState* s, int want_surface) {
         exts[next++] = VK_KHR_SURFACE_EXTENSION_NAME;
         exts[next++] = VK_KHR_WIN32_SURFACE_EXTENSION_NAME;
 #else
-        free(avail);
-        return 0;
+        if (!has_extension(avail, n, VK_KHR_SURFACE_EXTENSION_NAME) ||
+            !has_extension(avail, n, VK_KHR_XLIB_SURFACE_EXTENSION_NAME)) {
+            fprintf(stderr, "nui_rhi/Vulkan: no Xlib surface support\n");
+            free(avail);
+            return 0;
+        }
+        exts[next++] = VK_KHR_SURFACE_EXTENSION_NAME;
+        exts[next++] = VK_KHR_XLIB_SURFACE_EXTENSION_NAME;
 #endif
     }
     if (env_flag("NUI_RHI_VULKAN_VALIDATION")) {
@@ -1524,9 +1532,14 @@ static int create_surface(VkState* s, NuiWindow* win) {
     si.hwnd = (HWND)win->hwnd;
     return vk_ok(s->vkCreateWin32SurfaceKHR(s->instance, &si, NULL, &s->surface), "vkCreateWin32SurfaceKHR");
 #else
-    (void)s;
-    (void)win;
-    return 0;
+    if (!s->vkCreateXlibSurfaceKHR || !s->vkDestroySurfaceKHR || !s->vkGetPhysicalDeviceSurfaceSupportKHR) return 0;
+    if (!win || !win->dpy || !win->win) return 0;
+    VkXlibSurfaceCreateInfoKHR si;
+    memset(&si, 0, sizeof(si));
+    si.sType = VK_STRUCTURE_TYPE_XLIB_SURFACE_CREATE_INFO_KHR;
+    si.dpy = (Display*)win->dpy;
+    si.window = (Window)win->win;
+    return vk_ok(s->vkCreateXlibSurfaceKHR(s->instance, &si, NULL, &s->surface), "vkCreateXlibSurfaceKHR");
 #endif
 }
 
@@ -1813,13 +1826,7 @@ fail:
 }
 
 int nui__rhi_vulkan_init_window(NuiRhiDevice* r, NuiWindow* win) {
-#ifdef _WIN32
     return init_common(r, win);
-#else
-    (void)r;
-    (void)win;
-    return 0;   // no X11 surface yet; offscreen devices work
-#endif
 }
 
 int nui__rhi_vulkan_init_offscreen(NuiRhiDevice* r, int w, int h) {
