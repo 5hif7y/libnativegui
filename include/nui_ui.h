@@ -200,6 +200,14 @@ typedef struct {
 void nui_ui_begin_menubar(NuiUiContext* ui, NuiUiRect r);
 int  nui_ui_menu_ex(NuiUiContext* ui, const char* label, const NuiUiMenuItem* items, int count);
 void nui_ui_end_menubar(NuiUiContext* ui);
+// Context menu: opens at the pointer in the frame `open` is 1, usually
+//     nui_ui_right_clicked(ui, rect_of_the_view)
+// (call it with the right click before the program changes what is selected,
+// or after: only the pointer counts). Call it every frame, with the items
+// while it is open; returns the id chosen, 0 if none. As every popup, it
+// closes with Esc or a press outside it and takes Up, Down and Enter.
+int  nui_ui_context_menu(NuiUiContext* ui, const char* id, int open, const NuiUiMenuItem* items, int count);
+int  nui_ui_popup_open(NuiUiContext* ui); // 1 while any popup is open
 
 // Interaction on an arbitrary rect (custom widgets): 1 if clicked; hovered
 // and held (may be NULL) report the state.
@@ -310,6 +318,8 @@ int nui_ui_text_area(NuiUiContext* ui, const char* id, NuiGapBuf* buf);
 
 // 1 if the middle button went down over r this frame (custom widgets).
 int nui_ui_middle_clicked(NuiUiContext* ui, NuiUiRect r);
+// The same for the right button (context menus).
+int nui_ui_right_clicked(NuiUiContext* ui, NuiUiRect r);
 
 // A strip of document tabs: close button (or middle click), drag to reorder,
 // double click to pin, the wheel scrolls it when they do not fit. The
