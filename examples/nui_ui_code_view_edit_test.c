@@ -91,6 +91,15 @@ static int sel_is(int a, int b, int c2, int d) {
     return ok;
 }
 static int copied(const char* want) {
+    static int works = -1; // on X11 a canvas has no window, so no clipboard
+    if (works < 0) {
+        nui_wsi_set_clipboard_text(c, "probe");
+        char* p = nui_wsi_get_clipboard_text(c);
+        works = p && !strcmp(p, "probe");
+        nui_wsi_free(p);
+        if (!works) printf("no clipboard here: copying is not checked\n");
+    }
+    if (!works) return 1;
     key('C', NUI_EVT_MOD_CTRL);
     char* t = nui_wsi_get_clipboard_text(c);
     int ok = t && !strcmp(t, want);
