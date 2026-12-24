@@ -131,11 +131,14 @@ library does not depend on it.
   path for every backend).
 * **Backends**:
   * software: always built; window or offscreen target;
-  * OpenGL 1.x fixed function: `-DNATIVEGUI_RENDERER_GL1=ON`, Win32 only for now;
+  * OpenGL 1.x fixed function: `-DNATIVEGUI_RENDERER_GL1=ON`, window targets
+    on Win32 (WGL) and X11 (GLX). On X11 it needs only the OpenGL headers
+    (`GL/glx.h`) to build, because `libGL.so.1` is opened at run time. No
+    offscreen target;
   * Vulkan 1.0: `-DNATIVEGUI_RENDERER_VULKAN=ON`. It needs only the Vulkan
     headers (Vulkan SDK or `vulkan-headers`), because the loader is opened at
-    run time. Window targets work on Win32; offscreen targets work anywhere
-    with a Vulkan driver. `NUI_RHI_VULKAN_VALIDATION=1` turns on the Khronos
+    run time. Window targets work on Win32 and X11 (`VK_KHR_xlib_surface`);
+    offscreen targets work anywhere with a Vulkan driver. `NUI_RHI_VULKAN_VALIDATION=1` turns on the Khronos
     validation layer. Its SPIR-V comes from `src/rhi/shaders/`
     (`python src/rhi/shaders/gen_spv.py`, with `glslc`).
 * **Partial updates**: `nui_rhi_update_texture` replaces a rectangle of a

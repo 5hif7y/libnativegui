@@ -3,7 +3,7 @@
 //   - the software backend into an offscreen buffer (two sizes);
 //   - the software backend into a NuiWindow's backbuffer (never shown),
 //     mixed with nui_gfx drawing, and text against nui_gfx_draw_text_utf8;
-//   - the OpenGL 1 backend (Win32, when built with NATIVEGUI_RENDERER_GL1
+//   - the OpenGL 1 backend (WGL or GLX, when built with NATIVEGUI_RENDERER_GL1
 //     and an OpenGL driver answers): the same scene, read back with
 //     nui_rhi_read_pixels (interior pixels only: edge rules may differ);
 //   - the Vulkan backend (when built with NATIVEGUI_RENDERER_VULKAN and a
@@ -28,6 +28,10 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>   // resizing the hidden test window (no nui_wsi call for it)
+#else
+#include <X11/Xlib.h>  // same, on X11
+#include <time.h>
+#include "nui_internal.h"
 #endif
 
 static int fails = 0, checks = 0;
@@ -882,7 +886,7 @@ int main(void) {
         run_suite(sw, "sw window", 1);
         nui_rhi_destroy_device(sw);
 
-        // OpenGL 1 (Win32 + NATIVEGUI_RENDERER_GL1)
+        // OpenGL 1 (WGL or GLX, NATIVEGUI_RENDERER_GL1)
         NuiRhiDevice* gl = nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1);
         if (!gl) {
             printf("OpenGL 1 backend not available: skipped\n");
@@ -911,6 +915,20 @@ int main(void) {
                 if (i == 0) {
                     HWND hwnd = FindWindowA(NULL, "nui_rhi_test");
                     if (hwnd) SetWindowPos(hwnd, NULL, 0, 0, 260, 210, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+                }
+#else
+                if (i == 0) {
+                    // The window stays unmapped; the server still resizes it
+                    // and sends ConfigureNotify, which nui_evt_poll turns into
+                    // the new window size.
+                    XResizeWindow((Display*)win->dpy, (Window)win->win, 260, 210);
+                    XSync((Display*)win->dpy, False);
+                    for (int t = 0; t < 200 && (win->width != 260 || win->height != 210); t++) {
+                        NuiEvent ev;
+                        while (nui_evt_poll(&ev)) {}
+                        struct timespec ts = { 0, 5 * 1000 * 1000 };
+                        nanosleep(&ts, NULL);
+                    }
                 }
 #endif
             }
