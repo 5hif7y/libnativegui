@@ -70,6 +70,9 @@ NuiUiContext* nui_ui_create(NuiWindow* win, NuiFont* regular, NuiFont* small_fon
 void  nui_ui_destroy(NuiUiContext* ui);
 void  nui_ui_set_theme(NuiUiContext* ui, const NuiUiTheme* theme);
 const NuiUiTheme* nui_ui_get_theme(NuiUiContext* ui);
+// Other fonts from now on (small_font may be NULL, as in nui_ui_create). The
+// program owns them, and the old ones, which it can free after this.
+void nui_ui_set_fonts(NuiUiContext* ui, NuiFont* regular, NuiFont* small_font);
 NuiWindow* nui_ui_get_window(NuiUiContext* ui);
 
 // Feeds one event (input, resize, focus). Call it for every event.

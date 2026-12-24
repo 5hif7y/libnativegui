@@ -367,6 +367,15 @@ void nui_ui_destroy(NuiUiContext* ui) {
 }
 void nui_ui_set_theme(NuiUiContext* ui, const NuiUiTheme* theme) { if (ui && theme) ui->t = *theme; }
 const NuiUiTheme* nui_ui_get_theme(NuiUiContext* ui) { return ui ? &ui->t : NULL; }
+void nui_ui_set_fonts(NuiUiContext* ui, NuiFont* regular, NuiFont* small_font) {
+    if (!ui || !regular) return;
+    int a, d;
+    ui->font = regular;
+    ui->small = small_font;
+    nui_gfx_get_font_metrics(ui->font, &a, &d, &ui->line_h);
+    nui_gfx_get_font_metrics(ui->small ? ui->small : ui->font, &a, &d, &ui->small_line_h);
+    ui->again = 1;
+}
 NuiWindow* nui_ui_get_window(NuiUiContext* ui) { return ui ? ui->win : NULL; }
 void nui_ui_request_frame(NuiUiContext* ui) { if (ui) ui->again = 1; }
 int nui_ui_text_focused(NuiUiContext* ui) { return ui && ui->focus != 0; }

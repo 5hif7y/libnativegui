@@ -112,6 +112,12 @@ void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* 
 int  nui_wsi_is_window_visible(NuiWindow* win);
 // Requests a NUI_EVT_TYPE_WINDOW_EXPOSE soon (e.g. after state changed).
 void nui_wsi_request_redraw(NuiWindow* win);
+// Dark or light title bar. Win32: DWM (Windows 10 1809 and later, else nothing);
+// X11: a hint to the window manager (_GTK_THEME_VARIANT).
+void nui_wsi_set_dark_title(NuiWindow* win, int dark);
+// Progress on the taskbar button: 0..1, or < 0 to take it away. Win32 only
+// (ITaskbarList3); nothing elsewhere.
+void nui_wsi_set_taskbar_progress(NuiWindow* win, float value);
 // Milliseconds from an arbitrary monotonic origin.
 uint64_t nui_wsi_get_ticks(void);
 

@@ -551,6 +551,16 @@ void nui_wsi_request_redraw(NuiWindow* win) {
     XFlush((Display*)win->dpy);
 }
 
+void nui_wsi_set_dark_title(NuiWindow* win, int dark) {
+    if (!win || !win->dpy) return;
+    Display* d = (Display*)win->dpy;
+    const char* v = dark ? "dark" : "light";
+    XChangeProperty(d, (Window)win->win, XInternAtom(d, "_GTK_THEME_VARIANT", False), XInternAtom(d, "UTF8_STRING", False),
+                    8, PropModeReplace, (const unsigned char*)v, (int)strlen(v));
+    XFlush(d);
+}
+void nui_wsi_set_taskbar_progress(NuiWindow* win, float value) { (void)win; (void)value; }
+
 void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* wy) {
     int rx = 0, ry = 0, cx = 0, cy = 0;
     if (win && win->dpy) {

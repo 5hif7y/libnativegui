@@ -12,6 +12,7 @@
 
 #include <windows.h>
 #include <shellapi.h>
+#include <objbase.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -355,6 +356,51 @@ int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count) {
     PostMessageW(hwnd, WM_NULL, 0, 0);
     DestroyMenu(menu);
     return cmd > 0 ? cmd - 1 : -1;
+}
+
+void nui_wsi_set_dark_title(NuiWindow* win, int dark) {
+    if (!win || !win->hwnd) return;
+    typedef HRESULT (WINAPI *SetAttributeFn)(HWND, DWORD, LPCVOID, DWORD);
+    static SetAttributeFn fn = NULL;
+    static int looked = 0;
+    if (!looked) {
+        looked = 1;
+        HMODULE m = LoadLibraryA("dwmapi.dll");
+        if (m) fn = (SetAttributeFn)(void*)GetProcAddress(m, "DwmSetWindowAttribute");
+    }
+    BOOL on = dark != 0;
+    // DWMWA_USE_IMMERSIVE_DARK_MODE: 20, and 19 before Windows 10 2004.
+    if (fn && FAILED(fn((HWND)win->hwnd, 20, &on, sizeof(on)))) fn((HWND)win->hwnd, 19, &on, sizeof(on));
+}
+
+// ITaskbarList3 by hand (its C declarations are not in every SDK for C).
+typedef struct NuiTaskbar NuiTaskbar;
+typedef struct {
+    HRESULT (WINAPI *QueryInterface)(NuiTaskbar*, REFIID, void**);
+    ULONG (WINAPI *AddRef)(NuiTaskbar*);
+    ULONG (WINAPI *Release)(NuiTaskbar*);
+    HRESULT (WINAPI *HrInit)(NuiTaskbar*);
+    void* tabs[5]; // AddTab, DeleteTab, ActivateTab, SetActiveAlt, MarkFullscreenWindow
+    HRESULT (WINAPI *SetProgressValue)(NuiTaskbar*, HWND, ULONGLONG, ULONGLONG);
+    HRESULT (WINAPI *SetProgressState)(NuiTaskbar*, HWND, int);
+} NuiTaskbarVtbl;
+struct NuiTaskbar { const NuiTaskbarVtbl* vt; };
+
+void nui_wsi_set_taskbar_progress(NuiWindow* win, float value) {
+    static const GUID clsid = { 0x56FDF344, 0xFD6D, 0x11d0, { 0x95, 0x8A, 0x00, 0x60, 0x97, 0xC9, 0xA0, 0x90 } };
+    static const GUID iid = { 0xEA1AFB91, 0x9E28, 0x4B86, { 0x90, 0xE9, 0x9E, 0x9F, 0x8A, 0x5E, 0xEF, 0xAF } };
+    static NuiTaskbar* bar = NULL;
+    static int looked = 0;
+    if (!win || !win->hwnd) return;
+    if (!looked) {
+        looked = 1;
+        CoInitialize(NULL);
+        if (FAILED(CoCreateInstance(&clsid, NULL, CLSCTX_INPROC_SERVER, &iid, (void**)&bar)) || FAILED(bar->vt->HrInit(bar))) bar = NULL;
+    }
+    if (!bar) return;
+    if (value < 0) { bar->vt->SetProgressState(bar, (HWND)win->hwnd, 0); return; }
+    if (value > 1) value = 1;
+    bar->vt->SetProgressValue(bar, (HWND)win->hwnd, (ULONGLONG)(value * 1000), 1000);
 }
 
 void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* wy) {
