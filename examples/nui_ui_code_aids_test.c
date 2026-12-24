@@ -36,7 +36,7 @@ static void frame(int own_numbers) {
         o.state = &st;
         if (own_numbers) { o.line_number_fn = number; o.line_number_max = 100060; }
         nui_ui_code_view(ui, "code", (NuiUiRect){ 0, 0, 400, 200 }, 60, get_line, NULL, &o);
-        nui_ui_tooltip(ui, (NuiUiRect){ 0, 200, 400, 100 }, tip);
+        nui_ui_tooltip(ui, (NuiUiRect){ 0, 200, 400, 260 }, tip);
     } while (nui_ui_end(ui));
 }
 
@@ -53,7 +53,7 @@ static int tooltip_rows(NuiWindow* c, uint32_t color) {
 }
 
 int main(void) {
-    NuiWindow* c = nui_gfx_create_canvas(400, 300);
+    NuiWindow* c = nui_gfx_create_canvas(400, 460);
     NuiFont* f = nui_gfx_load_font(NULL, 14.0f);
     CHECK(c && f);
     if (!c || !f) return 1;
