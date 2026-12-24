@@ -156,6 +156,11 @@ int nui_wsi_register_instance_window(NuiWindow* win, const char* app_id);
 // not answer, -1 where unsupported.
 int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeout_ms);
 
+// Lets files be dropped on win from file managers (accept != 0) or not. They
+// arrive as one NUI_EVT_TYPE_DROP_FILES. Win32: WM_DROPFILES; X11: XDND
+// (text/uri-list; what is not a local file is left out). Returns 1 on success.
+int nui_wsi_accept_files(NuiWindow* win, int accept);
+
 // Opens a URL or local file/folder path with the OS default handler
 // (xdg-open on POSIX, ShellExecuteW on Win32). Returns 1 on launch success.
 int nui_wsi_open_url(const char* url_or_path);

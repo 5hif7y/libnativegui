@@ -577,6 +577,156 @@ void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* 
     if (wy) *wy = cy;
 }
 
+/* ---- dropped files (XDND) -------------------------------------------------------- *
+ * freedesktop "Drag-and-Drop Protocol for the X Window System", version 5, as
+ * a target: Enter names the types, each Position is answered with a Status,
+ * Drop asks for the selection XdndSelection as text/uri-list, and Finished
+ * tells the source how it went. */
+
+static struct {
+    Atom aware, enter, position, status, leave, drop, finished, selection, type_list, copy, uri_list, prop;
+} dnd;
+static Window dnd_source = None;
+static int dnd_version = 0, dnd_ok = 0, dnd_x = 0, dnd_y = 0;
+
+static void dnd_atoms(Display* d) {
+    if (dnd.aware) return;
+    dnd.enter     = XInternAtom(d, "XdndEnter", False);
+    dnd.position  = XInternAtom(d, "XdndPosition", False);
+    dnd.status    = XInternAtom(d, "XdndStatus", False);
+    dnd.leave     = XInternAtom(d, "XdndLeave", False);
+    dnd.drop      = XInternAtom(d, "XdndDrop", False);
+    dnd.finished  = XInternAtom(d, "XdndFinished", False);
+    dnd.selection = XInternAtom(d, "XdndSelection", False);
+    dnd.type_list = XInternAtom(d, "XdndTypeList", False);
+    dnd.copy      = XInternAtom(d, "XdndActionCopy", False);
+    dnd.uri_list  = XInternAtom(d, "text/uri-list", False);
+    dnd.prop      = XInternAtom(d, "NUI_DROP", False);
+    dnd.aware     = XInternAtom(d, "XdndAware", False);
+}
+
+static void dnd_reply(Display* d, Window self, Atom type, long l1, long l2, long l3, long l4) {
+    if (dnd_source == None) return;
+    XEvent e;
+    memset(&e, 0, sizeof(e));
+    e.xclient.type = ClientMessage;
+    e.xclient.window = dnd_source;
+    e.xclient.message_type = type;
+    e.xclient.format = 32;
+    e.xclient.data.l[0] = (long)self;
+    e.xclient.data.l[1] = l1;
+    e.xclient.data.l[2] = l2;
+    e.xclient.data.l[3] = l3;
+    e.xclient.data.l[4] = l4;
+    XSendEvent(d, dnd_source, False, NoEventMask, &e);
+    XFlush(d);
+}
+
+static int hex_digit(char c) {
+    return c >= '0' && c <= '9' ? c - '0' : c >= 'a' && c <= 'f' ? c - 'a' + 10 : c >= 'A' && c <= 'F' ? c - 'A' + 10 : -1;
+}
+
+// text/uri-list (RFC 2483) to paths, in place: file: URIs of this machine,
+// with their %XX. Returns how many; they are at the start of s.
+static int dnd_paths(char* s) {
+    char* out = s;
+    int count = 0;
+    while (*s) {
+        char* e = s + strcspn(s, "\r\n");
+        char* next = e;
+        while (*next == '\r' || *next == '\n') next++;
+        *e = 0;
+        char* p = strncmp(s, "file://", 7) == 0 ? strchr(s + 7, '/') : strncmp(s, "file:/", 6) == 0 ? s + 5 : NULL;
+        if (p) {
+            while (*p) {
+                int a, b;
+                if (*p == '%' && (a = hex_digit(p[1])) >= 0 && (b = hex_digit(p[2])) >= 0 && a * 16 + b != 0) {
+                    *out++ = (char)(a * 16 + b);
+                    p += 3;
+                } else *out++ = *p++;
+            }
+            *out++ = 0;
+            count++;
+        }
+        s = next;
+    }
+    return count;
+}
+
+static int dnd_hook(XEvent* xev) {
+    if (xev->type == SelectionNotify && xev->xselection.selection == dnd.selection) {
+        Display* d = xev->xselection.display;
+        Window w = xev->xselection.requestor;
+        char* text = xev->xselection.property == None ? NULL
+                   : read_selection_property(d, w, xev->xselection.property, nui_wsi_get_ticks() + 2000);
+        int count = text ? dnd_paths(text) : 0;
+        dnd_reply(d, w, dnd.finished, count > 0, count > 0 ? (long)dnd.copy : None, 0, 0);
+        dnd_source = None;
+        NuiWindow* win = nui__wsi_x11_find_window((unsigned long)w);
+        if (!count || !win) { free(text); return 1; }
+        NuiEvent ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.type = NUI_EVT_TYPE_DROP_FILES;
+        ev.window = win;
+        ev.drop.paths = text;
+        ev.drop.count = count;
+        ev.drop.x = dnd_x;
+        ev.drop.y = dnd_y;
+        nui__wsi_x11_push_event(ev);
+        return 1;
+    }
+    if (xev->type != ClientMessage || xev->xclient.format != 32) return 0;
+    Display* d = xev->xclient.display;
+    Window w = xev->xclient.window;
+    Atom type = xev->xclient.message_type;
+    long* l = xev->xclient.data.l;
+    if (type == dnd.enter) {
+        dnd_source = (Window)l[0];
+        dnd_version = (int)((l[1] >> 24) & 0xFF);
+        dnd_ok = 0;
+        if (l[1] & 1) { // more than three types: in a property of the source
+            Atom at;
+            int format = 0;
+            unsigned long n = 0, after;
+            unsigned char* data = NULL;
+            if (XGetWindowProperty(d, dnd_source, dnd.type_list, 0, 1024, False, XA_ATOM, &at, &format, &n, &after, &data) == Success && format == 32)
+                for (unsigned long i = 0; i < n; i++) dnd_ok |= ((Atom*)data)[i] == dnd.uri_list;
+            if (data) XFree(data);
+        } else for (int i = 2; i < 5; i++) dnd_ok |= (Atom)l[i] == dnd.uri_list;
+        return 1;
+    }
+    if (type == dnd.position) {
+        if ((Window)l[0] != dnd_source) return 1;
+        Window child;
+        XTranslateCoordinates(d, DefaultRootWindow(d), w, (int)((l[2] >> 16) & 0xFFFF), (int)(l[2] & 0xFFFF), &dnd_x, &dnd_y, &child);
+        dnd_reply(d, w, dnd.status, dnd_ok, 0, 0, dnd_ok ? (long)dnd.copy : None);
+        return 1;
+    }
+    if (type == dnd.leave) { dnd_source = None; return 1; }
+    if (type == dnd.drop) {
+        if ((Window)l[0] != dnd_source) return 1;
+        if (dnd_ok) XConvertSelection(d, dnd.selection, dnd.uri_list, dnd.prop, w, dnd_version >= 1 ? (Time)l[2] : CurrentTime);
+        else { dnd_reply(d, w, dnd.finished, 0, None, 0, 0); dnd_source = None; }
+        XFlush(d);
+        return 1;
+    }
+    return 0;
+}
+
+int nui_wsi_accept_files(NuiWindow* win, int accept) {
+    if (!win || !win->dpy) return 0;
+    Display* d = (Display*)win->dpy;
+    dnd_atoms(d);
+    long version = 5;
+    if (!accept) XDeleteProperty(d, (Window)win->win, dnd.aware);
+    else {
+        nui__wsi_x11_add_event_hook((nui__wsi_x11_event_hook)dnd_hook);
+        XChangeProperty(d, (Window)win->win, dnd.aware, XA_ATOM, 32, PropModeReplace, (unsigned char*)&version, 1);
+    }
+    XFlush(d);
+    return 1;
+}
+
 /* ---- single instance ------------------------------------------------------------- *
  * The first instance owns the selection _NUI_INSTANCE_<app_id> with a hidden
  * window on a connection of its own (it lives until the process exits). Its

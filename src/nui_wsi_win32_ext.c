@@ -389,6 +389,12 @@ static int nui__instance_name(char* out, size_t cap, const char* kind, const cha
     return n > 0 && (size_t)n < cap;
 }
 
+int nui_wsi_accept_files(NuiWindow* win, int accept) {
+    if (!win || !win->hwnd) return 0;
+    DragAcceptFiles((HWND)win->hwnd, accept != 0);
+    return 1;
+}
+
 int nui_wsi_claim_instance(const char* app_id) {
     char name[256];
     if (!nui__instance_name(name, sizeof(name), "instance", app_id)) return -1;

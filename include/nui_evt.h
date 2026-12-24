@@ -63,7 +63,8 @@ typedef enum {
     NUI_EVT_TYPE_FOCUS_LOST,
     NUI_EVT_TYPE_DPI_CHANGED,   // after nui_wsi_enable_high_dpi; window already resized
     NUI_EVT_TYPE_TRAY,          // nui_wsi_create_tray_icon
-    NUI_EVT_TYPE_INSTANCE_MESSAGE // nui_wsi_send_to_instance from another process
+    NUI_EVT_TYPE_INSTANCE_MESSAGE, // nui_wsi_send_to_instance from another process
+    NUI_EVT_TYPE_DROP_FILES     // files dropped on the window (nui_wsi_accept_files)
 } NuiEventType;
 
 // Tray icon actions (NuiEvent.tray.action)
@@ -124,6 +125,13 @@ typedef struct {
             char* text; // UTF-8, NUL-terminated; the receiver frees it with nui_wsi_free
             int length; // bytes, without the NUL
         } instance;
+        struct {
+            char* paths; // count UTF-8 paths, each one with its NUL; the receiver
+                         // frees them (all at once) with nui_wsi_free
+            int count;
+            int x;       // where they were dropped, client coordinates
+            int y;
+        } drop;
     };
 } NuiEvent;
 

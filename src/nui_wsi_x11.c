@@ -106,7 +106,7 @@ static Window global_win = 0;
 
 static void process_xevent_for(XEvent* xev);
 
-#define NUI__WSI_MAX_HOOKS 4
+#define NUI__WSI_MAX_HOOKS 8
 static nui__wsi_x11_event_hook event_hooks[NUI__WSI_MAX_HOOKS];
 
 void nui__wsi_x11_add_event_hook(nui__wsi_x11_event_hook hook) {

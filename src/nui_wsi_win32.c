@@ -10,6 +10,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <commdlg.h>
+#include <shellapi.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -303,6 +304,37 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             ev.instance.length = len;
             push_event(ev);
             return TRUE;
+        }
+
+        case WM_DROPFILES: {
+            HDROP drop = (HDROP)wParam;
+            UINT n = DragQueryFileW(drop, 0xFFFFFFFFu, NULL, 0);
+            size_t cap = 1, len = 0;
+            for (UINT i = 0; i < n; i++) cap += (size_t)DragQueryFileW(drop, i, NULL, 0) * 3 + 1;
+            char* paths = (char*)malloc(cap);
+            int count = 0;
+            for (UINT i = 0; paths && i < n; i++) {
+                UINT chars = DragQueryFileW(drop, i, NULL, 0) + 1;
+                wchar_t* w = (wchar_t*)malloc(chars * sizeof(wchar_t));
+                if (!w) break;
+                DragQueryFileW(drop, i, w, chars);
+                int k = WideCharToMultiByte(CP_UTF8, 0, w, -1, paths + len, (int)(cap - len), NULL, NULL); // with its NUL
+                free(w);
+                if (k > 1) { len += (size_t)k; count++; }
+            }
+            POINT pt = { 0, 0 };
+            DragQueryPoint(drop, &pt);
+            DragFinish(drop);
+            if (!count) { free(paths); return 0; }
+            NuiEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = NUI_EVT_TYPE_DROP_FILES;
+            ev.drop.paths = paths;
+            ev.drop.count = count;
+            ev.drop.x = pt.x;
+            ev.drop.y = pt.y;
+            push_event(ev);
+            return 0;
         }
 
         case NUI__WSI_WM_TRAY: {
