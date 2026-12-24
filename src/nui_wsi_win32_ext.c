@@ -94,6 +94,31 @@ int nui_wsi_set_clipboard_text(NuiWindow* win, const char* utf8) {
     return ok;
 }
 
+int nui_wsi_set_clipboard_html(NuiWindow* win, const char* html, const char* utf8) {
+    if (!html || !nui_wsi_set_clipboard_text(win, utf8 ? utf8 : "")) return 0;
+    // CF_HTML: a header with byte offsets, then the document.
+    static const char head[] = "Version:0.9\r\nStartHTML:%010u\r\nEndHTML:%010u\r\nStartFragment:%010u\r\nEndFragment:%010u\r\n";
+    static const char open[] = "<html><body>\r\n<!--StartFragment-->", close[] = "<!--EndFragment-->\r\n</body></html>";
+    size_t n = strlen(html), hn = 105, total = hn + sizeof(open) - 1 + n + sizeof(close) - 1;
+    HGLOBAL h = GlobalAlloc(GMEM_MOVEABLE, total + 1);
+    if (!h) return 0;
+    char* p = (char*)GlobalLock(h);
+    if (!p) { GlobalFree(h); return 0; }
+    unsigned start = (unsigned)(hn + sizeof(open) - 1);
+    snprintf(p, hn + 1, head, (unsigned)hn, (unsigned)total, start, (unsigned)(start + n));
+    memcpy(p + hn, open, sizeof(open) - 1);
+    memcpy(p + start, html, n);
+    memcpy(p + start + n, close, sizeof(close));
+    GlobalUnlock(h);
+    int ok = 0;
+    if (OpenClipboard(win ? (HWND)win->hwnd : NULL)) {
+        ok = SetClipboardData(RegisterClipboardFormatA("HTML Format"), h) != NULL;
+        CloseClipboard();
+    }
+    if (!ok) GlobalFree(h);
+    return ok;
+}
+
 char* nui_wsi_get_clipboard_text(NuiWindow* win) {
     char* out = NULL;
     if (!IsClipboardFormatAvailable(CF_UNICODETEXT)) return NULL;

@@ -303,6 +303,23 @@ int main(int argc, char** argv) {
     char* got = nui_wsi_get_clipboard_text(w);
     CHECK(got && strcmp(got, "h\xc3\xa9llo \xe2\x9c\x93") == 0, "clipboard round trip: %s", got ? got : "(null)");
     nui_wsi_free(got);
+    CHECK(nui_wsi_set_clipboard_html(w, "<b>h\xc3\xa9</b>", "h\xc3\xa9"), "set HTML");
+    got = nui_wsi_get_clipboard_text(w);
+    CHECK(got && strcmp(got, "h\xc3\xa9") == 0, "its plain text: %s", got ? got : "(null)");
+    nui_wsi_free(got);
+    if (OpenClipboard(NULL)) {
+        HANDLE hh = GetClipboardData(RegisterClipboardFormatA("HTML Format"));
+        const char* p = hh ? (const char*)GlobalLock(hh) : NULL;
+        const char* a = p ? strstr(p, "StartFragment:") : NULL;
+        const char* b = p ? strstr(p, "EndFragment:") : NULL;
+        CHECK(a && b, "HTML Format header");
+        if (a && b) {
+            int from = atoi(a + 14), to = atoi(b + 12);
+            CHECK(to - from == 10 && memcmp(p + from, "<b>h\xc3\xa9</b>", 10) == 0, "fragment %d-%d", from, to);
+        }
+        if (p) GlobalUnlock(hh);
+        CloseClipboard();
+    }
     if (saved) { nui_wsi_set_clipboard_text(w, saved); nui_wsi_free(saved); }
 
 #else

@@ -183,7 +183,8 @@ void nui_ui_end_disabled(NuiUiContext* ui);
 // Returns 1 when *value changed.
 int nui_ui_spinbox(NuiUiContext* ui, const char* id, int* value, int min_val, int max_val, int step);
 
-// Deferred tooltip shown when the pointer is over r (rendered on top in nui_ui_end).
+// Deferred tooltip shown when the pointer is over r (rendered on top in
+// nui_ui_end). Several lines with '\n'; long ones are wrapped at spaces.
 void nui_ui_tooltip(NuiUiContext* ui, NuiUiRect r, const char* text);
 
 // Menubar and rich dropdown menus (checked, radio, disabled, shortcut hint).
@@ -410,6 +411,11 @@ typedef struct {
                                   // while 1 the columns are cells (digit widths), not bytes
     NuiUiCodeMarksFn marks_fn;
     NuiUiCodeLinkFn link_fn;
+    // The number shown for a line (0 = none), for views whose lines are not
+    // those of the document (folded or wrapped text); line_number_max sizes
+    // the column (0 = the number of lines). NULL: 1, 2, 3...
+    int (*line_number_fn)(int line_index, void* user_data);
+    int line_number_max;
     NuiUiCodeViewState* state;
 } NuiUiCodeViewOpts;
 

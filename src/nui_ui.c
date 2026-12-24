@@ -127,7 +127,7 @@ struct NuiUiContext {
     int disabled_depth;
     int tooltip_active;
     int tooltip_x, tooltip_y;
-    char tooltip_text[256];
+    char tooltip_text[2048];
     int menubar_active;
     NuiUiRect menubar_rect;
     int menubar_x;
@@ -1638,19 +1638,58 @@ void nui_ui_tooltip(NuiUiContext* ui, NuiUiRect r, const char* text) {
     }
 }
 
+// The next line of a tooltip: up to '\n', or to the last space that keeps it
+// within max_w. Returns its length; *next = where the following one starts.
+static int tooltip_line(NuiFont* f, const char* s, int max_w, const char** next) {
+    char buf[2048];
+    int n = 0, space = -1;
+    while (s[n] && s[n] != '\n' && n < (int)sizeof(buf) - 5) {
+        int k = 1;
+        while (((unsigned char)s[n + k] & 0xC0) == 0x80) k++;
+        memcpy(buf, s, (size_t)(n + k));
+        buf[n + k] = 0;
+        if (n > 0 && text_w(f, buf) > max_w) {
+            if (space > 0) { *next = s + space + 1; return space; }
+            *next = s + n;
+            return n;
+        }
+        if (s[n] == ' ') space = n;
+        n += k;
+    }
+    *next = s[n] == '\n' ? s + n + 1 : s + n;
+    return n;
+}
+
 static void draw_tooltip(NuiUiContext* ui) {
     if (!ui || !ui->tooltip_active || !ui->tooltip_text[0]) return;
     NuiFont* f = ui->small ? ui->small : ui->font;
-    int tw = text_w(f, ui->tooltip_text);
-    int w = tw + 16;
-    int h = ui->small_line_h + 10;
-    int ww = 0, wh = 0;
+    int ww = 0, wh = 0, tw = 0, lines = 0;
     nui_wsi_get_window_size(ui->win, &ww, &wh);
+    int max_w = imax(60, imin(620, ww - 32));
+    char buf[2048];
+    for (const char* p = ui->tooltip_text; *p; lines++) {
+        const char* next;
+        int n = tooltip_line(f, p, max_w, &next);
+        memcpy(buf, p, (size_t)n);
+        buf[n] = 0;
+        tw = imax(tw, text_w(f, buf));
+        p = next;
+    }
+    int w = tw + 16;
+    int h = ui->small_line_h * lines + 10;
     int x = ui->tooltip_x, y = ui->tooltip_y;
     if (x + w > ww - 4) x = imax(4, ww - w - 4);
     if (y + h > wh - 4) y = imax(4, ui->my - h - 8);
     nui_gfx_fill_round_rect_with_shadow(ui->win, x, y, w, h, 4, ui->t.panel, ui->t.border, 8, 0, 3, 0x55000000);
-    nui_ui_draw_text(ui, rect_make(x + 8, y, tw, h), ui->tooltip_text, f, ui->t.text, NUI_UI_ALIGN_LEFT);
+    int ly = y + 5;
+    for (const char* p = ui->tooltip_text; *p; ly += ui->small_line_h) {
+        const char* next;
+        int n = tooltip_line(f, p, max_w, &next);
+        memcpy(buf, p, (size_t)n);
+        buf[n] = 0;
+        nui_ui_draw_text(ui, rect_make(x + 8, ly, tw + 4, ui->small_line_h), buf, f, ui->t.text, NUI_UI_ALIGN_LEFT);
+        p = next;
+    }
 }
 
 void nui_ui_begin_menubar(NuiUiContext* ui, NuiUiRect r) {
@@ -2905,7 +2944,7 @@ int nui_ui_code_view(NuiUiContext* ui, const char* id_str, NuiUiRect r,
     int gutter_w = opts->gutter_width > 0 ? opts->gutter_width : 0;
     int ln_w = 0;
     if (opts->show_line_numbers) {
-        int digits = 2, n = line_count > 0 ? line_count : 1;
+        int digits = 2, n = opts->line_number_max > 0 ? opts->line_number_max : line_count > 0 ? line_count : 1;
         while (n >= 10) { digits++; n /= 10; }
         char sample[32];
         int p = 0;
@@ -3228,7 +3267,9 @@ int nui_ui_code_view(NuiUiContext* ui, const char* id_str, NuiUiRect r,
                 if (lclip.w > 0 && lclip.h > 0) {
                     nui_gfx_set_clip_rect(ui->win, lclip.x, lclip.y, lclip.w, lclip.h);
                     char lnbuf[24];
-                    snprintf(lnbuf, sizeof(lnbuf), "%d", k + 1);
+                    int number = opts->line_number_fn ? opts->line_number_fn(k, user_data) : k + 1;
+                    lnbuf[0] = 0;
+                    if (number > 0) snprintf(lnbuf, sizeof(lnbuf), "%d", number);
                     nui_ui_draw_text(ui, lnr, lnbuf, f, ui->t.text_dim, NUI_UI_ALIGN_RIGHT);
                 }
             }

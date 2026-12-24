@@ -81,8 +81,9 @@ float nui_wsi_get_dpi_scale(NuiWindow* win) {
  * reading INCR transfers. Other events stay queued. */
 
 static char* clip_text = NULL;       // what we serve while we own CLIPBOARD
+static char* clip_html = NULL;       // the same as HTML, or NULL
 static Window clip_window = 0;
-static Atom a_clipboard, a_utf8, a_targets, a_text, a_incr, a_gw_clip;
+static Atom a_clipboard, a_utf8, a_targets, a_text, a_incr, a_gw_clip, a_html;
 
 static void clip_atoms(Display* d) {
     if (a_clipboard) return;
@@ -92,13 +93,15 @@ static void clip_atoms(Display* d) {
     a_text      = XInternAtom(d, "TEXT", False);
     a_incr      = XInternAtom(d, "INCR", False);
     a_gw_clip   = XInternAtom(d, "GW_CLIPBOARD", False);
+    a_html      = XInternAtom(d, "text/html", False);
 }
 
 static int clip_hook(XEvent* xev) {
     if (xev->type == SelectionClear) {
         if (xev->xselectionclear.window == clip_window && xev->xselectionclear.selection == a_clipboard) {
             free(clip_text);
-            clip_text = NULL;
+            free(clip_html);
+            clip_text = clip_html = NULL;
             clip_window = 0;
         }
         return xev->xselectionclear.window == clip_window || xev->xselectionclear.selection == a_clipboard;
@@ -119,9 +122,13 @@ static int clip_hook(XEvent* xev) {
         size_t len = strlen(clip_text);
         long max_bytes = XMaxRequestSize(rq->display) * 4 - 256;
         if (rq->target == a_targets) {
-            Atom targets[4] = { a_targets, a_utf8, XA_STRING, a_text };
+            Atom targets[5] = { a_targets, a_utf8, XA_STRING, a_text, a_html };
             XChangeProperty(rq->display, rq->requestor, prop, XA_ATOM, 32, PropModeReplace,
-                            (unsigned char*)targets, 4);
+                            (unsigned char*)targets, clip_html ? 5 : 4);
+            reply.property = prop;
+        } else if (rq->target == a_html && clip_html && (long)strlen(clip_html) <= max_bytes) {
+            XChangeProperty(rq->display, rq->requestor, prop, a_html, 8, PropModeReplace,
+                            (unsigned char*)clip_html, (int)strlen(clip_html));
             reply.property = prop;
         } else if ((rq->target == a_utf8 || rq->target == XA_STRING || rq->target == a_text) &&
                    (long)len <= max_bytes) {
@@ -143,6 +150,8 @@ int nui_wsi_set_clipboard_text(NuiWindow* win, const char* utf8) {
     char* copy = strdup(utf8);
     if (!copy) return 0;
     free(clip_text);
+    free(clip_html);
+    clip_html = NULL;
     clip_text = copy;
     clip_window = (Window)win->win;
     XSetSelectionOwner(d, a_clipboard, clip_window, CurrentTime);
@@ -226,6 +235,18 @@ static char* read_selection_property(Display* d, Window w, Atom prop, uint64_t d
     if (out) { memcpy(out, data, bytes); out[bytes] = 0; }
     XFree(data);
     return out;
+}
+
+int nui_wsi_set_clipboard_html(NuiWindow* win, const char* html, const char* utf8) {
+    if (!html || !nui_wsi_set_clipboard_text(win, utf8 ? utf8 : "")) return 0;
+    // (without a declared charset, some programs take Latin-1)
+    static const char head[] = "<meta http-equiv=\"content-type\" content=\"text/html; charset=utf-8\">";
+    size_t n = strlen(html);
+    clip_html = (char*)malloc(sizeof(head) + n);
+    if (!clip_html) return 0;
+    memcpy(clip_html, head, sizeof(head) - 1);
+    memcpy(clip_html + sizeof(head) - 1, html, n + 1);
+    return 1;
 }
 
 char* nui_wsi_get_clipboard_text(NuiWindow* win) {

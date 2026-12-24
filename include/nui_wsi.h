@@ -78,6 +78,10 @@ void nui_wsi_kill_timer(NuiWindow* win, int id);
 // Clipboard (UTF-8). nui_wsi_get_clipboard_text returns NULL if empty; free
 // with nui_wsi_free.
 int nui_wsi_set_clipboard_text(NuiWindow* win, const char* utf8);
+// Text with formatting: an HTML fragment (UTF-8, without <html> or <body>),
+// for programs that take it, and the same as plain text for the others.
+// Win32: "HTML Format" and CF_UNICODETEXT; X11: text/html and the text targets.
+int nui_wsi_set_clipboard_html(NuiWindow* win, const char* html, const char* utf8);
 char* nui_wsi_get_clipboard_text(NuiWindow* win);
 
 // Mouse cursor shown over the client area.
