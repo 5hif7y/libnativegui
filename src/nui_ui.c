@@ -11,7 +11,7 @@
 #define MAX_IDSTACK    32
 #define MAX_COLS       16
 #define SCROLL_SLOTS   64
-#define POPUP_MAX      64
+#define POPUP_MAX      512
 #define POPUP_ITEM_LEN 96
 #define VOID_ID        ((NuiUiId)0xFFFFFFFFu)
 
