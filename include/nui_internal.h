@@ -39,6 +39,8 @@ struct NuiWindow {
 #ifndef _WIN32
 // X11: queues an event (ev.window must be set), e.g. from a modal loop.
 void nui__wsi_x11_push_event(NuiEvent ev);
+// X11: the NuiWindow of an X window, NULL if it is not one of ours.
+NuiWindow* nui__wsi_x11_find_window(unsigned long xid);
 // X11: extension hooks get every X event first (an XEvent*); returning 1
 // consumes it. Used by the clipboard and the tray icon (nui_wsi_x11_ext.c).
 typedef int (*nui__wsi_x11_event_hook)(void* xevent);

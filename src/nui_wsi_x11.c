@@ -90,6 +90,7 @@ static void push_event(NuiEvent ev) {
 
 // For other X11 sources (dialogs re-queue events of other windows).
 void nui__wsi_x11_push_event(NuiEvent ev) { push_event(ev); }
+NuiWindow* nui__wsi_x11_find_window(unsigned long xid) { return find_window((Window)xid); }
 
 static int pop_event(NuiEvent* ev) {
     while (queue_head != queue_tail) {

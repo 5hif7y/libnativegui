@@ -139,8 +139,8 @@ char* nui_wsi_show_save_file_dialog_ex(NuiWindow* parent, const char* title, con
 // digits, '.', '-', '_'; per user session).
 // nui_wsi_claim_instance: 1 if this process is the first one with app_id
 // (it keeps the claim until it exits), 0 if another process holds it, -1
-// on error or where unsupported (X11 for now: callers should then just
-// run as a normal instance).
+// on error (e.g. no X display: callers should then just run as a normal
+// instance). On X11 a "session" is the display.
 int nui_wsi_claim_instance(const char* app_id);
 // In the first instance: `win` receives what later instances send, as
 // NUI_EVT_TYPE_INSTANCE_MESSAGE events. Returns 1 on success.

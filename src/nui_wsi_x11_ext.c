@@ -556,11 +556,193 @@ void nui_wsi_get_mouse_position(NuiWindow* win, int* sx, int* sy, int* wx, int* 
     if (wy) *wy = cy;
 }
 
-// Single instance: not implemented on X11 yet; callers run as a normal
-// instance (claim returns -1, send returns -1).
-int nui_wsi_claim_instance(const char* app_id) { (void)app_id; return -1; }
-int nui_wsi_register_instance_window(NuiWindow* win, const char* app_id) { (void)win; (void)app_id; return 0; }
-int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeout_ms) { (void)app_id; (void)message; (void)timeout_ms; return -1; }
+/* ---- single instance ------------------------------------------------------------- *
+ * The first instance owns the selection _NUI_INSTANCE_<app_id> with a hidden
+ * window on a connection of its own (it lives until the process exits). Its
+ * property _NUI_INSTANCE_WINDOW names the window that receives messages. A
+ * later instance leaves the text in a property of that window, sends it a
+ * _NUI_INSTANCE_MESSAGE with the property's atom, and waits for the receiver
+ * to delete the property, which is the acknowledgement. */
+
+typedef struct InstClaim { struct InstClaim* next; Atom selection; Window win; } InstClaim;
+static Display* inst_dpy = NULL;
+static InstClaim* inst_claims = NULL;
+
+static int inst_error = 0;
+static int inst_error_handler(Display* d, XErrorEvent* e) { (void)d; (void)e; inst_error = 1; return 0; }
+
+// The selection's name, or 0 if app_id is empty or has other characters
+// than letters, digits, '.', '-', '_'.
+static int inst_name(char* out, size_t cap, const char* app_id) {
+    if (!app_id || !*app_id) return 0;
+    for (const char* c = app_id; *c; c++) {
+        char ch = *c;
+        int ok = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' || ch == '_';
+        if (!ok) return 0;
+    }
+    int n = snprintf(out, cap, "_NUI_INSTANCE_%s", app_id);
+    return n > 0 && (size_t)n < cap;
+}
+
+int nui_wsi_claim_instance(const char* app_id) {
+    char name[256];
+    if (!inst_name(name, sizeof(name), app_id)) return -1;
+    if (!inst_dpy) {
+        inst_dpy = XOpenDisplay(NULL);
+        if (!inst_dpy) return -1;
+        fcntl(ConnectionNumber(inst_dpy), F_SETFD, FD_CLOEXEC); // a child must not keep the claim
+    }
+    Display* d = inst_dpy;
+    Atom sel = XInternAtom(d, name, False);
+    // The grab makes the check and the claim one step for the other clients.
+    XGrabServer(d);
+    int first = XGetSelectionOwner(d, sel) == None;
+    Window w = None;
+    if (first) {
+        w = XCreateSimpleWindow(d, DefaultRootWindow(d), -1, -1, 1, 1, 0, 0, 0);
+        XSetSelectionOwner(d, sel, w, CurrentTime);
+        first = XGetSelectionOwner(d, sel) == w;
+    }
+    XUngrabServer(d);
+    XSync(d, False);
+    if (!first) {
+        if (w != None) { XDestroyWindow(d, w); XFlush(d); }
+        return 0;
+    }
+    InstClaim* c = (InstClaim*)malloc(sizeof(InstClaim));
+    if (!c) { XDestroyWindow(d, w); XSync(d, False); return -1; }
+    c->next = inst_claims;
+    c->selection = sel;
+    c->win = w;
+    inst_claims = c;
+    return 1;
+}
+
+// Event hook: a message for one of our windows.
+static int inst_hook(XEvent* xev) {
+    if (xev->type != ClientMessage || xev->xclient.format != 32) return 0;
+    Display* d = xev->xclient.display;
+    if (xev->xclient.message_type != XInternAtom(d, "_NUI_INSTANCE_MESSAGE", False)) return 0;
+    Window w = xev->xclient.window;
+    Atom prop = (Atom)xev->xclient.data.l[0];
+    Atom type = None;
+    int format = 0;
+    unsigned long n = 0, after = 0;
+    unsigned char* data = NULL;
+    // No property: the sender gave up waiting.
+    if (prop == None || XGetWindowProperty(d, w, prop, 0, 0x1fffffff, True, XInternAtom(d, "UTF8_STRING", False),
+                                           &type, &format, &n, &after, &data) != Success || format != 8) {
+        if (data) XFree(data);
+        return 1;
+    }
+    XFlush(d);
+    NuiWindow* win = nui__wsi_x11_find_window((unsigned long)w);
+    char* text = win ? (char*)malloc((size_t)n + 1) : NULL;
+    if (text) {
+        if (n) memcpy(text, data, n);
+        text[n] = 0;
+        NuiEvent ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.type = NUI_EVT_TYPE_INSTANCE_MESSAGE;
+        ev.window = win;
+        ev.instance.text = text;
+        ev.instance.length = (int)n;
+        nui__wsi_x11_push_event(ev);
+    }
+    if (data) XFree(data);
+    return 1;
+}
+
+int nui_wsi_register_instance_window(NuiWindow* win, const char* app_id) {
+    char name[256];
+    if (!win || !win->dpy || !inst_name(name, sizeof(name), app_id)) return 0;
+    if (inst_dpy == NULL) nui_wsi_claim_instance(app_id);
+    if (!inst_dpy) return 0;
+    Atom sel = XInternAtom(inst_dpy, name, False);
+    InstClaim* c = inst_claims;
+    while (c && c->selection != sel) c = c->next;
+    if (!c && nui_wsi_claim_instance(app_id) == 1) c = inst_claims;
+    if (!c) return 0; // another process is the first instance
+    nui__wsi_x11_add_event_hook((nui__wsi_x11_event_hook)inst_hook);
+    XSync((Display*)win->dpy, False); // the window must exist for the other connections
+    long id = (long)win->win; // (format 32 is an array of long)
+    XChangeProperty(inst_dpy, c->win, XInternAtom(inst_dpy, "_NUI_INSTANCE_WINDOW", False), XA_WINDOW, 32,
+                    PropModeReplace, (unsigned char*)&id, 1);
+    XSync(inst_dpy, False);
+    return 1;
+}
+
+int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeout_ms) {
+    char name[256];
+    if (!inst_name(name, sizeof(name), app_id)) return 0;
+    Display* d = XOpenDisplay(NULL);
+    if (!d) return -1;
+    if (!message) message = "";
+    int sent = 0;
+    // The other instance can go away at any time: its windows' errors are answers.
+    int (*old_handler)(Display*, XErrorEvent*) = XSetErrorHandler(inst_error_handler);
+    inst_error = 0;
+    Window owner = XGetSelectionOwner(d, XInternAtom(d, name, False));
+    Window target = None;
+    if (owner != None) {
+        Atom type;
+        int format = 0;
+        unsigned long n = 0, after;
+        unsigned char* data = NULL;
+        if (XGetWindowProperty(d, owner, XInternAtom(d, "_NUI_INSTANCE_WINDOW", False), 0, 1, False, XA_WINDOW,
+                               &type, &format, &n, &after, &data) == Success && format == 32 && n == 1)
+            target = (Window)*(unsigned long*)data;
+        if (data) XFree(data);
+    }
+    int own = 0; // the first instance is this process: nobody would answer while we wait
+    for (InstClaim* c = inst_claims; c; c = c->next) own |= c->win == owner;
+    if (target != None) XSelectInput(d, target, PropertyChangeMask | StructureNotifyMask);
+    XSync(d, False);
+    if (target != None && !inst_error) {
+        // A property per sender: this connection's identity makes it unique.
+        char pname[64];
+        Window me = XCreateSimpleWindow(d, DefaultRootWindow(d), -1, -1, 1, 1, 0, 0, 0);
+        snprintf(pname, sizeof(pname), "_NUI_INSTANCE_TEXT_%lx", (unsigned long)me);
+        Atom prop = XInternAtom(d, pname, False), utf8 = XInternAtom(d, "UTF8_STRING", False);
+        size_t len = strlen(message), at = 0;
+        XChangeProperty(d, target, prop, utf8, 8, PropModeReplace, (const unsigned char*)"", 0);
+        for (; at < len; at += 65536) // (a request has a maximum length)
+            XChangeProperty(d, target, prop, utf8, 8, PropModeAppend, (const unsigned char*)message + at,
+                            (int)(len - at < 65536 ? len - at : 65536));
+        XEvent e;
+        memset(&e, 0, sizeof(e));
+        e.xclient.type = ClientMessage;
+        e.xclient.window = target;
+        e.xclient.message_type = XInternAtom(d, "_NUI_INSTANCE_MESSAGE", False);
+        e.xclient.format = 32;
+        e.xclient.data.l[0] = (long)prop;
+        XSendEvent(d, target, False, NoEventMask, &e); // no mask: to the client that made it
+        XSync(d, False);
+        if (own) sent = !inst_error;
+        uint64_t deadline = nui_wsi_get_ticks() + (uint64_t)(timeout_ms > 0 ? timeout_ms : 1000);
+        while (!sent && !own && !inst_error) {
+            if (!XPending(d)) {
+                uint64_t now = nui_wsi_get_ticks();
+                if (now >= deadline) break;
+                uint64_t left = deadline - now;
+                struct timeval tv = { (time_t)(left / 1000), (suseconds_t)((left % 1000) * 1000) };
+                fd_set fds;
+                FD_ZERO(&fds);
+                FD_SET(ConnectionNumber(d), &fds);
+                select(ConnectionNumber(d) + 1, &fds, NULL, NULL, &tv);
+                continue;
+            }
+            XNextEvent(d, &e);
+            if (e.type == DestroyNotify && e.xdestroywindow.window == target) break;
+            if (e.type == PropertyNotify && e.xproperty.atom == prop && e.xproperty.state == PropertyDelete) sent = 1;
+        }
+        if (!sent && !inst_error) XDeleteProperty(d, target, prop); // it would be read too late
+    }
+    XSync(d, False);
+    XSetErrorHandler(old_handler);
+    XCloseDisplay(d);
+    return sent;
+}
 
 int nui_wsi_open_url(const char* url_or_path) {
     if (!url_or_path || !*url_or_path || url_or_path[0] == '-') return 0;
