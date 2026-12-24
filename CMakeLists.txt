@@ -82,11 +82,13 @@ else()
         src/nui_wsi_x11_ext.c
         src/nui_wsi_x11_dialogs.c
         src/nui_wsi_x11_pen.c
+        src/nui_wsi_x11_sni.c
     )
     find_package(X11 REQUIRED)
     set(PLATFORM_LIBS
         ${X11_LIBRARIES}
         m # Math library for Unix-like OS
+        ${CMAKE_DL_LIBS} # dlopen of libdbus-1 (StatusNotifierItem tray, nui_wsi_x11_sni.c)
     )
     if(X11_XShm_FOUND AND X11_Xext_LIB)
         list(APPEND PLATFORM_LIBS ${X11_Xext_LIB})
@@ -302,6 +304,11 @@ if(NATIVEGUI_BUILD_EXAMPLES)
             endif()
         endif()
     endforeach()
+    # The StatusNotifierItem tray test prints "SKIP:" where it cannot run
+    # (Win32, no libdbus-1, no dbus-daemon): reported as skipped.
+    if(TARGET nui_wsi_tray_sni_test)
+        set_tests_properties(nui_wsi_tray_sni_test PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:" TIMEOUT 90)
+    endif()
     # Example groups with their own build (examples/<group>/CMakeLists.txt).
     file(GLOB NATIVEGUI_EXAMPLE_GROUPS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*/CMakeLists.txt)
     foreach(cm IN LISTS NATIVEGUI_EXAMPLE_GROUPS)

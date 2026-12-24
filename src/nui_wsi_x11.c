@@ -796,6 +796,35 @@ static int fire_timers(void) {
     return (int)next;
 }
 
+/* Extra fd sources (the StatusNotifierItem tray's D-Bus connections,
+ * nui_wsi_x11_sni.c): dispatch runs on every pass of the wait / poll loop,
+ * before the queue is read, and the fds join the select(). */
+#define NUI__WSI_MAX_SOURCES 4
+static struct { nui__wsi_x11_source_fds fds; nui__wsi_x11_source_dispatch dispatch; } sources[NUI__WSI_MAX_SOURCES];
+
+void nui__wsi_x11_add_source(nui__wsi_x11_source_fds fds, nui__wsi_x11_source_dispatch dispatch) {
+    for (int i = 0; i < NUI__WSI_MAX_SOURCES; i++) {
+        if (sources[i].dispatch == dispatch) return;
+        if (!sources[i].dispatch) { sources[i].fds = fds; sources[i].dispatch = dispatch; return; }
+    }
+}
+
+static void dispatch_sources(void) {
+    for (int i = 0; i < NUI__WSI_MAX_SOURCES && sources[i].dispatch; i++) sources[i].dispatch();
+}
+
+static void add_source_fds(fd_set* set, int* maxfd) {
+    for (int i = 0; i < NUI__WSI_MAX_SOURCES && sources[i].dispatch; i++) {
+        int fds[8];
+        int n = sources[i].fds ? sources[i].fds(fds, 8) : 0;
+        for (int k = 0; k < n && k < 8; k++) {
+            if (fds[k] < 0 || fds[k] >= FD_SETSIZE) continue;
+            FD_SET(fds[k], set);
+            if (fds[k] > *maxfd) *maxfd = fds[k];
+        }
+    }
+}
+
 static void pump_x(void) {
     XEvent xev;
     while (XPending(global_dpy) > 0) {
@@ -834,6 +863,7 @@ int nui__evt_native_wait_event_timeout(NuiEvent* event, int timeout_ms, intptr_t
     uint64_t deadline = timeout_ms >= 0 ? nui_wsi_get_ticks() + (uint64_t)timeout_ms : 0;
     for (;;) {
         pump_x();
+        dispatch_sources();
         drain_user_pipe();
         int next_timer = fire_timers();
         if (pop_event(event)) return 1;
@@ -857,6 +887,7 @@ int nui__evt_native_wait_event_timeout(NuiEvent* event, int timeout_ms, intptr_t
             FD_SET(wake_fd, &fds);
             if (wake_fd > maxfd) maxfd = wake_fd;
         }
+        add_source_fds(&fds, &maxfd);
         struct timeval tv, *tvp = NULL;
         if (wait >= 0) {
             tv.tv_sec = wait / 1000;
@@ -890,6 +921,7 @@ int nui__evt_native_poll_event(NuiEvent* event) {
     if (!global_dpy) return 0;
 
     pump_x();
+    dispatch_sources();
     drain_user_pipe();
     fire_timers();
     return pop_event(event);

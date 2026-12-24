@@ -43,6 +43,23 @@ void nui__wsi_x11_push_event(NuiEvent ev);
 // consumes it. Used by the clipboard and the tray icon (nui_wsi_x11_ext.c).
 typedef int (*nui__wsi_x11_event_hook)(void* xevent);
 void nui__wsi_x11_add_event_hook(nui__wsi_x11_event_hook hook);
+// X11: other fd sources of the event loop (the StatusNotifierItem tray's
+// D-Bus connections, nui_wsi_x11_sni.c). dispatch is called on every pass
+// of nui_evt_wait / nui_evt_poll before the queue is read (it may queue
+// events with nui__wsi_x11_push_event and must not block); fds writes up
+// to max fds to wait on for reading and returns how many.
+typedef int (*nui__wsi_x11_source_fds)(int* fds, int max);
+typedef void (*nui__wsi_x11_source_dispatch)(void);
+void nui__wsi_x11_add_source(nui__wsi_x11_source_fds fds, nui__wsi_x11_source_dispatch dispatch);
+// X11: StatusNotifierItem tray icon (nui_wsi_x11_sni.c), used by the tray
+// functions in nui_wsi_x11_ext.c. create returns NULL when libdbus-1 cannot
+// be loaded, there is no session bus, no org.kde.StatusNotifierWatcher, the
+// registration fails, or (need_host != 0) the watcher has no host.
+typedef struct NuiSniItem NuiSniItem;
+NuiSniItem* nui__wsi_x11_sni_create(NuiWindow* owner, int id, NuiImage* icon, const char* tooltip_utf8, int need_host);
+void nui__wsi_x11_sni_set_icon(NuiSniItem* item, NuiImage* icon);
+void nui__wsi_x11_sni_set_tooltip(NuiSniItem* item, const char* tooltip_utf8);
+void nui__wsi_x11_sni_destroy(NuiSniItem* item);
 #endif
 
 #ifdef _WIN32

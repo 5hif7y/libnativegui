@@ -12,6 +12,7 @@ By mapping standard X11 drawing concepts to the core (via `x11_compat.h`), `libn
 * **Core Windowing & Drawing** (naming scheme: `docs/design/NAMING.md`):
   * `nui.h`: umbrella header of the core modules: `nui_wsi.h` (windows, backbuffer, dialogs, clipboard, cursors, tray, timers, processes), `nui_gfx.h` (2D drawing, text, images, SVG), `nui_evt.h` (events, keys, modifiers, and pen pressure / tilt / pointer kind through `nui_evt_get_pointer`) and `nui_ui.h` (immediate-mode widgets). `nui_internal.h` is shared by the backends.
   * `nui_wsi_win32*.c` / `nui_wsi_x11*.c`: Win32 (Windows) and X11 (Unix-like) windowing and event queues.
+  * Tray icon (`nui_wsi_create_tray_icon`): `Shell_NotifyIcon` on Win32. On X11, a StatusNotifierItem over D-Bus (`nui_wsi_x11_sni.c`; KDE Plasma, GNOME with the AppIndicator extension, waybar and other current panels) when the session bus has an `org.kde.StatusNotifierWatcher`, else an XEmbed tray icon, else `NULL`. `libdbus-1.so.3` is opened at run time, so it is neither a build nor a run dependency; its connection is dispatched from the event loop (no thread). Clicks arrive as `NUI_EVT_TYPE_TRAY` on every backend; the D-Bus item exports no menu (`com.canonical.dbusmenu`), so a right click is a `RIGHT_CLICK` event the application answers with `nui_wsi_show_popup_menu`. `NUI_X11_TRAY=sni` or `xembed` allows only one of the two.
   * `nui_gfx_draw.c` / `nui_gfx_shapes.c`: High-performance software rasterization (lines, shapes, text, images, SVGs).
   * `nui_ui.c`: the widgets.
   * Pen and tablet input: a pen is still the left mouse button (with press-and-hold and flicks turned off on Win32), and `nui_evt_get_pointer` gives the mouse event just read its pointer kind (mouse, pen, eraser, touch), pressure (0..1) and tilt (degrees). Win32 reads it from `WM_POINTER*` (`GetPointerPenInfo`, Windows 8 and later); X11 from the XInput 2 valuators "Abs Pressure" / "Abs Tilt X" / "Abs Tilt Y" (`libXi` is opened at run time; building needs `X11/extensions/XInput2.h`, CMake option `NATIVEGUI_X11_XI2`, ON). Without them everything is a mouse. Test: `examples/nui_wsi_tablet_test.c`.
@@ -157,7 +158,7 @@ To use this library in your own C application:
 1. `#include "mygraph.h"` in your C source files.
 2. Link your application with the compiled static library and the required platform libraries:
    * **Windows**: `user32.lib`, `gdi32.lib`, `comdlg32.lib`, `shell32.lib`.
-   * **Unix**: `-lX11`, `-lm`.
+   * **Unix**: `-lX11`, `-lm` (and `-ldl` with glibc older than 2.34, for the tray's `dlopen` of libdbus).
 
 Example compilation command on Windows (MSVC):
 ```cmd
