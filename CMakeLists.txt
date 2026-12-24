@@ -194,7 +194,7 @@ endif()
 # the other examples.
 # ---------------------------------------------------------------------------
 option(NATIVEGUI_RENDERER "Build the nui_rhi module (target nui_rhi)" ON)
-option(NATIVEGUI_RENDERER_GL1 "nui_rhi: OpenGL 1.x backend (Win32/WGL only)" OFF)
+option(NATIVEGUI_RENDERER_GL1 "nui_rhi: OpenGL 1.x backend (Win32: WGL; X11: GLX, libGL opened at run time)" OFF)
 option(NATIVEGUI_RENDERER_VULKAN "nui_rhi: Vulkan backend (needs the Vulkan headers; the loader is opened at run time)" OFF)
 
 if(NATIVEGUI_RENDERER)
@@ -211,8 +211,18 @@ if(NATIVEGUI_RENDERER)
             target_compile_definitions(nui_rhi PUBLIC NATIVEGUI_RENDERER_GL1)
             target_link_libraries(nui_rhi PUBLIC opengl32)
         else()
-            message(WARNING "NATIVEGUI_RENDERER_GL1: the OpenGL 1 backend is Win32-only (no GLX yet); "
-                            "nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1) returns NULL here.")
+            # X11 (GLX): headers only; src/rhi/nui_rhi_gl1.c opens libGL.so.1
+            # at run time, like the Vulkan loader.
+            find_path(NATIVEGUI_GL_INCLUDE_DIR GL/glx.h HINTS ${X11_INCLUDE_DIR})
+            if(NOT NATIVEGUI_GL_INCLUDE_DIR)
+                message(FATAL_ERROR "NATIVEGUI_RENDERER_GL1: GL/glx.h not found. Install the OpenGL headers "
+                                    "(mesa-dev, mesa or libgl1-mesa-dev), or set NATIVEGUI_GL_INCLUDE_DIR.")
+            endif()
+            target_sources(nui_rhi PRIVATE src/rhi/nui_rhi_gl1.c)
+            target_include_directories(nui_rhi PRIVATE ${NATIVEGUI_GL_INCLUDE_DIR})
+            target_compile_definitions(nui_rhi PUBLIC NATIVEGUI_RENDERER_GL1)
+            target_link_libraries(nui_rhi PUBLIC ${CMAKE_DL_LIBS})
+            message(STATUS "nui_rhi: OpenGL 1 backend, GLX (headers: ${NATIVEGUI_GL_INCLUDE_DIR})")
         endif()
     endif()
     if(NATIVEGUI_RENDERER_VULKAN)

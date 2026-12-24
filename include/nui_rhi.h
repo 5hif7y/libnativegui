@@ -25,13 +25,15 @@
 //                             offscreen buffer
 //                             (nui_rhi_create_offscreen_device).
 //   NUI_RHI_BACKEND_OPENGL1   Fixed-function OpenGL 1.1 (client vertex
-//                             arrays, no shaders). Win32 (WGL) only, and
-//                             only when built with
+//                             arrays, no shaders), built with
 //                             -DNATIVEGUI_RENDERER_GL1=ON; otherwise
-//                             nui_rhi_create_device returns NULL for it. On
-//                             X11 there is no GLX implementation yet:
-//                             nui_rhi_create_device returns NULL (use the
-//                             software backend).
+//                             nui_rhi_create_device returns NULL for it.
+//                             Window targets only: WGL on Win32, GLX on X11
+//                             (on the window's own visual; libGL.so.1 is
+//                             opened at run time, so without it, or without
+//                             GLX on the X server, the device is NULL).
+//                             nui_rhi_create_offscreen_device returns NULL
+//                             for it.
 //   NUI_RHI_BACKEND_VULKAN    Vulkan 1.0, built with
 //                             -DNATIVEGUI_RENDERER_VULKAN=ON (needs the
 //                             Vulkan headers; the loader is opened at run

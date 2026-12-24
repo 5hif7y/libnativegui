@@ -2,9 +2,15 @@
 // recorded commands with client-side vertex arrays (OpenGL 1.1), so the
 // same command buffers as the software backend draw on any OpenGL driver.
 //
-// Win32 only (WGL on the NuiWindow's HWND). Built with
-// -DNATIVEGUI_RENDERER_GL1=ON. On X11 this file is not compiled and
-// nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1) returns NULL.
+// Built with -DNATIVEGUI_RENDERER_GL1=ON. Window targets only (no
+// offscreen device):
+//   Win32: WGL on the NuiWindow's HWND (links opengl32).
+//   X11:   GLX on the NuiWindow's Window, with the window's own visual
+//          (the window is created with the default visual, which Mesa and
+//          the proprietary drivers expose as double-buffered with depth).
+//          libGL.so.1 is opened at run time (dlopen, like the Vulkan
+//          loader): without it nui_rhi_create_device returns NULL. Only
+//          the GL/glx.h headers are needed to build.
 //
 // Mapping of the fixed-function pipeline:
 //   push constants -> GL_PROJECTION = mvp, GL_MODELVIEW = identity;
@@ -16,8 +22,9 @@
 // coordinates (NUI_RHI_TEXTURE_REPEAT then wraps at the padded size).
 //
 // Caveat: libnativegui repaints its GDI backbuffer on WM_PAINT; with OpenGL on the
-// same window that paint shows the backbuffer until the next Present.
-// Render loops that redraw on NUI_EVT_TYPE_WINDOW_EXPOSE are unaffected.
+// same window that paint shows the backbuffer until the next Present (on
+// X11 the same holds for nui_wsi_present). Render loops that redraw on
+// NUI_EVT_TYPE_WINDOW_EXPOSE are unaffected.
 //
 // Ported from recreating-learnopengl-book/renderer_explicit_gl1.c (WGL
 // setup, NuiRhiFrontFace mapping, swap interval), with draws turned from
@@ -25,12 +32,19 @@
 // demo colours.
 
 #ifdef NATIVEGUI_RENDERER_GL1
-#ifdef _WIN32
 
 #include "nui_rhi_internal.h"
 #include "nui_internal.h"
+#ifdef _WIN32
 #include <windows.h>
 #include <GL/gl.h>
+#else
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <GL/gl.h>
+#include <GL/glx.h>
+#include <dlfcn.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -42,22 +56,186 @@
 #define GL_CLAMP_TO_EDGE 0x812F
 #endif
 
+#ifdef _WIN32
+
 typedef BOOL (WINAPI* PFN_wglSwapIntervalEXT)(int interval);
 
+#else // X11
+
+// libGL.so.1, opened once at run time and kept open (closing it while
+// Mesa's threads or atexit handlers are around is not safe). Every GL and
+// GLX entry point this file uses is a pointer filled from it; the macros
+// below send the calls of the shared code to them.
+#define NUI_GL1_FUNCS(X) \
+    X(void, glBindTexture, (GLenum, GLuint)) \
+    X(void, glBlendFunc, (GLenum, GLenum)) \
+    X(void, glClear, (GLbitfield)) \
+    X(void, glClearColor, (GLclampf, GLclampf, GLclampf, GLclampf)) \
+    X(void, glClearDepth, (GLclampd)) \
+    X(void, glColor4f, (GLfloat, GLfloat, GLfloat, GLfloat)) \
+    X(void, glColorPointer, (GLint, GLenum, GLsizei, const GLvoid*)) \
+    X(void, glCullFace, (GLenum)) \
+    X(void, glDeleteTextures, (GLsizei, const GLuint*)) \
+    X(void, glDepthFunc, (GLenum)) \
+    X(void, glDepthMask, (GLboolean)) \
+    X(void, glDisable, (GLenum)) \
+    X(void, glDisableClientState, (GLenum)) \
+    X(void, glDrawArrays, (GLenum, GLint, GLsizei)) \
+    X(void, glDrawBuffer, (GLenum)) \
+    X(void, glDrawElements, (GLenum, GLsizei, GLenum, const GLvoid*)) \
+    X(void, glEnable, (GLenum)) \
+    X(void, glEnableClientState, (GLenum)) \
+    X(void, glFinish, (void)) \
+    X(void, glFlush, (void)) \
+    X(void, glFrontFace, (GLenum)) \
+    X(void, glGenTextures, (GLsizei, GLuint*)) \
+    X(GLenum, glGetError, (void)) \
+    X(const GLubyte*, glGetString, (GLenum)) \
+    X(void, glHint, (GLenum, GLenum)) \
+    X(void, glLoadIdentity, (void)) \
+    X(void, glLoadMatrixf, (const GLfloat*)) \
+    X(void, glMatrixMode, (GLenum)) \
+    X(void, glPixelStorei, (GLenum, GLint)) \
+    X(void, glReadBuffer, (GLenum)) \
+    X(void, glReadPixels, (GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, GLvoid*)) \
+    X(void, glScalef, (GLfloat, GLfloat, GLfloat)) \
+    X(void, glScissor, (GLint, GLint, GLsizei, GLsizei)) \
+    X(void, glShadeModel, (GLenum)) \
+    X(void, glTexCoordPointer, (GLint, GLenum, GLsizei, const GLvoid*)) \
+    X(void, glTexEnvi, (GLenum, GLenum, GLint)) \
+    X(void, glTexImage2D, (GLenum, GLint, GLint, GLsizei, GLsizei, GLint, GLenum, GLenum, const GLvoid*)) \
+    X(void, glTexParameteri, (GLenum, GLenum, GLint)) \
+    X(void, glTexSubImage2D, (GLenum, GLint, GLint, GLint, GLsizei, GLsizei, GLenum, GLenum, const GLvoid*)) \
+    X(void, glVertexPointer, (GLint, GLenum, GLsizei, const GLvoid*)) \
+    X(void, glViewport, (GLint, GLint, GLsizei, GLsizei)) \
+    X(Bool, glXQueryExtension, (Display*, int*, int*)) \
+    X(int, glXGetConfig, (Display*, XVisualInfo*, int, int*)) \
+    X(GLXContext, glXCreateContext, (Display*, XVisualInfo*, GLXContext, Bool)) \
+    X(void, glXDestroyContext, (Display*, GLXContext)) \
+    X(Bool, glXMakeCurrent, (Display*, GLXDrawable, GLXContext)) \
+    X(GLXContext, glXGetCurrentContext, (void)) \
+    X(void, glXSwapBuffers, (Display*, GLXDrawable)) \
+    X(const char*, glXQueryExtensionsString, (Display*, int)) \
+    X(void*, glXGetProcAddressARB, (const GLubyte*))
+
+#define NUI_GL1_DECLARE(ret, name, args) static ret (*nui_gl1_##name) args;
+NUI_GL1_FUNCS(NUI_GL1_DECLARE)
+#undef NUI_GL1_DECLARE
+
+#define glBindTexture nui_gl1_glBindTexture
+#define glBlendFunc nui_gl1_glBlendFunc
+#define glClear nui_gl1_glClear
+#define glClearColor nui_gl1_glClearColor
+#define glClearDepth nui_gl1_glClearDepth
+#define glColor4f nui_gl1_glColor4f
+#define glColorPointer nui_gl1_glColorPointer
+#define glCullFace nui_gl1_glCullFace
+#define glDeleteTextures nui_gl1_glDeleteTextures
+#define glDepthFunc nui_gl1_glDepthFunc
+#define glDepthMask nui_gl1_glDepthMask
+#define glDisable nui_gl1_glDisable
+#define glDisableClientState nui_gl1_glDisableClientState
+#define glDrawArrays nui_gl1_glDrawArrays
+#define glDrawBuffer nui_gl1_glDrawBuffer
+#define glDrawElements nui_gl1_glDrawElements
+#define glEnable nui_gl1_glEnable
+#define glEnableClientState nui_gl1_glEnableClientState
+#define glFinish nui_gl1_glFinish
+#define glFlush nui_gl1_glFlush
+#define glFrontFace nui_gl1_glFrontFace
+#define glGenTextures nui_gl1_glGenTextures
+#define glGetError nui_gl1_glGetError
+#define glGetString nui_gl1_glGetString
+#define glHint nui_gl1_glHint
+#define glLoadIdentity nui_gl1_glLoadIdentity
+#define glLoadMatrixf nui_gl1_glLoadMatrixf
+#define glMatrixMode nui_gl1_glMatrixMode
+#define glPixelStorei nui_gl1_glPixelStorei
+#define glReadBuffer nui_gl1_glReadBuffer
+#define glReadPixels nui_gl1_glReadPixels
+#define glScalef nui_gl1_glScalef
+#define glScissor nui_gl1_glScissor
+#define glShadeModel nui_gl1_glShadeModel
+#define glTexCoordPointer nui_gl1_glTexCoordPointer
+#define glTexEnvi nui_gl1_glTexEnvi
+#define glTexImage2D nui_gl1_glTexImage2D
+#define glTexParameteri nui_gl1_glTexParameteri
+#define glTexSubImage2D nui_gl1_glTexSubImage2D
+#define glVertexPointer nui_gl1_glVertexPointer
+#define glViewport nui_gl1_glViewport
+#define glXQueryExtension nui_gl1_glXQueryExtension
+#define glXGetConfig nui_gl1_glXGetConfig
+#define glXCreateContext nui_gl1_glXCreateContext
+#define glXDestroyContext nui_gl1_glXDestroyContext
+#define glXMakeCurrent nui_gl1_glXMakeCurrent
+#define glXGetCurrentContext nui_gl1_glXGetCurrentContext
+#define glXSwapBuffers nui_gl1_glXSwapBuffers
+#define glXQueryExtensionsString nui_gl1_glXQueryExtensionsString
+#define glXGetProcAddressARB nui_gl1_glXGetProcAddressARB
+
+typedef void (*PFN_nui_glXSwapIntervalEXT)(Display* dpy, GLXDrawable drawable, int interval);
+typedef int (*PFN_nui_glXSwapIntervalMESA)(unsigned int interval);
+typedef int (*PFN_nui_glXSwapIntervalSGI)(int interval);
+
+// 1 once every entry point is loaded; -1 after a failed attempt (not
+// retried). Devices are created on the thread that owns the windows.
+static int g_gl1_loaded = 0;
+
+static int load_libgl(void) {
+    if (g_gl1_loaded) return g_gl1_loaded > 0;
+    g_gl1_loaded = -1;
+    void* lib = dlopen("libGL.so.1", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) lib = dlopen("libGL.so", RTLD_NOW | RTLD_LOCAL);
+    if (!lib) {
+        fprintf(stderr, "nui_rhi/OpenGL1: libGL.so.1 not found\n");
+        return 0;
+    }
+    const char* missing = NULL;
+#define NUI_GL1_LOAD(ret, name, args) \
+    *(void**)(&nui_gl1_##name) = dlsym(lib, #name); \
+    if (!nui_gl1_##name && !missing) missing = #name;
+    NUI_GL1_FUNCS(NUI_GL1_LOAD)
+#undef NUI_GL1_LOAD
+    if (missing) {
+        fprintf(stderr, "nui_rhi/OpenGL1: %s missing from libGL\n", missing);
+        dlclose(lib);
+        return 0;
+    }
+    g_gl1_loaded = 1;
+    return 1;
+}
+
+#endif
+
 typedef struct {
+#ifdef _WIN32
     HWND hwnd;
     HDC hdc;
     HGLRC rc;
+    PFN_wglSwapIntervalEXT swap_interval;
+#else
+    Display* dpy;
+    Window win;
+    GLXContext ctx;
+    PFN_nui_glXSwapIntervalEXT swap_interval_ext;
+    PFN_nui_glXSwapIntervalMESA swap_interval_mesa;
+    PFN_nui_glXSwapIntervalSGI swap_interval_sgi;
+#endif
+    int doublebuffer;    // 0: single-buffered visual, draw and read the front buffer
     int npot;            // non-power-of-two textures supported
     int clamp_to_edge;   // OpenGL >= 1.2
-    PFN_wglSwapIntervalEXT swap_interval;
     float* scratch;      // colours multiplied by the tint
     size_t scratch_cap;
 } GL1State;
 
 static int make_current(NuiRhiDevice* r) {
     GL1State* s = (GL1State*)r->state;
+#ifdef _WIN32
     return wglMakeCurrent(s->hdc, s->rc) ? 1 : 0;
+#else
+    if (glXGetCurrentContext() == s->ctx) return 1;
+    return glXMakeCurrent(s->dpy, (GLXDrawable)s->win, s->ctx) ? 1 : 0;
+#endif
 }
 
 static void gl1_get_size(NuiRhiDevice* r, int* w, int* h) {
@@ -360,17 +538,27 @@ static void gl1_submit(NuiRhiDevice* r, const NuiRhiCmdBuffer* cmd) {
 
 static void gl1_present(NuiRhiDevice* r) {
     GL1State* s = (GL1State*)r->state;
+#ifdef _WIN32
     SwapBuffers(s->hdc);
+#else
+    if (!make_current(r)) return;
+    if (s->doublebuffer) {
+        glXSwapBuffers(s->dpy, (GLXDrawable)s->win);
+    } else {
+        glFlush();
+    }
+#endif
 }
 
 static int gl1_read_pixels(NuiRhiDevice* r, uint32_t* dst) {
+    GL1State* s = (GL1State*)r->state;
     int w = 0, h = 0;
     gl1_get_size(r, &w, &h);
     if (w <= 0 || h <= 0 || !make_current(r)) return 0;
     uint32_t* tmp = (uint32_t*)malloc((size_t)w * h * sizeof(uint32_t));
     if (!tmp) return 0;
     glFinish();
-    glReadBuffer(GL_BACK);
+    glReadBuffer(s->doublebuffer ? GL_BACK : GL_FRONT);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
     glReadPixels(0, 0, w, h, GL_BGRA_EXT, GL_UNSIGNED_BYTE, tmp);
     int ok = glGetError() == GL_NO_ERROR;
@@ -386,15 +574,33 @@ static int gl1_read_pixels(NuiRhiDevice* r, uint32_t* dst) {
 
 static void gl1_set_vsync(NuiRhiDevice* r, int on) {
     GL1State* s = (GL1State*)r->state;
+#ifdef _WIN32
     if (s->swap_interval && make_current(r)) s->swap_interval(on ? 1 : 0);
+#else
+    if (!make_current(r)) return;
+    if (s->swap_interval_ext) {
+        s->swap_interval_ext(s->dpy, (GLXDrawable)s->win, on ? 1 : 0);
+    } else if (s->swap_interval_mesa) {
+        s->swap_interval_mesa(on ? 1u : 0u);
+    } else if (s->swap_interval_sgi && on) {
+        s->swap_interval_sgi(1);   // SGI cannot turn it off (interval 0 is an error)
+    }
+#endif
 }
 
 static void gl1_destroy(NuiRhiDevice* r) {
     GL1State* s = (GL1State*)r->state;
     if (!s) return;
+#ifdef _WIN32
     if (wglGetCurrentContext() == s->rc) wglMakeCurrent(NULL, NULL);
     if (s->rc) wglDeleteContext(s->rc);
     if (s->hdc) ReleaseDC(s->hwnd, s->hdc);
+#else
+    if (s->ctx) {
+        if (glXGetCurrentContext() == s->ctx) glXMakeCurrent(s->dpy, None, NULL);
+        glXDestroyContext(s->dpy, s->ctx);
+    }
+#endif
     free(s->scratch);
     free(s);
     r->state = NULL;
@@ -413,6 +619,18 @@ static const NuiRhiBackendOps k_gl1_ops = {
     gl1_set_vsync,
     gl1_texture_updated
 };
+
+// Called with the new context current: reads the driver's capabilities.
+static void query_caps(GL1State* s) {
+    const char* version = (const char*)glGetString(GL_VERSION);
+    const char* ext = (const char*)glGetString(GL_EXTENSIONS);
+    int major = 1, minor = 0;
+    if (version) sscanf(version, "%d.%d", &major, &minor);
+    s->npot = major >= 2 || (ext && strstr(ext, "GL_ARB_texture_non_power_of_two"));
+    s->clamp_to_edge = major > 1 || minor >= 2;
+}
+
+#ifdef _WIN32
 
 int nui__rhi_gl1_init_window(NuiRhiDevice* r, NuiWindow* win) {
     GL1State* s = (GL1State*)calloc(1, sizeof(GL1State));
@@ -452,13 +670,93 @@ int nui__rhi_gl1_init_window(NuiRhiDevice* r, NuiWindow* win) {
         free(s);
         return 0;
     }
-    const char* version = (const char*)glGetString(GL_VERSION);
-    const char* ext = (const char*)glGetString(GL_EXTENSIONS);
-    int major = 1, minor = 0;
-    if (version) sscanf(version, "%d.%d", &major, &minor);
-    s->npot = major >= 2 || (ext && strstr(ext, "GL_ARB_texture_non_power_of_two"));
-    s->clamp_to_edge = major > 1 || minor >= 2;
+    s->doublebuffer = 1;
+    query_caps(s);
     s->swap_interval = (PFN_wglSwapIntervalEXT)(void*)wglGetProcAddress("wglSwapIntervalEXT");
+    r->ops = &k_gl1_ops;
+    r->state = s;
+    return 1;
+}
+
+#else // X11
+
+static int has_glx_extension(const char* list, const char* name) {
+    size_t n = strlen(name);
+    for (const char* p = list; p && (p = strstr(p, name)) != NULL; p += n) {
+        if ((p == list || p[-1] == ' ') && (p[n] == ' ' || p[n] == '\0')) return 1;
+    }
+    return 0;
+}
+
+int nui__rhi_gl1_init_window(NuiRhiDevice* r, NuiWindow* win) {
+    if (!win || !win->dpy || !win->win || !load_libgl()) return 0;
+    Display* dpy = (Display*)win->dpy;
+    Window xwin = (Window)win->win;
+    int err_base = 0, ev_base = 0;
+    if (!glXQueryExtension(dpy, &err_base, &ev_base)) {
+        fprintf(stderr, "nui_rhi/OpenGL1: the X server has no GLX extension\n");
+        return 0;
+    }
+    // The window already exists with its visual (the default one), and an
+    // X window's visual cannot change: the context must use that visual.
+    XWindowAttributes wa;
+    if (!XGetWindowAttributes(dpy, xwin, &wa) || !wa.visual) return 0;
+    XVisualInfo tmpl;
+    memset(&tmpl, 0, sizeof(tmpl));
+    tmpl.visualid = XVisualIDFromVisual(wa.visual);
+    tmpl.screen = XScreenNumberOfScreen(wa.screen);
+    int nvi = 0;
+    XVisualInfo* vi = XGetVisualInfo(dpy, VisualIDMask | VisualScreenMask, &tmpl, &nvi);
+    if (!vi || nvi < 1) {
+        if (vi) XFree(vi);
+        return 0;
+    }
+    int use_gl = 0, rgba = 0, db = 0, depth = 0;
+    if (glXGetConfig(dpy, vi, GLX_USE_GL, &use_gl) != 0 || !use_gl ||
+        glXGetConfig(dpy, vi, GLX_RGBA, &rgba) != 0 || !rgba) {
+        fprintf(stderr, "nui_rhi/OpenGL1: the window's visual (0x%lx) does not support RGBA OpenGL\n",
+                (unsigned long)tmpl.visualid);
+        XFree(vi);
+        return 0;
+    }
+    glXGetConfig(dpy, vi, GLX_DOUBLEBUFFER, &db);
+    glXGetConfig(dpy, vi, GLX_DEPTH_SIZE, &depth);
+    if (depth == 0) {
+        fprintf(stderr, "nui_rhi/OpenGL1: the window's visual has no depth buffer (depth tests will not work)\n");
+    }
+
+    GL1State* s = (GL1State*)calloc(1, sizeof(GL1State));
+    if (!s) {
+        XFree(vi);
+        return 0;
+    }
+    s->dpy = dpy;
+    s->win = xwin;
+    s->doublebuffer = db != 0;
+    s->ctx = glXCreateContext(dpy, vi, NULL, True);
+    if (!s->ctx) s->ctx = glXCreateContext(dpy, vi, NULL, False);   // indirect rendering
+    XFree(vi);
+    if (!s->ctx || !glXMakeCurrent(dpy, (GLXDrawable)xwin, s->ctx)) {
+        fprintf(stderr, "nui_rhi/OpenGL1: cannot create the GLX context\n");
+        if (s->ctx) glXDestroyContext(dpy, s->ctx);
+        free(s);
+        return 0;
+    }
+    if (!s->doublebuffer) {
+        glDrawBuffer(GL_FRONT);
+        glReadBuffer(GL_FRONT);
+    }
+    query_caps(s);
+    const char* glx_ext = glXQueryExtensionsString(dpy, tmpl.screen);
+    if (has_glx_extension(glx_ext, "GLX_EXT_swap_control")) {
+        *(void**)(&s->swap_interval_ext) = glXGetProcAddressARB((const GLubyte*)"glXSwapIntervalEXT");
+    }
+    if (has_glx_extension(glx_ext, "GLX_MESA_swap_control")) {
+        *(void**)(&s->swap_interval_mesa) = glXGetProcAddressARB((const GLubyte*)"glXSwapIntervalMESA");
+    }
+    if (has_glx_extension(glx_ext, "GLX_SGI_swap_control")) {
+        *(void**)(&s->swap_interval_sgi) = glXGetProcAddressARB((const GLubyte*)"glXSwapIntervalSGI");
+    }
     r->ops = &k_gl1_ops;
     r->state = s;
     return 1;
