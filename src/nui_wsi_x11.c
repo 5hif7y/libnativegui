@@ -263,6 +263,7 @@ static void process_xevent_for(XEvent* xev) {
             int keycode = 0;
             switch (keysym) {
                 case XK_BackSpace: keycode = NUI_EVT_KEY_BACKSPACE; break;
+                case XK_ISO_Left_Tab: // Shift+Tab
                 case XK_Tab:       keycode = NUI_EVT_KEY_TAB; break;
                 case XK_Return:
                 case XK_KP_Enter:  keycode = NUI_EVT_KEY_ENTER; break;

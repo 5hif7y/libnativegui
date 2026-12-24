@@ -308,6 +308,28 @@ void nui_ui_end_table(NuiUiContext* ui);
 // scroll horizontally with the caret. Returns NUI_UI_TEXT_CHANGED when edited.
 int nui_ui_text_area(NuiUiContext* ui, const char* id, NuiGapBuf* buf);
 
+// 1 if the middle button went down over r this frame (custom widgets).
+int nui_ui_middle_clicked(NuiUiContext* ui, NuiUiRect r);
+
+// A strip of document tabs: close button (or middle click), drag to reorder,
+// double click to pin, the wheel scrolls it when they do not fit. The
+// application owns the list and applies what *out reports.
+#define NUI_UI_TAB_PINNED (1 << 0) // shown with a dot
+typedef struct {
+    unsigned id;          // unique, kept when the tab moves
+    const char* title;
+    const char* tooltip;  // or NULL
+    int flags;            // NUI_UI_TAB_*
+} NuiUiDocumentTab;
+typedef struct {          // indices, -1 = nothing
+    int select;
+    int close;
+    int toggle_pin;
+    int move_from, move_to; // swap these two neighbours
+} NuiUiDocumentTabsResult;
+void nui_ui_document_tabs(NuiUiContext* ui, const char* id, NuiUiRect r,
+                          const NuiUiDocumentTab* tabs, int count, int active, NuiUiDocumentTabsResult* out);
+
 // Virtualized read-only code viewer with per-line colored spans, line numbers,
 // synchronized custom left gutter, line highlight, selection, and Ctrl+C copy.
 typedef struct {

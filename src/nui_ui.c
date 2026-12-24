@@ -81,6 +81,7 @@ struct NuiUiContext {
 
     // input accumulated since the last frame
     int mx, my, down, pressed, released, dbl, mods, wheel, hwheel;
+    int mid_pressed;    // the middle button went down since the last frame
     int last_click_dbl; // the last left press was a double click (kept until the next press)
     char text_in[128];
     int text_len;
@@ -363,6 +364,9 @@ const NuiUiTheme* nui_ui_get_theme(NuiUiContext* ui) { return ui ? &ui->t : NULL
 NuiWindow* nui_ui_get_window(NuiUiContext* ui) { return ui ? ui->win : NULL; }
 void nui_ui_request_frame(NuiUiContext* ui) { if (ui) ui->again = 1; }
 int nui_ui_text_focused(NuiUiContext* ui) { return ui && ui->focus != 0; }
+int nui_ui_middle_clicked(NuiUiContext* ui, NuiUiRect r) {
+    return ui && ui->mid_pressed && ui->disabled_depth == 0 && nui_ui_mouse_over(ui, r);
+}
 int nui_ui_last_click_was_double(NuiUiContext* ui) { return ui && ui->last_click_dbl; }
 
 void nui_ui_focus_text(NuiUiContext* ui, const char* id_str) {
@@ -408,6 +412,9 @@ void nui_ui_handle_event(NuiUiContext* ui, const NuiEvent* ev) {
                 ui->pressed = 1;
                 ui->dbl = ev->mouse_button.clicks >= 2;
                 ui->last_click_dbl = ui->dbl;
+                ui->mods = ev->mouse_button.mod;
+            } else if (ev->mouse_button.button == 2) {
+                ui->mid_pressed = 1;
                 ui->mods = ev->mouse_button.mod;
             }
             break;
@@ -831,7 +838,7 @@ int nui_ui_end(NuiUiContext* ui) {
     if (ui->pressed && !ui->focus_kept && ui->focus) { ui->focus = 0; ui->again = 1; }
 
     // Transient input is consumed by the first frame after the events.
-    ui->pressed = ui->released = ui->dbl = ui->moved = 0;
+    ui->pressed = ui->released = ui->dbl = ui->moved = ui->mid_pressed = 0;
     ui->wheel = 0;
     ui->hwheel = 0;
     ui->text_len = 0;
@@ -2466,6 +2473,104 @@ int nui_ui_text_area(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf) {
         nui_gfx_set_clip_rect(ui->win, saved[0], saved[1], saved[2], saved[3]);
     }
     return result;
+}
+
+/* ---- document tabs (feat/ui-document-tabs) --------------------------------- */
+
+#define DT_PAD    10
+#define DT_CLOSE  16
+#define DT_MAX_W  260
+
+static int dt_width(NuiUiContext* ui, const NuiUiDocumentTab* t) {
+    int w = text_w(ui->font, t->title ? t->title : "") + 2 * DT_PAD + DT_CLOSE + 6;
+    if (t->flags & NUI_UI_TAB_PINNED) w += 10;
+    return imin(imax(w, 60), DT_MAX_W);
+}
+
+void nui_ui_document_tabs(NuiUiContext* ui, const char* id_str, NuiUiRect r,
+                          const NuiUiDocumentTab* tabs, int count, int active, NuiUiDocumentTabsResult* out) {
+    NuiUiDocumentTabsResult none;
+    if (!out) out = &none;
+    out->select = out->close = out->toggle_pin = out->move_from = out->move_to = -1;
+    if (!ui || r.w <= 0 || r.h <= 0) return;
+    NuiUiId id = nui_ui_get_id(ui, id_str);
+    nui_gfx_fill_rect_blend(ui->win, r.x, r.y, r.w, r.h, ui->t.panel);
+    nui_gfx_fill_rect_blend(ui->win, r.x, r.y + r.h - 1, r.w, 1, ui->t.border);
+    if (!tabs || count <= 0) return;
+
+    ScrollSlot* s = scroll_slot(ui, id, 1);
+    int total = 0, active_x = 0, active_w = 0;
+    for (int i = 0; i < count; i++) {
+        int w = dt_width(ui, &tabs[i]);
+        if (i == active) { active_x = total; active_w = w; }
+        total += w;
+    }
+    s->view_h = r.w;
+    s->content_h = total;
+    unsigned tag = active >= 0 && active < count ? tabs[active].id * 2u + 1u : 0;
+    if (tag != s->tag) { // another tab became active: bring it into view
+        s->tag = tag;
+        if (active_x < s->offset) s->offset = active_x;
+        else if (active_x + active_w > s->offset + r.w) s->offset = active_x + active_w - r.w;
+    }
+    if ((ui->wheel || ui->hwheel) && nui_ui_mouse_over(ui, r)) {
+        s->offset -= (ui->wheel + ui->hwheel) * 60 / 120;
+        ui->wheel = ui->hwheel = 0;
+        ui->again = 1;
+    }
+    clamp_scroll(s);
+
+    int saved[4];
+    current_clip(ui, saved);
+    NuiUiRect clip = rect_intersect(rect_make(saved[0], saved[1], saved[2], saved[3]), r);
+    nui_gfx_set_clip_rect(ui->win, clip.x, clip.y, clip.w, clip.h);
+    int x = r.x - s->offset;
+    for (int i = 0; i < count; i++) {
+        const NuiUiDocumentTab* t = &tabs[i];
+        int w = dt_width(ui, t);
+        NuiUiRect tr = rect_make(x, r.y, w, r.h), hit = rect_intersect(tr, r);
+        x += w;
+        if (hit.w <= 0) continue;
+        NuiUiId tid = hash_int(id, (int)t->id), cid = tid ^ 0xC105E000u;
+        NuiUiRect cb = rect_make(tr.x + tr.w - DT_CLOSE - 6, tr.y + (tr.h - DT_CLOSE) / 2, DT_CLOSE, DT_CLOSE);
+        int c_hov = 0, c_held = 0, hov = 0, held = 0;
+        if (nui_ui_interact(ui, cid, rect_intersect(cb, r), &c_hov, &c_held)) out->close = i; // first: it is on top
+        nui_ui_interact(ui, tid, hit, &hov, &held);
+        if (ui->pressed && ui->active == tid) {
+            out->select = i;
+            ui->drag_m0 = ui->mx;
+            if (ui->dbl) out->toggle_pin = i;
+            ui->again = 1;
+        }
+        if (nui_ui_middle_clicked(ui, hit)) out->close = i;
+        // Dragging: past the middle of a neighbour, it takes its place.
+        if (held && ui->moved && (ui->mx > ui->drag_m0 + 6 || ui->mx < ui->drag_m0 - 6)) {
+            if (i + 1 < count && ui->mx > tr.x + tr.w + dt_width(ui, &tabs[i + 1]) / 2) { out->move_from = i; out->move_to = i + 1; }
+            else if (i > 0 && ui->mx < tr.x - dt_width(ui, &tabs[i - 1]) / 2) { out->move_from = i; out->move_to = i - 1; }
+            if (out->move_from >= 0) ui->again = 1;
+        }
+        int on = i == active;
+        if (on) {
+            nui_gfx_fill_rect_blend(ui->win, tr.x, tr.y, tr.w, tr.h, ui->t.bg | 0xFF000000u);
+            nui_gfx_fill_rect_blend(ui->win, tr.x, tr.y, tr.w, 2, ui->t.accent);
+        } else if (hov || c_hov) nui_gfx_fill_rect_blend(ui->win, tr.x, tr.y, tr.w, tr.h - 1, ui->t.hover);
+        nui_gfx_fill_rect_blend(ui->win, tr.x + tr.w - 1, tr.y + 6, 1, imax(0, tr.h - 12), ui->t.border);
+        int tx = tr.x + DT_PAD;
+        if (t->flags & NUI_UI_TAB_PINNED) {
+            nui_gfx_fill_circle(ui->win, tx + 2, tr.y + tr.h / 2, 3, ui->t.accent);
+            tx += 10;
+        }
+        nui_ui_draw_text(ui, rect_make(tx, tr.y, imax(0, cb.x - 4 - tx), tr.h), t->title ? t->title : "", NULL,
+                         on ? ui->t.text : ui->t.text_dim, NUI_UI_ALIGN_LEFT);
+        if (on || hov || c_hov) {
+            if (c_hov) nui_gfx_fill_round_rect(ui->win, cb.x, cb.y, cb.w, cb.h, 3, c_held ? ui->t.selection : ui->t.hover);
+            float cx = cb.x + cb.w / 2.0f, cy = cb.y + cb.h / 2.0f;
+            nui_gfx_draw_line_aa(ui->win, cx - 3, cy - 3, cx + 3, cy + 3, 1.3f, ui->t.text_dim);
+            nui_gfx_draw_line_aa(ui->win, cx + 3, cy - 3, cx - 3, cy + 3, 1.3f, ui->t.text_dim);
+        }
+        if (t->tooltip && hov && !held) nui_ui_tooltip(ui, hit, t->tooltip);
+    }
+    nui_gfx_set_clip_rect(ui->win, saved[0], saved[1], saved[2], saved[3]);
 }
 
 /* ---- virtualized read-only code view (feat/ui-code-view) ------------------- */
