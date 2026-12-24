@@ -325,6 +325,35 @@ typedef struct {
 typedef int  (*NuiUiCodeGetLineFn)(int line_index, NuiUiCodeLine* out, void* user_data);
 typedef void (*NuiUiCodeGutterFn)(NuiUiContext* ui, int line_index, NuiUiRect gutter_rect, void* user_data);
 
+// Background marks of a line (search matches, references...), drawn under
+// the text. Writes up to max marks and returns how many.
+typedef struct {
+    int start, len;  // bytes
+    uint32_t color;  // 0xAARRGGBB, blended
+} NuiUiCodeMark;
+typedef int (*NuiUiCodeMarksFn)(int line_index, NuiUiCodeMark* out, int max, void* user_data);
+// Hyperlinks: 1 if the char at byte col of the line belongs to a link, whose
+// bytes go to *start / *len. Asked only for what is under the pointer.
+typedef int (*NuiUiCodeLinkFn)(int line_index, int col, int* start, int* len, void* user_data);
+
+// What the view reports each frame (NuiUiCodeViewOpts.state).
+typedef struct {
+    NuiUiRect text;             // the visible text area (without gutter and line numbers)
+    int origin_x, origin_y;     // where line 0, column 0 is, scrolled
+    int line_height;
+    int focused;                // it has the keyboard focus
+    int hover_line, hover_col;  // char under the pointer (0-based line, byte), -1 = none
+    int link_line, link_col;    // link clicked this frame; link_line = -1 if none
+} NuiUiCodeViewState;
+
+// NuiUiCodeViewOpts.flags
+#define NUI_UI_CODE_FLAT   (1 << 0) // fills its rect: no border, separators or rounding
+#define NUI_UI_CODE_CARET  (1 << 1) // caret at the selection's end, moved with the keyboard
+                                    // (Shift extends); the line numbers select lines
+// NuiUiCodeViewOpts.reveal_caret
+#define NUI_UI_CODE_REVEAL_NEAR   1 // scroll as little as possible
+#define NUI_UI_CODE_REVEAL_CENTER 2 // if it is out of view, bring it a third down
+
 typedef struct {
     NuiFont* font;                // NULL = regular font
     int show_line_numbers;        // non-zero = draw 1-based line number column
@@ -339,9 +368,23 @@ typedef struct {
     int* sel_start_col;
     int* sel_end_line;            // optional selection caret (0-based line / byte col)
     int* sel_end_col;
+    // The rest may stay zero.
+    int flags;                    // NUI_UI_CODE_*
+    uint32_t background;          // 0 = theme panel
+    int line_spacing;             // extra px per line
+    unsigned document;            // changes with the text: scrolls to the top, forgets the width
+    int reveal_caret;             // scroll sel_end into view this frame (NUI_UI_CODE_REVEAL_*)
+    int* sel_block;               // block selection (Alt+drag, Alt+Shift+arrows) allowed;
+                                  // while 1 the columns are cells (digit widths), not bytes
+    NuiUiCodeMarksFn marks_fn;
+    NuiUiCodeLinkFn link_fn;
+    NuiUiCodeViewState* state;
 } NuiUiCodeViewOpts;
 
 // Renders a virtualized code view inside r. Returns clicked 0-based line index, or -1.
+// Click and drag select, Shift+click extends, a double click takes the word;
+// a drag past an edge scrolls. Ctrl+C copies, Ctrl+A selects all.
+// nui_ui_focus_text(ui, id) gives it the keyboard.
 int nui_ui_code_view(NuiUiContext* ui, const char* id, NuiUiRect r,
                      int line_count, NuiUiCodeGetLineFn get_line, void* user_data,
                      const NuiUiCodeViewOpts* opts);

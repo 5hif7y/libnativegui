@@ -58,7 +58,7 @@ int main(void) {
     CHECK(red_px > 10 && white_px > 10, "dashed bezier draws both dashes and gaps");
 
     // 4. Save PNG and roundtrip reload with nui_gfx_load_image (stb_image)
-    const char* tmp_png = "/tmp/nui_gfx_save_png_test.png";
+    const char* tmp_png = "nui_gfx_save_png_test.png"; // the build directory: Windows has no /tmp
     nui_gfx_clear(c, 0xFF123456u);
     nui_gfx_fill_rect(c, 5, 5, 10, 10, 0xFFABCDEFu);
     CHECK(nui_gfx_save_png(c, tmp_png) == 1, "nui_gfx_save_png returns 1");
