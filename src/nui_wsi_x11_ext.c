@@ -268,18 +268,25 @@ char* nui_wsi_get_clipboard_text(NuiWindow* win) {
     return NULL;
 }
 
-/* ---- tray icon (XEmbed system tray) --------------------------------------------- *
- * freedesktop "System Tray Protocol": the tray manager owns the selection
+/* ---- tray icon (StatusNotifierItem, else XEmbed system tray) --------------------- *
+ * Order: a StatusNotifierItem over D-Bus (nui_wsi_x11_sni.c) when the
+ * session bus has an org.kde.StatusNotifierWatcher with a host (KDE, GNOME
+ * with the AppIndicator extension, most current panels); else the XEmbed
+ * tray below; else a StatusNotifierItem for a watcher that has no host yet;
+ * else NULL. $NUI_X11_TRAY = "xembed" or "sni" allows only that one.
+ *
+ * XEmbed: freedesktop "System Tray Protocol": the tray manager owns the selection
  * _NET_SYSTEM_TRAY_S<screen>; the icon is a small window we ask it to dock
  * (SYSTEM_TRAY_REQUEST_DOCK) and that it reparents. We draw the icon scaled
  * to the size the tray gives us, pixels with alpha >= 50% over the tray's
  * background (ParentRelative). Without a tray manager (GNOME without the
- * AppIndicator extension, WSLg): NULL, as documented. StatusNotifierItem
- * (D-Bus) is not implemented. Clicks become NUI_EVT_TYPE_TRAY on the owner:
+ * AppIndicator extension, WSLg) nor a StatusNotifierWatcher: NULL, as
+ * documented. Clicks become NUI_EVT_TYPE_TRAY on the owner:
  * left release = CLICK (DOUBLE_CLICK when it is the second within 400 ms),
  * right release = RIGHT_CLICK. The tooltip goes to the window's WM_NAME. */
 
 struct NuiTrayIcon {
+    NuiSniItem* sni;    // StatusNotifierItem; the XEmbed fields below are unused then
     NuiWindow* owner;
     Display* dpy;
     Window w;
@@ -386,8 +393,29 @@ static void tray_set_pixels(struct NuiTrayIcon* t, NuiImage* icon) {
     t->img_h = icon->h;
 }
 
+static NuiTrayIcon* sni_tray(NuiSniItem* sni) {
+    if (!sni) return NULL;
+    struct NuiTrayIcon* t = (struct NuiTrayIcon*)calloc(1, sizeof(*t));
+    if (!t) { nui__wsi_x11_sni_destroy(sni); return NULL; }
+    t->sni = sni;
+    return t;
+}
+
+static NuiTrayIcon* xembed_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, const char* tooltip_utf8);
+
 NuiTrayIcon* nui_wsi_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, const char* tooltip_utf8) {
     if (!owner || !owner->dpy) return NULL;
+    const char* only = getenv("NUI_X11_TRAY");
+    int sni_ok = !only || strcmp(only, "xembed") != 0;
+    int xembed_ok = !only || strcmp(only, "sni") != 0;
+    NuiTrayIcon* t = NULL;
+    if (sni_ok) t = sni_tray(nui__wsi_x11_sni_create(owner, id, icon, tooltip_utf8, 1));
+    if (!t && xembed_ok) t = xembed_create_tray_icon(owner, id, icon, tooltip_utf8);
+    if (!t && sni_ok) t = sni_tray(nui__wsi_x11_sni_create(owner, id, icon, tooltip_utf8, 0));
+    return t;
+}
+
+static NuiTrayIcon* xembed_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, const char* tooltip_utf8) {
     Display* d = (Display*)owner->dpy;
     int scr = DefaultScreen(d);
     char sel_name[64];
@@ -436,18 +464,21 @@ NuiTrayIcon* nui_wsi_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, 
 
 void nui_wsi_set_tray_icon(NuiTrayIcon* tray, NuiImage* icon) {
     if (!tray) return;
+    if (tray->sni) { nui__wsi_x11_sni_set_icon(tray->sni, icon); return; }
     tray_set_pixels(tray, icon);
     tray_draw(tray);
 }
 
 void nui_wsi_set_tray_tooltip(NuiTrayIcon* tray, const char* tooltip_utf8) {
     if (!tray || !tooltip_utf8) return;
+    if (tray->sni) { nui__wsi_x11_sni_set_tooltip(tray->sni, tooltip_utf8); return; }
     Xutf8SetWMProperties(tray->dpy, tray->w, tooltip_utf8, tooltip_utf8, NULL, 0, NULL, NULL, NULL);
     XFlush(tray->dpy);
 }
 
 void nui_wsi_destroy_tray_icon(NuiTrayIcon* tray) {
     if (!tray) return;
+    if (tray->sni) { nui__wsi_x11_sni_destroy(tray->sni); free(tray); return; }
     for (struct NuiTrayIcon** p = &trays; *p; p = &(*p)->next) {
         if (*p == tray) { *p = tray->next; break; }
     }

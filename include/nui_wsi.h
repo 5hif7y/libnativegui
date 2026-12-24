@@ -112,8 +112,12 @@ void nui_wsi_request_redraw(NuiWindow* win);
 uint64_t nui_wsi_get_ticks(void);
 
 // System tray / notification-area icon owned by win. Clicks arrive as
-// NUI_EVT_TYPE_TRAY with this id. Returns NULL where unsupported (X11: when
-// no XEmbed system tray manager is running).
+// NUI_EVT_TYPE_TRAY with this id. Returns NULL where unsupported. X11: a
+// StatusNotifierItem over D-Bus when the session bus has an
+// org.kde.StatusNotifierWatcher (libdbus-1 is loaded at run time), else an
+// XEmbed tray icon; NULL when there is neither. $NUI_X11_TRAY = "sni" or
+// "xembed" allows only that one. A StatusNotifierItem has no double click
+// of its own: two activations within 400 ms give DOUBLE_CLICK, as on XEmbed.
 typedef struct NuiTrayIcon NuiTrayIcon;
 NuiTrayIcon* nui_wsi_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, const char* tooltip_utf8);
 void nui_wsi_set_tray_icon(NuiTrayIcon* tray, NuiImage* icon);
