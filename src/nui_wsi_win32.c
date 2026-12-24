@@ -17,23 +17,32 @@
 
 #define EVENT_QUEUE_SIZE 256
 static NuiEvent event_queue[EVENT_QUEUE_SIZE];
+// Pen data of each queued mouse event (nui_evt_get_pointer); valid only
+// where pointer_valid is set.
+static NuiEvtPointer pointer_queue[EVENT_QUEUE_SIZE];
+static unsigned char pointer_valid[EVENT_QUEUE_SIZE];
 static int queue_head = 0;
 static int queue_tail = 0;
 
-static void push_event_impl(NuiWindow* win, NuiEvent ev) {
+static void push_event_impl(NuiWindow* win, NuiEvent ev, const NuiEvtPointer* ptr) {
     ev.window = win;
     int next_head = (queue_head + 1) % EVENT_QUEUE_SIZE;
     if (next_head != queue_tail) {
         event_queue[queue_head] = ev;
+        pointer_valid[queue_head] = ptr != NULL;
+        if (ptr) pointer_queue[queue_head] = *ptr;
         queue_head = next_head;
     }
 }
-#define push_event(ev) push_event_impl(win, ev)
+#define push_event(ev) push_event_impl(win, ev, NULL)
+#define push_pointer_event(ev, ptr) push_event_impl(win, ev, ptr)
 
 static int pop_event(NuiEvent* ev) {
     if (queue_head == queue_tail) return 0;
-    *ev = event_queue[queue_tail];
+    int slot = queue_tail;
+    *ev = event_queue[slot];
     queue_tail = (queue_tail + 1) % EVENT_QUEUE_SIZE;
+    nui__evt_set_pointer(pointer_valid[slot] ? &pointer_queue[slot] : NULL);
     return 1;
 }
 
@@ -85,6 +94,163 @@ static void resize_backbuffer(NuiWindow* win, int new_w, int new_h) {
                               | 0x00000008   /* TABLET_DISABLE_PENTAPFEEDBACK */    \
                               | 0x00000010   /* TABLET_DISABLE_PENBARRELFEEDBACK */ \
                               | 0x00010000)  /* TABLET_DISABLE_FLICKS */
+
+/* ---- Pen pressure and tilt (WM_POINTER*, Windows 8 and later) -------------
+ * Not EnableMouseInPointer: the mouse keeps sending mouse messages. A pen
+ * (or a finger) sends WM_POINTERDOWN / UPDATE / UP first; we keep its
+ * GetPointerPenInfo data and let DefWindowProc turn it into the usual mouse
+ * messages, which carry the pen signature in GetMessageExtraInfo and pick
+ * the data up. The pointer functions are looked up at run time: on Windows
+ * 7 there are no WM_POINTER messages and a pen (signature, no sample) is
+ * kind PEN without pressure. The structures are declared here so that any
+ * _WIN32_WINNT builds this file; they match winuser.h (checked below). */
+#define NUI__WSI_WM_POINTERUPDATE 0x0245
+#define NUI__WSI_WM_POINTERDOWN   0x0246
+#define NUI__WSI_WM_POINTERUP     0x0247
+#define NUI__PT_TOUCH 2
+#define NUI__PT_PEN   3
+#define NUI__PEN_FLAG_INVERTED 0x00000002
+#define NUI__PEN_FLAG_ERASER   0x00000004
+#define NUI__PEN_MASK_PRESSURE 0x00000001
+#define NUI__PEN_MASK_TILT_X   0x00000004
+#define NUI__PEN_MASK_TILT_Y   0x00000008
+#define NUI__TOUCH_MASK_PRESSURE 0x00000004
+// Mouse messages made from pen / touch input: (extra & 0xFFFFFF00) ==
+// 0xFF515700; bit 0x80 set for touch.
+#define NUI__MI_WP_SIGNATURE   0xFF515700u
+#define NUI__MI_SIGNATURE_MASK 0xFFFFFF00u
+#define NUI__MI_TOUCH_BIT      0x80u
+
+typedef struct {
+    DWORD pointerType;
+    UINT32 pointerId;
+    UINT32 frameId;
+    UINT32 pointerFlags;
+    HANDLE sourceDevice;
+    HWND hwndTarget;
+    POINT ptPixelLocation;
+    POINT ptHimetricLocation;
+    POINT ptPixelLocationRaw;
+    POINT ptHimetricLocationRaw;
+    DWORD dwTime;
+    UINT32 historyCount;
+    INT32 InputData;
+    DWORD dwKeyStates;
+    UINT64 PerformanceCount;
+    int ButtonChangeType;
+} NuiWin32PointerInfo;
+
+typedef struct {
+    NuiWin32PointerInfo pointerInfo;
+    UINT32 penFlags;
+    UINT32 penMask;
+    UINT32 pressure;
+    UINT32 rotation;
+    INT32 tiltX;
+    INT32 tiltY;
+} NuiWin32PointerPenInfo;
+
+typedef struct {
+    NuiWin32PointerInfo pointerInfo;
+    UINT32 touchFlags;
+    UINT32 touchMask;
+    RECT rcContact;
+    RECT rcContactRaw;
+    UINT32 orientation;
+    UINT32 pressure;
+} NuiWin32PointerTouchInfo;
+
+#if defined(_MSC_VER) && defined(WINVER) && WINVER >= 0x0602
+typedef char nui__pointer_info_matches[sizeof(NuiWin32PointerInfo) == sizeof(POINTER_INFO) ? 1 : -1];
+typedef char nui__pointer_pen_info_matches[sizeof(NuiWin32PointerPenInfo) == sizeof(POINTER_PEN_INFO) ? 1 : -1];
+typedef char nui__pointer_touch_info_matches[sizeof(NuiWin32PointerTouchInfo) == sizeof(POINTER_TOUCH_INFO) ? 1 : -1];
+#endif
+
+typedef BOOL (WINAPI *NuiGetPointerTypeFn)(UINT32, DWORD*);
+typedef BOOL (WINAPI *NuiGetPointerPenInfoFn)(UINT32, NuiWin32PointerPenInfo*);
+typedef BOOL (WINAPI *NuiGetPointerTouchInfoFn)(UINT32, NuiWin32PointerTouchInfo*);
+
+static NuiEvtPointer pen_sample;     // from the last WM_POINTER* of a pen / touch
+static int pen_sample_valid = 0;
+static int extra_info_override = 0;  // tests: nui__wsi_win32_test_extra_info
+static intptr_t extra_info_value = 0;
+
+void nui__wsi_win32_pen_sample(uint32_t pointer_type, uint32_t pen_flags, uint32_t pen_mask,
+                               uint32_t pressure, int32_t tilt_x, int32_t tilt_y) {
+    NuiEvtPointer p;
+    memset(&p, 0, sizeof(p));
+    if (pointer_type == NUI__PT_TOUCH) p.kind = NUI_EVT_POINTER_TOUCH;
+    else if (pen_flags & (NUI__PEN_FLAG_INVERTED | NUI__PEN_FLAG_ERASER)) p.kind = NUI_EVT_POINTER_ERASER;
+    else p.kind = NUI_EVT_POINTER_PEN;
+    if (pen_mask & NUI__PEN_MASK_PRESSURE) {
+        p.flags |= NUI_EVT_POINTER_HAS_PRESSURE;
+        p.pressure = (pressure > 1024 ? 1024 : pressure) / 1024.0f;
+    }
+    if (pen_mask & (NUI__PEN_MASK_TILT_X | NUI__PEN_MASK_TILT_Y)) {
+        p.flags |= NUI_EVT_POINTER_HAS_TILT;
+        if (pen_mask & NUI__PEN_MASK_TILT_X) p.tilt_x = (float)(tilt_x < -90 ? -90 : tilt_x > 90 ? 90 : tilt_x);
+        if (pen_mask & NUI__PEN_MASK_TILT_Y) p.tilt_y = (float)(tilt_y < -90 ? -90 : tilt_y > 90 ? 90 : tilt_y);
+    }
+    pen_sample = p;
+    pen_sample_valid = 1;
+}
+
+void nui__wsi_win32_test_extra_info(int enable, intptr_t value) {
+    extra_info_override = enable;
+    extra_info_value = value;
+}
+
+// WM_POINTER*: keeps the pen / touch data of pointer id for the mouse
+// messages DefWindowProc makes from it. Mouse and touchpad pointers are
+// left alone.
+static void pen_from_pointer(UINT32 id) {
+    static int loaded = 0;
+    static NuiGetPointerTypeFn get_type;
+    static NuiGetPointerPenInfoFn get_pen;
+    static NuiGetPointerTouchInfoFn get_touch;
+    if (!loaded) {
+        loaded = 1;
+        HMODULE user32 = GetModuleHandleW(L"user32.dll");
+        if (user32) {
+            get_type = (NuiGetPointerTypeFn)(void*)GetProcAddress(user32, "GetPointerType");
+            get_pen = (NuiGetPointerPenInfoFn)(void*)GetProcAddress(user32, "GetPointerPenInfo");
+            get_touch = (NuiGetPointerTouchInfoFn)(void*)GetProcAddress(user32, "GetPointerTouchInfo");
+        }
+    }
+    DWORD type = 0;
+    if (!get_type || !get_type(id, &type)) return;
+    if (type == NUI__PT_PEN && get_pen) {
+        NuiWin32PointerPenInfo info;
+        memset(&info, 0, sizeof(info));
+        if (get_pen(id, &info))
+            nui__wsi_win32_pen_sample(NUI__PT_PEN, info.penFlags, info.penMask, info.pressure, info.tiltX, info.tiltY);
+    } else if (type == NUI__PT_TOUCH && get_touch) {
+        NuiWin32PointerTouchInfo info;
+        memset(&info, 0, sizeof(info));
+        if (get_touch(id, &info))
+            nui__wsi_win32_pen_sample(NUI__PT_TOUCH, 0, (info.touchMask & NUI__TOUCH_MASK_PRESSURE) ? NUI__PEN_MASK_PRESSURE : 0,
+                                      info.pressure, 0, 0);
+    }
+}
+
+// Pen data of the mouse message being handled. held: buttons down after it.
+static void mouse_pointer(int held, NuiEvtPointer* p) {
+    uintptr_t extra = extra_info_override ? (uintptr_t)extra_info_value : (uintptr_t)GetMessageExtraInfo();
+    if (((uint32_t)extra & NUI__MI_SIGNATURE_MASK) != NUI__MI_WP_SIGNATURE) {
+        nui__evt_pointer_mouse(p, held);
+        return;
+    }
+    int touch = (extra & NUI__MI_TOUCH_BIT) != 0;
+    if (pen_sample_valid && (pen_sample.kind == NUI_EVT_POINTER_TOUCH) == touch) {
+        *p = pen_sample;
+    } else {
+        nui__evt_pointer_mouse(p, held);
+        p->kind = touch ? NUI_EVT_POINTER_TOUCH : NUI_EVT_POINTER_PEN;
+    }
+    if (!held) p->pressure = 0.0f;
+}
+
+#define NUI__MK_BUTTONS (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON | 0x0020 /* MK_XBUTTON1 */ | 0x0040 /* MK_XBUTTON2 */)
 
 static int current_mods(void) {
     int mods = 0;
@@ -155,7 +321,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             ev.mouse_button.clicks = (message == WM_LBUTTONDBLCLK || message == WM_MBUTTONDBLCLK || message == WM_RBUTTONDBLCLK) ? 2 : 1;
             // Keep receiving motion/up while dragging outside the window.
             SetCapture(hwnd);
-            push_event(ev);
+            NuiEvtPointer p;
+            mouse_pointer(1, &p);
+            push_pointer_event(ev, &p);
             return 0;
         }
 
@@ -171,7 +339,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             ev.mouse_button.mod = current_mods();
             ev.mouse_button.clicks = 1;
             if (!(wParam & (MK_LBUTTON | MK_MBUTTON | MK_RBUTTON))) ReleaseCapture();
-            push_event(ev);
+            NuiEvtPointer p;
+            mouse_pointer((wParam & NUI__MK_BUTTONS) != 0, &p);
+            push_pointer_event(ev, &p);
             return 0;
         }
         
@@ -180,7 +350,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             ev.type = NUI_EVT_TYPE_MOUSE_MOTION;
             ev.mouse_motion.x = GET_X_LPARAM(lParam);
             ev.mouse_motion.y = GET_Y_LPARAM(lParam);
-            push_event(ev);
+            NuiEvtPointer p;
+            mouse_pointer((wParam & NUI__MK_BUTTONS) != 0, &p);
+            push_pointer_event(ev, &p);
             return 0;
         }
         
@@ -265,6 +437,13 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             // late or not at all; with it, the pen is a plain left button
             // (DOWN / MOTION / UP, with the capture above).
             return NUI__WSI_TABLET_GESTURES_OFF;
+
+        case NUI__WSI_WM_POINTERDOWN:
+        case NUI__WSI_WM_POINTERUPDATE:
+        case NUI__WSI_WM_POINTERUP:
+            // Keep the pen data, then DefWindowProc sends the mouse messages.
+            pen_from_pointer((UINT32)LOWORD(wParam));
+            break;
 
         case WM_TIMER: {
             NuiEvent ev;

@@ -156,6 +156,56 @@ int nui_evt_wait_timeout(NuiEvent* event, int timeout_ms);
 #define NUI_EVT_USER_WAKEUP (-2147483647 - 1) // INT_MIN; reserved for nui_evt_wakeup
 void nui_evt_wakeup(NuiWindow* win);
 
+// ---- Pen pressure and tilt (extension) --------------------------------------
+// A pen still arrives as the left mouse button (MOUSE_BUTTON_DOWN / MOTION /
+// UP, button 1; the barrel button as 3), so programs that ignore this keep
+// working. NuiEvent keeps its layout: the pen data of an event is read with
+// nui_evt_get_pointer right after nui_evt_poll / nui_evt_wait /
+// nui_evt_wait_timeout returned it, before the next call.
+//
+//   while (nui_evt_wait(&ev)) {
+//       NuiEvtPointer p;
+//       if (ev.type == NUI_EVT_TYPE_MOUSE_MOTION && nui_evt_get_pointer(&p) &&
+//           p.kind == NUI_EVT_POINTER_PEN && (p.flags & NUI_EVT_POINTER_HAS_PRESSURE))
+//           width = 1 + 8 * p.pressure;
+//   }
+//
+// Sources: Win32 WM_POINTER* (GetPointerPenInfo / GetPointerTouchInfo,
+// Windows 8 and later; on Windows 7 a pen is kind PEN without pressure);
+// X11 XInput 2 valuators "Abs Pressure", "Abs Tilt X", "Abs Tilt Y" of pen
+// devices (libXi is opened at run time; without it, or without the server
+// extension, every pointer is a MOUSE). Events from an event backend
+// (nui_evt_set_backend) are MOUSE unless the backend calls
+// nui_evt_backend_set_pointer (nui_evt_backend.h).
+#define NUI_EVT_POINTER_MOUSE  0  // mouse, touchpad, or a source with no pen data
+#define NUI_EVT_POINTER_PEN    1  // pen tip (and its barrel buttons)
+#define NUI_EVT_POINTER_ERASER 2  // inverted pen / eraser end
+#define NUI_EVT_POINTER_TOUCH  3  // finger on a touch screen
+
+// NuiEvtPointer.flags
+#define NUI_EVT_POINTER_HAS_PRESSURE (1 << 0) // pressure comes from the device
+#define NUI_EVT_POINTER_HAS_TILT     (1 << 1) // tilt_x / tilt_y come from the device
+
+typedef struct {
+    int kind;       // NUI_EVT_POINTER_*
+    int flags;      // NUI_EVT_POINTER_HAS_*
+    // 0..1. Without HAS_PRESSURE (a mouse): 0.5 while a button is held and
+    // 0 otherwise, as in W3C Pointer Events. With it: the device's value,
+    // 0 when hovering; always 0 on the UP that releases the last button.
+    float pressure;
+    // Degrees, -90..90, 0 = upright. tilt_x > 0: the pen leans to the right
+    // (top towards +x); tilt_y > 0: it leans towards the user (top towards
+    // +y). 0 without HAS_TILT.
+    float tilt_x;
+    float tilt_y;
+} NuiEvtPointer;
+
+// Fills *out (if not NULL) for the event last returned by nui_evt_poll /
+// nui_evt_wait / nui_evt_wait_timeout. Returns 1 if that was a
+// MOUSE_BUTTON_DOWN, MOUSE_BUTTON_UP or MOUSE_MOTION; otherwise 0, and *out
+// is a MOUSE with no pressure.
+int nui_evt_get_pointer(NuiEvtPointer* out);
+
 
 #ifdef __cplusplus
 }

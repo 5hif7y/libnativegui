@@ -47,6 +47,10 @@ extern int x_fib_configure (int k, const char *v);
 // Event queue for X11
 #define EVENT_QUEUE_SIZE 256
 static NuiEvent event_queue[EVENT_QUEUE_SIZE];
+// Pen data of each queued mouse event (nui_evt_get_pointer); valid only
+// where pointer_valid is set.
+static NuiEvtPointer pointer_queue[EVENT_QUEUE_SIZE];
+static unsigned char pointer_valid[EVENT_QUEUE_SIZE];
 static int queue_head = 0;
 static int queue_tail = 0;
 static Atom WM_DELETE_WINDOW;
@@ -68,7 +72,7 @@ static NuiWindow* find_window(Window w) {
     return NULL;
 }
 
-static void push_event(NuiEvent ev) {
+static void push_event_ptr(NuiEvent ev, const NuiEvtPointer* ptr) {
     if (!ev.window) ev.window = cur_event_window ? cur_event_window : g_active_window;
     // Coalesce consecutive high-frequency motion / expose / resize events for the same window.
     if (queue_head != queue_tail &&
@@ -78,27 +82,57 @@ static void push_event(NuiEvent ev) {
         int prev = (queue_head - 1 + EVENT_QUEUE_SIZE) % EVENT_QUEUE_SIZE;
         if (event_queue[prev].type == ev.type && event_queue[prev].window == ev.window) {
             event_queue[prev] = ev;
+            pointer_valid[prev] = ptr != NULL;
+            if (ptr) pointer_queue[prev] = *ptr;
             return;
         }
     }
     int next_head = (queue_head + 1) % EVENT_QUEUE_SIZE;
     if (next_head != queue_tail) {
         event_queue[queue_head] = ev;
+        pointer_valid[queue_head] = ptr != NULL;
+        if (ptr) pointer_queue[queue_head] = *ptr;
         queue_head = next_head;
     }
 }
 
-// For other X11 sources (dialogs re-queue events of other windows).
-void nui__wsi_x11_push_event(NuiEvent ev) { push_event(ev); }
+static void push_event(NuiEvent ev) { push_event_ptr(ev, NULL); }
+
+// For other X11 sources (dialogs re-queue events of other windows). A
+// re-queued mouse event becomes a plain mouse (its pen data is not kept).
+void nui__wsi_x11_push_event(NuiEvent ev) {
+    if (ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN || ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_UP ||
+        ev.type == NUI_EVT_TYPE_MOUSE_MOTION) {
+        NuiEvtPointer p;
+        nui__evt_pointer_mouse(&p, ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN);
+        push_event_ptr(ev, &p);
+    } else {
+        push_event(ev);
+    }
+}
 
 static int pop_event(NuiEvent* ev) {
     while (queue_head != queue_tail) {
-        *ev = event_queue[queue_tail];
+        int slot = queue_tail;
+        *ev = event_queue[slot];
         queue_tail = (queue_tail + 1) % EVENT_QUEUE_SIZE;
-        if (ev->type != NUI_EVT_TYPE_NONE || ev->window) return 1; // NONE + NULL = dropped
+        if (ev->type != NUI_EVT_TYPE_NONE || ev->window) { // NONE + NULL = dropped
+            nui__evt_set_pointer(pointer_valid[slot] ? &pointer_queue[slot] : NULL);
+            return 1;
+        }
     }
     return 0;
 }
+
+// Pen data of a core pointer event: the XInput 2 sample with the same
+// timestamp if there is one, else a mouse. held: buttons down after the
+// event. The UP that releases the last button has pressure 0.
+static void x11_pointer(Time time, int held, NuiEvtPointer* p) {
+    if (!nui__wsi_x11_pen_lookup((unsigned long)time, p)) nui__evt_pointer_mouse(p, held);
+    else if (!held) p->pressure = 0.0f;
+}
+
+#define NUI__X11_BUTTONS_MASK (Button1Mask | Button2Mask | Button3Mask | Button4Mask | Button5Mask)
 
 static Display* global_dpy = NULL;
 static Window global_win = 0;
@@ -183,7 +217,9 @@ static void process_xevent_for(XEvent* xev) {
             ev.type = NUI_EVT_TYPE_MOUSE_MOTION;
             ev.mouse_motion.x = xev->xmotion.x;
             ev.mouse_motion.y = xev->xmotion.y;
-            push_event(ev);
+            NuiEvtPointer p;
+            x11_pointer(xev->xmotion.time, (xev->xmotion.state & (Button1Mask | Button2Mask | Button3Mask)) != 0, &p);
+            push_event_ptr(ev, &p);
             break;
         }
         
@@ -231,7 +267,17 @@ static void process_xevent_for(XEvent* xev) {
                 last_x = xev->xbutton.x;
                 last_y = xev->xbutton.y;
             }
-            push_event(ev);
+            // state: the buttons before this event.
+            unsigned held = xev->xbutton.state & NUI__X11_BUTTONS_MASK;
+            if (b >= 1 && b <= 5) {
+                unsigned self = Button1Mask << (b - 1);
+                held = xev->type == ButtonPress ? (held | self) : (held & ~self);
+            } else if (xev->type == ButtonPress) {
+                held |= Button1Mask; // a button past 5 is held too
+            }
+            NuiEvtPointer p;
+            x11_pointer(xev->xbutton.time, held != 0, &p);
+            push_event_ptr(ev, &p);
             break;
         }
 
@@ -502,6 +548,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
             XSetLocaleModifiers("@im=none"); // Xlib's built-in compose only
             nui__wsi_xim = XOpenIM(global_dpy, NULL, NULL, NULL);
         }
+        nui__wsi_x11_pen_open(global_dpy); // XInput 2 pen data, if available
     }
     Display* dpy = global_dpy;
     
@@ -592,6 +639,7 @@ void nui_wsi_destroy_window(NuiWindow* win) {
     }
     if (window_count == 0) {
         if (nui__wsi_xim) { XCloseIM(nui__wsi_xim); nui__wsi_xim = NULL; }
+        nui__wsi_x11_pen_close();
         XCloseDisplay(dpy);
         global_dpy = NULL;
         global_win = 0;
