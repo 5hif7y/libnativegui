@@ -138,7 +138,7 @@ int main(void) {
 
     nui_ui_destroy(ui);
     nui_gfx_free_font(f);
-    nui_wsi_destroy_window(c);
+    nui_gfx_free_canvas(c);
     printf("%d checks, %d failures\n", checks, failures);
     return failures != 0;
 }
