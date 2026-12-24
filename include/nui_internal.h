@@ -92,6 +92,56 @@ int nui__evt_native_poll_event(NuiEvent* event);
 int nui__evt_native_wait_event(NuiEvent* event);
 int nui__evt_native_wait_event_timeout(NuiEvent* event, int timeout_ms, intptr_t wake);
 
+// Pen data (nui_evt_get_pointer, nui_evt_backend.c). The native queues keep
+// a NuiEvtPointer next to each mouse event and pass it here when they pop
+// the event (NULL for any other event). nui__evt_pointer_mouse fills a
+// plain mouse: pressure 0.5 if buttons_held, else 0.
+void nui__evt_set_pointer(const NuiEvtPointer* p);
+void nui__evt_pointer_mouse(NuiEvtPointer* p, int buttons_held);
+
+#ifdef _WIN32
+// Win32 pen input (nui_wsi_win32.c). WM_POINTERDOWN / UPDATE / UP of a pen
+// or a touch hand their GetPointerPenInfo / GetPointerTouchInfo data to
+// nui__wsi_win32_pen_sample, then go to DefWindowProc, which sends the
+// mouse messages; those whose GetMessageExtraInfo carries the pen signature
+// (0xFF5157xx) take the last sample. Arguments as in POINTER_PEN_INFO:
+// pointer_type PT_PEN (3) or PT_TOUCH (2); pen_flags PEN_FLAG_* (inverted /
+// eraser -> NUI_EVT_POINTER_ERASER); pen_mask PEN_MASK_* (pressure 1, tilt
+// x 4, tilt y 8); pressure 0..1024; tilt in degrees.
+void nui__wsi_win32_pen_sample(uint32_t pointer_type, uint32_t pen_flags, uint32_t pen_mask,
+                               uint32_t pressure, int32_t tilt_x, int32_t tilt_y);
+// Tests: with enable, the mouse messages see value instead of
+// GetMessageExtraInfo() (SendMessage cannot set it).
+void nui__wsi_win32_test_extra_info(int enable, intptr_t value);
+#else
+// X11 pen input (nui_wsi_x11_pen.c): XInput 2 raw events of pen devices
+// (libXi opened at run time). The core ButtonPress / MotionNotify handlers
+// ask nui__wsi_x11_pen_lookup for a pen sample with their timestamp.
+void nui__wsi_x11_pen_open(void* dpy);   // with the display; no-op without XI2
+void nui__wsi_x11_pen_close(void);       // before XCloseDisplay
+// -1: built without XInput 2 headers; 0: libXi or the server extension is
+// missing; 1: listening.
+int nui__wsi_x11_pen_state(void);
+// Fills *out with the pen state if the last pen raw event has this time.
+int nui__wsi_x11_pen_lookup(unsigned long time, NuiEvtPointer* out);
+// Valuator mapping: pressure (v - min) / (max - min) clamped to 0..1; tilt
+// in degrees: v itself when [min, max] lies within -90..90 (the wacom and
+// libinput drivers report degrees, -64..63 / -64..64), else [min, max]
+// mapped linearly onto -90..90.
+float nui__wsi_x11_pen_pressure(double v, double min, double max);
+float nui__wsi_x11_pen_tilt(double v, double min, double max);
+// Device table (also for tests). axis 0 = pressure, 1 = tilt x, 2 = tilt y;
+// a missing axis has min >= max. Kind from the name and touch: TOUCH if
+// touch, ERASER if the name has "eraser", PEN if it has a pressure axis or
+// "stylus" / "pen" in the name; touchpads ("touchpad", "trackpad") and
+// anything else are not pens and return 0 (not added).
+int nui__wsi_x11_pen_add_device(int deviceid, const char* name, int touch,
+                                const double min[3], const double max[3], const double value[3]);
+void nui__wsi_x11_pen_clear_devices(void);
+// A raw event of deviceid at time: values[i] is set where present bit i is.
+void nui__wsi_x11_pen_raw(int deviceid, unsigned long time, unsigned present, const double values[3]);
+#endif
+
 // nui_wsi_show_save_file_dialog_ex where the system dialog does not do it (X11):
 // appends "." ext to path when its file name (the last component) has no
 // extension. ext may start with '.'; NULL or "" = nothing to do. As in

@@ -81,6 +81,7 @@ else()
         src/nui_wsi_x11.c
         src/nui_wsi_x11_ext.c
         src/nui_wsi_x11_dialogs.c
+        src/nui_wsi_x11_pen.c
     )
     find_package(X11 REQUIRED)
     set(PLATFORM_LIBS
@@ -90,6 +91,20 @@ else()
     if(X11_XShm_FOUND AND X11_Xext_LIB)
         list(APPEND PLATFORM_LIBS ${X11_Xext_LIB})
         add_compile_definitions(NUI_WSI_X11_SHM)
+    endif()
+    # Pen pressure / tilt through XInput 2 (src/nui_wsi_x11_pen.c). Only the
+    # headers are needed at build time: libXi is opened with dlopen at run
+    # time, so the library still runs where it is missing.
+    option(NATIVEGUI_X11_XI2 "X11: pen pressure and tilt via XInput 2 (libXi loaded at run time)" ON)
+    if(NATIVEGUI_X11_XI2)
+        find_path(NUI_XI2_INCLUDE_DIR X11/extensions/XInput2.h HINTS ${X11_INCLUDE_DIR})
+        if(NUI_XI2_INCLUDE_DIR)
+            add_compile_definitions(NUI_WSI_X11_XI2)
+            include_directories(${NUI_XI2_INCLUDE_DIR})
+            list(APPEND PLATFORM_LIBS ${CMAKE_DL_LIBS})
+        else()
+            message(STATUS "libnativegui: X11/extensions/XInput2.h not found (libxi-dev / libXi-devel): no pen pressure on X11")
+        endif()
     endif()
     include_directories(${X11_INCLUDE_DIR})
     if(NATIVEGUI_X11_DIALOGS)

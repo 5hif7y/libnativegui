@@ -67,6 +67,14 @@ void nui_evt_set_backend(const NuiEventBackend* backend);
 // set, 0 for the native source.
 int nui_evt_get_backend(NuiEventBackend* out);
 
+// For poll_event / wait_event: attaches pen data (nui_evt_get_pointer) to
+// the mouse event the callback is about to return; call it just before
+// returning that event. Without it, a backend's mouse events are
+// NUI_EVT_POINTER_MOUSE with no pressure, unless the callback took the event
+// from nui_evt_poll / nui_evt_wait (wrapping the native source), in which
+// case it keeps the native pen data. NULL forgets a previous call.
+void nui_evt_backend_set_pointer(const NuiEvtPointer* pointer);
+
 #ifdef __cplusplus
 }
 #endif

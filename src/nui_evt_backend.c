@@ -51,18 +51,79 @@ static void sleep_ms(int ms) {
 #endif
 }
 
+/* ---- Pen data of the last event (nui_evt_get_pointer) ----------------------
+ * The native queues keep a NuiEvtPointer next to each mouse event and hand
+ * it over here when they pop it (nui__evt_set_pointer); events from a
+ * backend get theirs from nui_evt_backend_set_pointer or the defaults. */
+static NuiEvtPointer last_pointer;
+static int last_pointer_valid = 0;
+static unsigned pointer_seq = 0; // bumped on every set: did a callback set it?
+
+static int is_pointer_event(int type) {
+    return type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN || type == NUI_EVT_TYPE_MOUSE_BUTTON_UP ||
+           type == NUI_EVT_TYPE_MOUSE_MOTION;
+}
+
+void nui__evt_pointer_mouse(NuiEvtPointer* p, int buttons_held) {
+    memset(p, 0, sizeof(*p));
+    p->kind = NUI_EVT_POINTER_MOUSE;
+    p->pressure = buttons_held ? 0.5f : 0.0f;
+}
+
+void nui__evt_set_pointer(const NuiEvtPointer* p) {
+    pointer_seq++;
+    if (p) {
+        last_pointer = *p;
+        last_pointer_valid = 1;
+    } else {
+        nui__evt_pointer_mouse(&last_pointer, 0);
+        last_pointer_valid = 0;
+    }
+}
+
+void nui_evt_backend_set_pointer(const NuiEvtPointer* pointer) {
+    nui__evt_set_pointer(pointer);
+}
+
+int nui_evt_get_pointer(NuiEvtPointer* out) {
+    if (out) {
+        if (last_pointer_valid) *out = last_pointer;
+        else nui__evt_pointer_mouse(out, 0);
+    }
+    return last_pointer_valid;
+}
+
+// After a backend callback returned *event: unless the callback set the pen
+// data (nui_evt_backend_set_pointer, or a native pop inside it), a mouse
+// event is a plain mouse; DOWN holds a button, UP and MOTION are taken as
+// not (the backend does not say).
+static void backend_pointer(const NuiEvent* event, unsigned seq0) {
+    if (pointer_seq != seq0) return;
+    if (is_pointer_event(event->type)) {
+        NuiEvtPointer p;
+        nui__evt_pointer_mouse(&p, event->type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN);
+        nui__evt_set_pointer(&p);
+    } else {
+        nui__evt_set_pointer(NULL);
+    }
+}
+
 // The callbacks get a copy, so they may replace or remove the backend.
 static int call_poll(const NuiEventBackend* b, NuiEvent* event) {
+    unsigned seq0 = pointer_seq;
     in_backend++;
     int r = b->poll_event(b->user_data, event);
     in_backend--;
+    if (r) backend_pointer(event, seq0);
     return r;
 }
 
 static int call_wait(const NuiEventBackend* b, NuiEvent* event, int timeout_ms) {
+    unsigned seq0 = pointer_seq;
     in_backend++;
     int r = b->wait_event(b->user_data, event, timeout_ms);
     in_backend--;
+    if (r) backend_pointer(event, seq0);
     return r;
 }
 
