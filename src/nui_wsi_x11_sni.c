@@ -21,9 +21,13 @@
 // within 400 ms, as on XEmbed), ContextMenu (-> NUI_EVT_TRAY_RIGHT_CLICK),
 // SecondaryActivate (middle click) and Scroll (accepted, no event: the API
 // has no action for them), the signals NewIcon, NewToolTip and NewTitle, and
-// org.freedesktop.DBus.Properties / Introspectable. There is no "Menu"
-// (com.canonical.dbusmenu): the tray API has no menus; the application
-// answers RIGHT_CLICK with nui_wsi_show_popup_menu, as on the other backends.
+// org.freedesktop.DBus.Properties / Introspectable.
+//
+// With nui_wsi_set_tray_menu the item also has the property Menu =
+// "/MenuBar", an object with com.canonical.dbusmenu that the panel reads and
+// draws (a chosen item -> NUI_EVT_TRAY_MENU), and ContextMenu opens our own
+// popup (nui__wsi_x11_tray_dispatch) instead of sending RIGHT_CLICK. Without
+// a menu there is no Menu property and no such object.
 #ifndef _WIN32
 
 #include <stdio.h>
@@ -40,6 +44,8 @@
 #define WATCHER_PATH   "/StatusNotifierWatcher"
 #define PROPS_IFACE    "org.freedesktop.DBus.Properties"
 #define INTRO_IFACE    "org.freedesktop.DBus.Introspectable"
+#define MENU_IFACE     "com.canonical.dbusmenu"
+#define MENU_PATH      "/MenuBar"
 
 struct NuiSniItem {
     NuiWindow* owner;
@@ -52,6 +58,13 @@ struct NuiSniItem {
     int icon_w, icon_h;
     char* tooltip;          // UTF-8, never NULL
     uint64_t last_activate;
+    const NuiMenuItem* menu; // owned by the NuiTrayIcon
+    int menu_n;
+    int32_t* menu_ids;       // D-Bus id of each item (> 0)
+    int32_t menu_next_id;    // last id given
+    uint32_t menu_revision;
+    int menu_exported;       // MENU_PATH is registered
+    int context_menu;        // ContextMenu came: open the popup
     struct NuiSniItem* next;
 };
 
@@ -95,7 +108,7 @@ static void sni_dispatch(void) {
 static const char* const prop_names[] = {
     "Category", "Id", "Title", "Status", "WindowId", "IconThemePath", "IconName", "IconPixmap",
     "OverlayIconName", "OverlayIconPixmap", "AttentionIconName", "AttentionIconPixmap",
-    "AttentionMovieName", "ToolTip", "ItemIsMenu"
+    "AttentionMovieName", "ToolTip", "ItemIsMenu", "Menu"
 };
 
 static const char* item_title(struct NuiSniItem* it) {
@@ -164,12 +177,18 @@ static int append_prop(NuiDBusMessageIter* it, struct NuiSniItem* item, const ch
         D.dbus_message_iter_append_basic(&st, NUI_DBUS_TYPE_STRING, &empty);
         D.dbus_message_iter_close_container(&v, &st);
         D.dbus_message_iter_close_container(it, &v);
+    } else if (!strcmp(name, "Menu") && item->menu_n > 0) {
+        const char* path = MENU_PATH;
+        D.dbus_message_iter_open_container(it, NUI_DBUS_TYPE_VARIANT, "o", &v);
+        D.dbus_message_iter_append_basic(&v, NUI_DBUS_TYPE_OBJECT_PATH, &path);
+        D.dbus_message_iter_close_container(it, &v);
     } else {
         return 0;
     }
     return 1;
 }
 
+// %s: the Menu property, when there is one.
 static const char introspect_xml[] =
     "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n"
     " \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n"
@@ -189,7 +208,7 @@ static const char introspect_xml[] =
     "  <property name=\"AttentionIconPixmap\" type=\"a(iiay)\" access=\"read\"/>\n"
     "  <property name=\"AttentionMovieName\" type=\"s\" access=\"read\"/>\n"
     "  <property name=\"ToolTip\" type=\"(sa(iiay)ss)\" access=\"read\"/>\n"
-    "  <property name=\"ItemIsMenu\" type=\"b\" access=\"read\"/>\n"
+    "  <property name=\"ItemIsMenu\" type=\"b\" access=\"read\"/>\n%s"
     "  <method name=\"ContextMenu\"><arg name=\"x\" type=\"i\" direction=\"in\"/><arg name=\"y\" type=\"i\" direction=\"in\"/></method>\n"
     "  <method name=\"Activate\"><arg name=\"x\" type=\"i\" direction=\"in\"/><arg name=\"y\" type=\"i\" direction=\"in\"/></method>\n"
     "  <method name=\"SecondaryActivate\"><arg name=\"x\" type=\"i\" direction=\"in\"/><arg name=\"y\" type=\"i\" direction=\"in\"/></method>\n"
@@ -231,13 +250,20 @@ static void send_and_unref(DBusConnection* c, DBusMessage* m) {
     D.dbus_message_unref(m);
 }
 
-static void push_tray_event(struct NuiSniItem* it, int action) {
+// Sends reply unless the caller asked for none.
+static void send_reply(DBusConnection* c, DBusMessage* msg, DBusMessage* reply) {
+    if (!D.dbus_message_get_no_reply(msg)) send_and_unref(c, reply);
+    else if (reply) D.dbus_message_unref(reply);
+}
+
+static void push_tray_event(struct NuiSniItem* it, int action, int item) {
     NuiEvent ev;
     memset(&ev, 0, sizeof(ev));
     ev.type = NUI_EVT_TYPE_TRAY;
     ev.window = it->owner;
     ev.tray.id = it->id;
     ev.tray.action = action;
+    ev.tray.item = item;
     nui__wsi_x11_push_event(ev);
 }
 
@@ -250,10 +276,11 @@ static NuiDBusHandlerResult item_message(DBusConnection* c, DBusMessage* msg, vo
         uint64_t now = nui_wsi_get_ticks();
         int action = (it->last_activate && now - it->last_activate <= 400) ? NUI_EVT_TRAY_DOUBLE_CLICK : NUI_EVT_TRAY_CLICK;
         it->last_activate = action == NUI_EVT_TRAY_DOUBLE_CLICK ? 0 : now;
-        push_tray_event(it, action);
+        push_tray_event(it, action, 0);
         reply = D.dbus_message_new_method_return(msg);
     } else if (D.dbus_message_is_method_call(msg, SNI_IFACE, "ContextMenu")) {
-        push_tray_event(it, NUI_EVT_TRAY_RIGHT_CLICK);
+        if (it->menu_n > 0) it->context_menu = 1; // opened after the dispatch: the popup is modal
+        else push_tray_event(it, NUI_EVT_TRAY_RIGHT_CLICK, 0);
         reply = D.dbus_message_new_method_return(msg);
     } else if (D.dbus_message_is_method_call(msg, SNI_IFACE, "SecondaryActivate") ||
                D.dbus_message_is_method_call(msg, SNI_IFACE, "Scroll")) {
@@ -284,6 +311,7 @@ static NuiDBusHandlerResult item_message(DBusConnection* c, DBusMessage* msg, vo
         if (!iface || !iface[0] || !strcmp(iface, SNI_IFACE)) {
             for (size_t i = 0; i < sizeof(prop_names) / sizeof(prop_names[0]); i++) {
                 const char* n = prop_names[i];
+                if (!strcmp(n, "Menu") && it->menu_n <= 0) continue;
                 D.dbus_message_iter_open_container(&dict, NUI_DBUS_TYPE_DICT_ENTRY, NULL, &entry);
                 D.dbus_message_iter_append_basic(&entry, NUI_DBUS_TYPE_STRING, &n);
                 append_prop(&entry, it, n);
@@ -294,7 +322,9 @@ static NuiDBusHandlerResult item_message(DBusConnection* c, DBusMessage* msg, vo
     } else if (D.dbus_message_is_method_call(msg, PROPS_IFACE, "Set")) {
         reply = D.dbus_message_new_error(msg, "org.freedesktop.DBus.Error.PropertyReadOnly", "read-only");
     } else if (D.dbus_message_is_method_call(msg, INTRO_IFACE, "Introspect")) {
-        const char* xml = introspect_xml;
+        char buf[sizeof(introspect_xml) + 80];
+        const char* xml = buf;
+        snprintf(buf, sizeof(buf), introspect_xml, it->menu_n > 0 ? "  <property name=\"Menu\" type=\"o\" access=\"read\"/>\n" : "");
         reply = D.dbus_message_new_method_return(msg);
         NuiDBusMessageIter out;
         D.dbus_message_iter_init_append(reply, &out);
@@ -302,11 +332,7 @@ static NuiDBusHandlerResult item_message(DBusConnection* c, DBusMessage* msg, vo
     } else {
         return NUI_DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
     }
-    if (D.dbus_message_get_no_reply(msg)) {
-        if (reply) D.dbus_message_unref(reply);
-    } else {
-        send_and_unref(c, reply);
-    }
+    send_reply(c, msg, reply);
     return NUI_DBUS_HANDLER_RESULT_HANDLED;
 }
 
@@ -343,6 +369,487 @@ static void emit_signal(struct NuiSniItem* it, const char* member) {
     if (!it->connected) return;
     send_and_unref(it->conn, D.dbus_message_new_signal(SNI_PATH, SNI_IFACE, member));
     D.dbus_connection_flush(it->conn);
+}
+
+/* ---- menu (com.canonical.dbusmenu) ------------------------------------------ *
+ * The panel draws the menu: it reads the layout with GetLayout and sends
+ * Event(id, "clicked"). The layout is flat: item 0 is the root and its
+ * children are the items of nui_wsi_set_tray_menu.
+ *
+ * D-Bus ids are ours, not NuiMenuItem.id (which may repeat or be 0). An item
+ * keeps its id over an update when position, application id, kind and check
+ * mark are the same; otherwise it gets one never used before. So a click
+ * that crosses an update on the bus is either for the same item or an error,
+ * never for whatever took its place; and panels built on Qt, which do not
+ * re-read toggle-type of an id they know, see check marks change. */
+
+static const char* const menu_prop_names[] = {
+    "type", "label", "enabled", "visible", "toggle-type", "toggle-state", "children-display"
+};
+#define MENU_PROPS ((int)(sizeof(menu_prop_names) / sizeof(menu_prop_names[0])))
+
+static int menu_is_sep(const NuiMenuItem* m) { return !m->label || !m->label[0]; }
+
+// Index of the item with D-Bus id id; -1 = the root, -2 = none.
+static int menu_find(const struct NuiSniItem* it, int32_t id) {
+    if (id == 0) return -1;
+    for (int i = 0; i < it->menu_n; i++) if (it->menu_ids[i] == id) return i;
+    return -2;
+}
+
+static void append_variant_bool(NuiDBusMessageIter* it, int on) {
+    NuiDBusMessageIter v;
+    nui_dbus_bool_t b = on ? 1 : 0;
+    D.dbus_message_iter_open_container(it, NUI_DBUS_TYPE_VARIANT, "b", &v);
+    D.dbus_message_iter_append_basic(&v, NUI_DBUS_TYPE_BOOLEAN, &b);
+    D.dbus_message_iter_close_container(it, &v);
+}
+
+static void append_variant_int(NuiDBusMessageIter* it, int type, const char* sig, int32_t n) {
+    NuiDBusMessageIter v;
+    D.dbus_message_iter_open_container(it, NUI_DBUS_TYPE_VARIANT, sig, &v);
+    D.dbus_message_iter_append_basic(&v, type, &n);
+    D.dbus_message_iter_close_container(it, &v);
+}
+
+// Length of the valid UTF-8 sequence at s (as D-Bus wants it), 0 if invalid.
+static int utf8_len(const unsigned char* s) {
+    if (s[0] < 0x80) return 1;
+    int n = s[0] >= 0xC2 && s[0] < 0xE0 ? 2 : (s[0] & 0xF0) == 0xE0 ? 3 : s[0] >= 0xF0 && s[0] <= 0xF4 ? 4 : 0;
+    for (int i = 1; i < n; i++) if ((s[i] & 0xC0) != 0x80) return 0;
+    if ((s[0] == 0xE0 && s[1] < 0xA0) || (s[0] == 0xED && s[1] > 0x9F) ||
+        (s[0] == 0xF0 && s[1] < 0x90) || (s[0] == 0xF4 && s[1] > 0x8F)) return 0;
+    return n;
+}
+
+// Label for the bus: "_" doubled (a single one marks the access key) and
+// invalid UTF-8 as '?' (libdbus aborts the process on it).
+static void append_label(NuiDBusMessageIter* it, const char* label) {
+    char* out = (char*)malloc(strlen(label) * 2 + 1);
+    char* o = out;
+    if (!out) { append_variant_string(it, "?"); return; }
+    for (const unsigned char* s = (const unsigned char*)label; *s;) {
+        int n = utf8_len(s);
+        if (!n) { *o++ = '?'; s++; continue; }
+        if (*s == '_') *o++ = '_';
+        while (n--) *o++ = (char)*s++;
+    }
+    *o = 0;
+    append_variant_string(it, out);
+    free(out);
+}
+
+// Property name of item i (-1 = root). Appends its value as a variant when
+// out is not NULL. Returns 0 for an unknown name, 1 when the value is the
+// protocol's default (left out of layouts), 2 otherwise.
+static int menu_prop(const struct NuiSniItem* it, int i, const char* name, NuiDBusMessageIter* out) {
+    const NuiMenuItem* m = i >= 0 ? &it->menu[i] : NULL;
+    int sep = m && menu_is_sep(m);
+    int checked = m && !sep && (m->flags & NUI_WSI_MENU_CHECKED);
+    int off = m && !sep && (m->flags & NUI_WSI_MENU_DISABLED);
+    if (!strcmp(name, "type")) {
+        if (out) append_variant_string(out, sep ? "separator" : "standard");
+        return sep ? 2 : 1;
+    }
+    if (!strcmp(name, "label")) {
+        if (out) append_label(out, m && !sep ? m->label : "");
+        return m && !sep ? 2 : 1;
+    }
+    if (!strcmp(name, "enabled")) {
+        if (out) append_variant_bool(out, !off);
+        return off ? 2 : 1;
+    }
+    if (!strcmp(name, "visible")) {
+        if (out) append_variant_bool(out, 1);
+        return 1;
+    }
+    if (!strcmp(name, "toggle-type")) {
+        if (out) append_variant_string(out, checked ? "checkmark" : "");
+        return checked ? 2 : 1;
+    }
+    if (!strcmp(name, "toggle-state")) {
+        if (out) append_variant_int(out, NUI_DBUS_TYPE_INT32, "i", checked ? 1 : -1);
+        return checked ? 2 : 1;
+    }
+    if (!strcmp(name, "children-display")) {
+        int submenu = !m && it->menu_n > 0;
+        if (out) append_variant_string(out, submenu ? "submenu" : "");
+        return submenu ? 2 : 1;
+    }
+    return 0;
+}
+
+// Reads an array of strings at *names (a copy of the iterator); 1 if name is
+// in it, or if it is empty (= all properties).
+static int name_wanted(const NuiDBusMessageIter* names, const char* name) {
+    NuiDBusMessageIter arr = *names, s;
+    if (D.dbus_message_iter_get_arg_type(&arr) != NUI_DBUS_TYPE_ARRAY) return 1;
+    D.dbus_message_iter_recurse(&arr, &s);
+    if (D.dbus_message_iter_get_arg_type(&s) != NUI_DBUS_TYPE_STRING) return 1;
+    do {
+        const char* n = NULL;
+        D.dbus_message_iter_get_basic(&s, &n);
+        if (n && !strcmp(n, name)) return 1;
+    } while (D.dbus_message_iter_next(&s) && D.dbus_message_iter_get_arg_type(&s) == NUI_DBUS_TYPE_STRING);
+    return 0;
+}
+
+// Appends the a{sv} of the non-default properties of item i. names: the
+// request's propertyNames iterator, or NULL for all.
+static void append_menu_props(const struct NuiSniItem* it, int i, const NuiDBusMessageIter* names, NuiDBusMessageIter* out) {
+    NuiDBusMessageIter dict, entry;
+    D.dbus_message_iter_open_container(out, NUI_DBUS_TYPE_ARRAY, "{sv}", &dict);
+    for (int p = 0; p < MENU_PROPS; p++) {
+        const char* n = menu_prop_names[p];
+        if (menu_prop(it, i, n, NULL) != 2 || (names && !name_wanted(names, n))) continue;
+        D.dbus_message_iter_open_container(&dict, NUI_DBUS_TYPE_DICT_ENTRY, NULL, &entry);
+        D.dbus_message_iter_append_basic(&entry, NUI_DBUS_TYPE_STRING, &n);
+        menu_prop(it, i, n, &entry);
+        D.dbus_message_iter_close_container(&dict, &entry);
+    }
+    D.dbus_message_iter_close_container(out, &dict);
+}
+
+// Appends the (ia{sv}) of item i.
+static void append_menu_item(const struct NuiSniItem* it, int i, const NuiDBusMessageIter* names, NuiDBusMessageIter* arr) {
+    NuiDBusMessageIter st;
+    D.dbus_message_iter_open_container(arr, NUI_DBUS_TYPE_STRUCT, NULL, &st);
+    D.dbus_message_iter_append_basic(&st, NUI_DBUS_TYPE_INT32, &it->menu_ids[i]);
+    append_menu_props(it, i, names, &st);
+    D.dbus_message_iter_close_container(arr, &st);
+}
+
+// Appends the (ia{sv}av) of item i (-1 = root), with children if deep.
+static void append_layout(const struct NuiSniItem* it, int i, int deep, const NuiDBusMessageIter* names, NuiDBusMessageIter* out) {
+    NuiDBusMessageIter st, kids, v;
+    int32_t id = i < 0 ? 0 : it->menu_ids[i];
+    D.dbus_message_iter_open_container(out, NUI_DBUS_TYPE_STRUCT, NULL, &st);
+    D.dbus_message_iter_append_basic(&st, NUI_DBUS_TYPE_INT32, &id);
+    append_menu_props(it, i, names, &st);
+    D.dbus_message_iter_open_container(&st, NUI_DBUS_TYPE_ARRAY, "v", &kids);
+    for (int k = 0; i < 0 && deep && k < it->menu_n; k++) {
+        D.dbus_message_iter_open_container(&kids, NUI_DBUS_TYPE_VARIANT, "(ia{sv}av)", &v);
+        append_layout(it, k, 0, names, &v);
+        D.dbus_message_iter_close_container(&kids, &v);
+    }
+    D.dbus_message_iter_close_container(&st, &kids);
+    D.dbus_message_iter_close_container(out, &st);
+}
+
+static const char* const menu_iface_props[] = { "Version", "Status", "TextDirection", "IconThemePath" };
+
+static int append_menu_iface_prop(NuiDBusMessageIter* out, const char* name) {
+    if (!strcmp(name, "Version")) append_variant_int(out, NUI_DBUS_TYPE_UINT32, "u", 3);
+    else if (!strcmp(name, "Status")) append_variant_string(out, "normal");
+    else if (!strcmp(name, "TextDirection")) append_variant_string(out, "ltr");
+    else if (!strcmp(name, "IconThemePath")) {
+        NuiDBusMessageIter v, arr;
+        D.dbus_message_iter_open_container(out, NUI_DBUS_TYPE_VARIANT, "as", &v);
+        D.dbus_message_iter_open_container(&v, NUI_DBUS_TYPE_ARRAY, "s", &arr);
+        D.dbus_message_iter_close_container(&v, &arr);
+        D.dbus_message_iter_close_container(out, &v);
+    } else return 0;
+    return 1;
+}
+
+// Reads the (is...) at *a: an Event's id and event name. "clicked" on an
+// enabled item becomes a tray event; "opened", "closed" and "hovered" are
+// accepted and ignored. Returns 0 if there is no such item (*id is set).
+static int menu_event(struct NuiSniItem* it, NuiDBusMessageIter* a, int32_t* id) {
+    const char* name = NULL;
+    *id = -1;
+    if (D.dbus_message_iter_get_arg_type(a) != NUI_DBUS_TYPE_INT32) return 0;
+    D.dbus_message_iter_get_basic(a, id);
+    if (D.dbus_message_iter_next(a) && D.dbus_message_iter_get_arg_type(a) == NUI_DBUS_TYPE_STRING)
+        D.dbus_message_iter_get_basic(a, &name);
+    int i = menu_find(it, *id);
+    if (i == -2) return 0;
+    if (i >= 0 && name && !strcmp(name, "clicked") && !menu_is_sep(&it->menu[i]) &&
+        !(it->menu[i].flags & NUI_WSI_MENU_DISABLED))
+        push_tray_event(it, NUI_EVT_TRAY_MENU, it->menu[i].id);
+    return 1;
+}
+
+static const char menu_introspect_xml[] =
+    "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\"\n"
+    " \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n"
+    "<node>\n"
+    " <interface name=\"" MENU_IFACE "\">\n"
+    "  <property name=\"Version\" type=\"u\" access=\"read\"/>\n"
+    "  <property name=\"Status\" type=\"s\" access=\"read\"/>\n"
+    "  <property name=\"TextDirection\" type=\"s\" access=\"read\"/>\n"
+    "  <property name=\"IconThemePath\" type=\"as\" access=\"read\"/>\n"
+    "  <method name=\"GetLayout\"><arg name=\"parentId\" type=\"i\" direction=\"in\"/><arg name=\"recursionDepth\" type=\"i\" direction=\"in\"/>"
+    "<arg name=\"propertyNames\" type=\"as\" direction=\"in\"/><arg name=\"revision\" type=\"u\" direction=\"out\"/>"
+    "<arg name=\"layout\" type=\"(ia{sv}av)\" direction=\"out\"/></method>\n"
+    "  <method name=\"GetGroupProperties\"><arg name=\"ids\" type=\"ai\" direction=\"in\"/><arg name=\"propertyNames\" type=\"as\" direction=\"in\"/>"
+    "<arg name=\"properties\" type=\"a(ia{sv})\" direction=\"out\"/></method>\n"
+    "  <method name=\"GetProperty\"><arg name=\"id\" type=\"i\" direction=\"in\"/><arg name=\"name\" type=\"s\" direction=\"in\"/>"
+    "<arg name=\"value\" type=\"v\" direction=\"out\"/></method>\n"
+    "  <method name=\"Event\"><arg name=\"id\" type=\"i\" direction=\"in\"/><arg name=\"eventId\" type=\"s\" direction=\"in\"/>"
+    "<arg name=\"data\" type=\"v\" direction=\"in\"/><arg name=\"timestamp\" type=\"u\" direction=\"in\"/></method>\n"
+    "  <method name=\"EventGroup\"><arg name=\"events\" type=\"a(isvu)\" direction=\"in\"/><arg name=\"idErrors\" type=\"ai\" direction=\"out\"/></method>\n"
+    "  <method name=\"AboutToShow\"><arg name=\"id\" type=\"i\" direction=\"in\"/><arg name=\"needUpdate\" type=\"b\" direction=\"out\"/></method>\n"
+    "  <method name=\"AboutToShowGroup\"><arg name=\"ids\" type=\"ai\" direction=\"in\"/><arg name=\"updatesNeeded\" type=\"ai\" direction=\"out\"/>"
+    "<arg name=\"idErrors\" type=\"ai\" direction=\"out\"/></method>\n"
+    "  <signal name=\"ItemsPropertiesUpdated\"><arg name=\"updatedProps\" type=\"a(ia{sv})\"/><arg name=\"removedProps\" type=\"a(ias)\"/></signal>\n"
+    "  <signal name=\"LayoutUpdated\"><arg name=\"revision\" type=\"u\"/><arg name=\"parent\" type=\"i\"/></signal>\n"
+    "  <signal name=\"ItemActivationRequested\"><arg name=\"id\" type=\"i\"/><arg name=\"timestamp\" type=\"u\"/></signal>\n"
+    " </interface>\n"
+    " <interface name=\"" PROPS_IFACE "\">\n"
+    "  <method name=\"Get\"><arg type=\"s\" direction=\"in\"/><arg type=\"s\" direction=\"in\"/><arg type=\"v\" direction=\"out\"/></method>\n"
+    "  <method name=\"GetAll\"><arg type=\"s\" direction=\"in\"/><arg type=\"a{sv}\" direction=\"out\"/></method>\n"
+    "  <method name=\"Set\"><arg type=\"s\" direction=\"in\"/><arg type=\"s\" direction=\"in\"/><arg type=\"v\" direction=\"in\"/></method>\n"
+    " </interface>\n"
+    " <interface name=\"" INTRO_IFACE "\">\n"
+    "  <method name=\"Introspect\"><arg type=\"s\" direction=\"out\"/></method>\n"
+    " </interface>\n"
+    "</node>\n";
+
+#define ERR_ARGS "org.freedesktop.DBus.Error.InvalidArgs"
+#define ERR_NO_ITEM "no menu item with that id"
+
+static NuiDBusHandlerResult menu_message(DBusConnection* c, DBusMessage* msg, void* data) {
+    struct NuiSniItem* it = (struct NuiSniItem*)data;
+    DBusMessage* reply = NULL;
+    NuiDBusMessageIter a, out, arr, sub;
+    int32_t id = 0;
+    if (D.dbus_message_get_type(msg) != NUI_DBUS_MESSAGE_TYPE_METHOD_CALL) return NUI_DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    int has_args = D.dbus_message_iter_init(msg, &a);
+    int first = has_args ? D.dbus_message_iter_get_arg_type(&a) : NUI_DBUS_TYPE_INVALID;
+
+    if (D.dbus_message_is_method_call(msg, MENU_IFACE, "GetLayout")) {
+        int32_t depth = -1;
+        int ok = first == NUI_DBUS_TYPE_INT32;
+        if (ok) {
+            D.dbus_message_iter_get_basic(&a, &id);
+            ok = D.dbus_message_iter_next(&a) && D.dbus_message_iter_get_arg_type(&a) == NUI_DBUS_TYPE_INT32;
+        }
+        if (ok) {
+            D.dbus_message_iter_get_basic(&a, &depth);
+            ok = D.dbus_message_iter_next(&a) && D.dbus_message_iter_get_arg_type(&a) == NUI_DBUS_TYPE_ARRAY;
+        }
+        int i = menu_find(it, id);
+        if (!ok) reply = D.dbus_message_new_error(msg, ERR_ARGS, "expected (iias)");
+        else if (i == -2) reply = D.dbus_message_new_error(msg, ERR_ARGS, ERR_NO_ITEM);
+        else {
+            reply = D.dbus_message_new_method_return(msg);
+            D.dbus_message_iter_init_append(reply, &out);
+            D.dbus_message_iter_append_basic(&out, NUI_DBUS_TYPE_UINT32, &it->menu_revision);
+            append_layout(it, i, depth != 0, &a, &out);
+        }
+    } else if (D.dbus_message_is_method_call(msg, MENU_IFACE, "GetGroupProperties")) {
+        if (first != NUI_DBUS_TYPE_ARRAY) {
+            reply = D.dbus_message_new_error(msg, ERR_ARGS, "expected (aias)");
+        } else {
+            D.dbus_message_iter_recurse(&a, &sub);
+            NuiDBusMessageIter* names = D.dbus_message_iter_next(&a) ? &a : NULL;
+            reply = D.dbus_message_new_method_return(msg);
+            D.dbus_message_iter_init_append(reply, &out);
+            D.dbus_message_iter_open_container(&out, NUI_DBUS_TYPE_ARRAY, "(ia{sv})", &arr);
+            if (D.dbus_message_iter_get_arg_type(&sub) != NUI_DBUS_TYPE_INT32) { // empty: all
+                for (int i = 0; i < it->menu_n; i++) append_menu_item(it, i, names, &arr);
+            } else {
+                do {
+                    D.dbus_message_iter_get_basic(&sub, &id);
+                    int i = menu_find(it, id);
+                    if (i >= 0) append_menu_item(it, i, names, &arr);
+                } while (D.dbus_message_iter_next(&sub));
+            }
+            D.dbus_message_iter_close_container(&out, &arr);
+        }
+    } else if (D.dbus_message_is_method_call(msg, MENU_IFACE, "GetProperty")) {
+        const char* name = NULL;
+        if (first == NUI_DBUS_TYPE_INT32) {
+            D.dbus_message_iter_get_basic(&a, &id);
+            if (D.dbus_message_iter_next(&a) && D.dbus_message_iter_get_arg_type(&a) == NUI_DBUS_TYPE_STRING)
+                D.dbus_message_iter_get_basic(&a, &name);
+        }
+        int i = menu_find(it, id);
+        if (!name) reply = D.dbus_message_new_error(msg, ERR_ARGS, "expected (is)");
+        else if (i == -2) reply = D.dbus_message_new_error(msg, ERR_ARGS, ERR_NO_ITEM);
+        else if (!menu_prop(it, i, name, NULL)) reply = D.dbus_message_new_error(msg, "org.freedesktop.DBus.Error.UnknownProperty", name);
+        else {
+            reply = D.dbus_message_new_method_return(msg);
+            D.dbus_message_iter_init_append(reply, &out);
+            menu_prop(it, i, name, &out);
+        }
+    } else if (D.dbus_message_is_method_call(msg, MENU_IFACE, "Event")) {
+        if (menu_event(it, &a, &id)) reply = D.dbus_message_new_method_return(msg);
+        else reply = D.dbus_message_new_error(msg, ERR_ARGS, ERR_NO_ITEM);
+    } else if (D.dbus_message_is_method_call(msg, MENU_IFACE, "EventGroup")) {
+        reply = D.dbus_message_new_method_return(msg);
+        D.dbus_message_iter_init_append(reply, &out);
+        D.dbus_message_iter_open_container(&out, NUI_DBUS_TYPE_ARRAY, "i", &arr);
+        if (first == NUI_DBUS_TYPE_ARRAY) {
+            D.dbus_message_iter_recurse(&a, &sub);
+            while (D.dbus_message_iter_get_arg_type(&sub) == NUI_DBUS_TYPE_STRUCT) {
+                NuiDBusMessageIter st;
+                D.dbus_message_iter_recurse(&sub, &st);
+                if (!menu_event(it, &st, &id)) D.dbus_message_iter_append_basic(&arr, NUI_DBUS_TYPE_INT32, &id);
+                D.dbus_message_iter_next(&sub);
+            }
+        }
+        D.dbus_message_iter_close_container(&out, &arr);
+    } else if (D.dbus_message_is_method_call(msg, MENU_IFACE, "AboutToShow")) {
+        // The layout is always up to date: nothing to refresh.
+        if (first == NUI_DBUS_TYPE_INT32) D.dbus_message_iter_get_basic(&a, &id);
+        if (menu_find(it, id) == -2) {
+            reply = D.dbus_message_new_error(msg, ERR_ARGS, ERR_NO_ITEM);
+        } else {
+            nui_dbus_bool_t no = 0;
+            reply = D.dbus_message_new_method_return(msg);
+            D.dbus_message_iter_init_append(reply, &out);
+            D.dbus_message_iter_append_basic(&out, NUI_DBUS_TYPE_BOOLEAN, &no);
+        }
+    } else if (D.dbus_message_is_method_call(msg, MENU_IFACE, "AboutToShowGroup")) {
+        reply = D.dbus_message_new_method_return(msg);
+        D.dbus_message_iter_init_append(reply, &out);
+        D.dbus_message_iter_open_container(&out, NUI_DBUS_TYPE_ARRAY, "i", &arr);
+        D.dbus_message_iter_close_container(&out, &arr);
+        D.dbus_message_iter_open_container(&out, NUI_DBUS_TYPE_ARRAY, "i", &arr);
+        if (first == NUI_DBUS_TYPE_ARRAY) {
+            D.dbus_message_iter_recurse(&a, &sub);
+            while (D.dbus_message_iter_get_arg_type(&sub) == NUI_DBUS_TYPE_INT32) {
+                D.dbus_message_iter_get_basic(&sub, &id);
+                if (menu_find(it, id) == -2) D.dbus_message_iter_append_basic(&arr, NUI_DBUS_TYPE_INT32, &id);
+                D.dbus_message_iter_next(&sub);
+            }
+        }
+        D.dbus_message_iter_close_container(&out, &arr);
+    } else if (D.dbus_message_is_method_call(msg, PROPS_IFACE, "Get")) {
+        const char *iface, *name;
+        read_strings(msg, &iface, &name);
+        if (!iface || !name) {
+            reply = D.dbus_message_new_error(msg, ERR_ARGS, "expected (ss)");
+        } else {
+            reply = D.dbus_message_new_method_return(msg);
+            D.dbus_message_iter_init_append(reply, &out);
+            if (!append_menu_iface_prop(&out, name)) {
+                D.dbus_message_unref(reply);
+                reply = D.dbus_message_new_error(msg, "org.freedesktop.DBus.Error.UnknownProperty", name);
+            }
+        }
+    } else if (D.dbus_message_is_method_call(msg, PROPS_IFACE, "GetAll")) {
+        const char* iface;
+        read_strings(msg, &iface, NULL);
+        reply = D.dbus_message_new_method_return(msg);
+        D.dbus_message_iter_init_append(reply, &out);
+        D.dbus_message_iter_open_container(&out, NUI_DBUS_TYPE_ARRAY, "{sv}", &arr);
+        for (size_t i = 0; (!iface || !iface[0] || !strcmp(iface, MENU_IFACE)) &&
+                           i < sizeof(menu_iface_props) / sizeof(menu_iface_props[0]); i++) {
+            D.dbus_message_iter_open_container(&arr, NUI_DBUS_TYPE_DICT_ENTRY, NULL, &sub);
+            D.dbus_message_iter_append_basic(&sub, NUI_DBUS_TYPE_STRING, &menu_iface_props[i]);
+            append_menu_iface_prop(&sub, menu_iface_props[i]);
+            D.dbus_message_iter_close_container(&arr, &sub);
+        }
+        D.dbus_message_iter_close_container(&out, &arr);
+    } else if (D.dbus_message_is_method_call(msg, PROPS_IFACE, "Set")) {
+        reply = D.dbus_message_new_error(msg, "org.freedesktop.DBus.Error.PropertyReadOnly", "read-only");
+    } else if (D.dbus_message_is_method_call(msg, INTRO_IFACE, "Introspect")) {
+        const char* xml = menu_introspect_xml;
+        reply = D.dbus_message_new_method_return(msg);
+        D.dbus_message_iter_init_append(reply, &out);
+        D.dbus_message_iter_append_basic(&out, NUI_DBUS_TYPE_STRING, &xml);
+    } else {
+        return NUI_DBUS_HANDLER_RESULT_NOT_YET_HANDLED;
+    }
+    send_reply(c, msg, reply);
+    return NUI_DBUS_HANDLER_RESULT_HANDLED;
+}
+
+// ItemsPropertiesUpdated for the items i with changed[i].
+static void emit_props_updated(struct NuiSniItem* it, const unsigned char* changed) {
+    DBusMessage* m = D.dbus_message_new_signal(MENU_PATH, MENU_IFACE, "ItemsPropertiesUpdated");
+    if (!m) return;
+    NuiDBusMessageIter out, arr, st, names;
+    D.dbus_message_iter_init_append(m, &out);
+    D.dbus_message_iter_open_container(&out, NUI_DBUS_TYPE_ARRAY, "(ia{sv})", &arr);
+    for (int i = 0; i < it->menu_n; i++) if (changed[i]) append_menu_item(it, i, NULL, &arr);
+    D.dbus_message_iter_close_container(&out, &arr);
+    // Properties now at their default.
+    D.dbus_message_iter_open_container(&out, NUI_DBUS_TYPE_ARRAY, "(ias)", &arr);
+    for (int i = 0; i < it->menu_n; i++) {
+        if (!changed[i]) continue;
+        D.dbus_message_iter_open_container(&arr, NUI_DBUS_TYPE_STRUCT, NULL, &st);
+        D.dbus_message_iter_append_basic(&st, NUI_DBUS_TYPE_INT32, &it->menu_ids[i]);
+        D.dbus_message_iter_open_container(&st, NUI_DBUS_TYPE_ARRAY, "s", &names);
+        for (int p = 0; p < MENU_PROPS; p++) {
+            if (menu_prop(it, i, menu_prop_names[p], NULL) == 1)
+                D.dbus_message_iter_append_basic(&names, NUI_DBUS_TYPE_STRING, &menu_prop_names[p]);
+        }
+        D.dbus_message_iter_close_container(&st, &names);
+        D.dbus_message_iter_close_container(&arr, &st);
+    }
+    D.dbus_message_iter_close_container(&out, &arr);
+    send_and_unref(it->conn, m);
+}
+
+static void emit_layout_updated(struct NuiSniItem* it) {
+    DBusMessage* m = D.dbus_message_new_signal(MENU_PATH, MENU_IFACE, "LayoutUpdated");
+    if (!m) return;
+    NuiDBusMessageIter out;
+    int32_t root = 0;
+    D.dbus_message_iter_init_append(m, &out);
+    D.dbus_message_iter_append_basic(&out, NUI_DBUS_TYPE_UINT32, &it->menu_revision);
+    D.dbus_message_iter_append_basic(&out, NUI_DBUS_TYPE_INT32, &root);
+    send_and_unref(it->conn, m);
+}
+
+int nui__wsi_x11_sni_set_menu(NuiSniItem* it, const NuiMenuItem* items, int count) {
+    if (!it) return 0;
+    if (!it->menu_exported) {
+        if (count <= 0) return 1;
+        static const NuiDBusObjectPathVTable vtable = { NULL, menu_message, NULL, NULL, NULL, NULL };
+        if (!D.dbus_connection_register_object_path(it->conn, MENU_PATH, &vtable, it)) return 0;
+        it->menu_exported = 1;
+    }
+    int32_t* ids = NULL;
+    unsigned char* changed = NULL;
+    if (count > 0) {
+        ids = (int32_t*)malloc((size_t)count * sizeof(int32_t));
+        changed = (unsigned char*)calloc((size_t)count, 1);
+        if (!ids || !changed) { free(ids); free(changed); return 0; }
+    }
+    int layout = count != it->menu_n, props = 0;
+    for (int i = 0; i < count; i++) {
+        const NuiMenuItem* o = i < it->menu_n ? &it->menu[i] : NULL;
+        const NuiMenuItem* n = &items[i];
+        if (o && o->id == n->id && menu_is_sep(o) == menu_is_sep(n) &&
+            !((o->flags ^ n->flags) & NUI_WSI_MENU_CHECKED)) {
+            ids[i] = it->menu_ids[i];
+            if (strcmp(o->label, n->label) != 0 || ((o->flags ^ n->flags) & NUI_WSI_MENU_DISABLED)) changed[i] = 1, props = 1;
+        } else {
+            if (it->menu_next_id == INT32_MAX) it->menu_next_id = 0;
+            ids[i] = ++it->menu_next_id;
+            layout = 1;
+        }
+    }
+    int had = it->menu_n > 0;
+    free(it->menu_ids);
+    it->menu_ids = ids;
+    it->menu = items;
+    it->menu_n = count;
+    if (count <= 0) it->context_menu = 0;
+    if (layout || props) {
+        it->menu_revision++;
+        if (it->connected) {
+            if (props) emit_props_updated(it, changed);
+            emit_layout_updated(it);
+        }
+    }
+    free(changed);
+    // "Menu" appears or goes: not in the spec, but KDE's items send it and
+    // panels listen.
+    if (had != (count > 0)) emit_signal(it, "NewMenu");
+    if (it->connected) D.dbus_connection_flush(it->conn);
+    return 1;
+}
+
+int nui__wsi_x11_sni_take_context_menu(NuiSniItem* it) {
+    int asked = it && it->context_menu;
+    if (asked) it->context_menu = 0;
+    return asked;
 }
 
 /* ---- item ----------------------------------------------------------------- */
@@ -511,6 +1018,7 @@ void nui__wsi_x11_sni_destroy(NuiSniItem* it) {
     // Closing the connection drops our bus name: the watcher unregisters
     // the item when it sees the name go.
     close_conn(it->conn);
+    free(it->menu_ids);
     free(it->argb);
     free(it->tooltip);
     free(it);

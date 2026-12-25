@@ -832,6 +832,7 @@ void nui__wsi_x11_add_source(nui__wsi_x11_source_fds fds, nui__wsi_x11_source_di
 
 static void dispatch_sources(void) {
     for (int i = 0; i < NUI__WSI_MAX_SOURCES && sources[i].dispatch; i++) sources[i].dispatch();
+    nui__wsi_x11_tray_dispatch(); // may open a tray menu (modal)
 }
 
 static void add_source_fds(fd_set* set, int* maxfd) {

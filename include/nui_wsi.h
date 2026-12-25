@@ -124,7 +124,42 @@ void nui_wsi_set_tray_icon(NuiTrayIcon* tray, NuiImage* icon);
 void nui_wsi_set_tray_tooltip(NuiTrayIcon* tray, const char* tooltip_utf8);
 void nui_wsi_destroy_tray_icon(NuiTrayIcon* tray);
 
-// Native popup menu at the pointer (e.g. for the tray icon). items are
+// Menu of a tray icon, opened by a right click. The icon keeps it and the
+// library (or, over D-Bus, the panel) shows it; choosing an item gives a
+// NUI_EVT_TYPE_TRAY event with action NUI_EVT_TRAY_MENU, tray.id = the icon
+// and tray.item = NuiMenuItem.id. Closing it without choosing gives no event.
+typedef struct NuiMenuItem {
+    int id;            // reported in tray.item; any value, the library only copies it
+    const char* label; // UTF-8, shown as is ('&' and '_' are plain characters);
+                       // NULL or "" = separator, as in nui_wsi_show_popup_menu
+    int flags;         // NUI_WSI_MENU_*; 0 = enabled, unchecked
+} NuiMenuItem;
+#define NUI_WSI_MENU_DISABLED 1 // greyed, cannot be chosen
+#define NUI_WSI_MENU_CHECKED  2 // with a check mark
+// Sets or replaces the whole menu (items is copied); items NULL or
+// count <= 0 removes it. To change one label or check mark, call it again
+// with the full menu. Returns 1, or 0 when tray is NULL or out of memory
+// (the old menu stays).
+//
+// With a menu, a right click opens it and NUI_EVT_TRAY_RIGHT_CLICK is NOT
+// sent any more; left and double clicks do not change. Without one nothing
+// changes: a right click is a RIGHT_CLICK event.
+//   Win32: the native popup menu, at the pointer.
+//   X11, XEmbed tray: the popup of nui_wsi_show_popup_menu, at the pointer.
+//   X11, StatusNotifierItem: the menu is exported as com.canonical.dbusmenu
+//   (the item's "Menu" property) and the panel draws it. xfce4-panel needs
+//   this: it never sends a right click to the application. A panel that
+//   calls the item's ContextMenu method instead gets our popup, as on XEmbed.
+//   Some panels read "Menu" once, when the icon appears: set the first menu
+//   right after nui_wsi_create_tray_icon, before the next nui_evt_* call.
+//   GNOME's AppIndicator extension opens the menu on a left click too.
+// While Win32 or X11 popups are open, the nui_evt_wait / nui_evt_poll call
+// that opened them does not return, as nui_wsi_show_popup_menu; a menu drawn
+// by the panel blocks nothing.
+int nui_wsi_set_tray_menu(NuiTrayIcon* tray, const NuiMenuItem* items, int count);
+
+// Native popup menu at the pointer (e.g. to answer a tray RIGHT_CLICK; for
+// a tray icon prefer nui_wsi_set_tray_menu, which works on every panel). items are
 // UTF-8 labels; an empty string "" is a separator. Blocks until closed and
 // returns the chosen index, or -1 (always -1 where unsupported).
 int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count);

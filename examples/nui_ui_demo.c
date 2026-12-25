@@ -325,6 +325,8 @@ int main(int argc, char** argv) {
         return ok ? 0 : 1;
     }
     NuiTrayIcon* tray = nui_wsi_create_tray_icon(win, 1, icons[0], "nui_ui demo");
+    static const NuiMenuItem tray_menu[] = { { 1, "Open", 0 }, { 2, "Pause interception", 0 }, { 0, NULL, 0 }, { 3, "Quit", 0 } };
+    nui_wsi_set_tray_menu(tray, tray_menu, 4);
     nui_wsi_show_window(win, 1);
     nui_wsi_set_timer(win, TIMER_CARET, 530);
 
@@ -337,12 +339,10 @@ int main(int argc, char** argv) {
             case NUI_EVT_TYPE_QUIT: running = 0; continue;
             case NUI_EVT_TYPE_TIMER: if (!nui_ui_text_focused(ui)) continue; break; // caret blink only
             case NUI_EVT_TYPE_TRAY:
-                if (ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK) {
-                    const char* items[] = { "Open", "Pause interception", "", "Quit" };
-                    int r = nui_wsi_show_popup_menu(win, items, 4);
-                    if (r == 0) nui_wsi_focus_window(win);
-                    if (r == 1) s.interception = 0;
-                    if (r == 3) running = 0;
+                if (ev.tray.action == NUI_EVT_TRAY_MENU) {
+                    if (ev.tray.item == 1) nui_wsi_focus_window(win);
+                    if (ev.tray.item == 2) s.interception = 0;
+                    if (ev.tray.item == 3) running = 0;
                 } else {
                     nui_wsi_focus_window(win);
                 }

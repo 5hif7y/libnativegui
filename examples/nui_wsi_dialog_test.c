@@ -315,7 +315,19 @@ static void* clip_reader(void* p) {
     return NULL;
 }
 
-typedef struct { int docked; Window icon; int stop; int ready; } FakeTray;
+typedef struct { volatile int docked; Window icon; volatile int stop, ready; volatile int click; } FakeTray; // click: a button to press once
+
+static void click_icon(Display* d, Window icon, unsigned button) {
+    XEvent c;
+    memset(&c, 0, sizeof(c));
+    c.xbutton.type = ButtonRelease;
+    c.xbutton.window = icon;
+    c.xbutton.button = button;
+    c.xbutton.x = c.xbutton.y = 10;
+    c.xbutton.same_screen = True;
+    XSendEvent(d, icon, True, ButtonReleaseMask, &c);
+    XFlush(d);
+}
 
 // Owns _NET_SYSTEM_TRAY_S<screen>, docks the first icon that asks, then
 // clicks it: left, right, and a double click.
@@ -342,22 +354,17 @@ static void* fake_tray(void* p) {
             usleep(200 * 1000);
             unsigned buttons[4] = { 1, 3, 1, 1 };
             for (int b = 0; b < 4; b++) {
-                XEvent c;
-                memset(&c, 0, sizeof(c));
-                c.xbutton.type = ButtonRelease;
-                c.xbutton.window = ft->icon;
-                c.xbutton.button = buttons[b];
-                c.xbutton.x = c.xbutton.y = 10;
-                c.xbutton.same_screen = True;
-                XSendEvent(d, ft->icon, True, ButtonReleaseMask, &c);
-                XFlush(d);
+                click_icon(d, ft->icon, buttons[b]);
                 usleep(b == 2 ? 50 * 1000 : 600 * 1000); // the last two: a double click
             }
             break;
         }
         usleep(10 * 1000);
     }
-    while (!ft->stop) usleep(20 * 1000);
+    while (!ft->stop) {
+        if (ft->click) { click_icon(d, ft->icon, (unsigned)ft->click); ft->click = 0; }
+        usleep(20 * 1000);
+    }
     XDestroyWindow(d, m);
     XCloseDisplay(d);
     return NULL;
@@ -393,6 +400,25 @@ static void desktop_tests(NuiWindow* main_w) {
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(t, NULL);
         CHECK(esc.ok && r == -1, "popup: Escape -> -1 (%d)", r);
+    }
+
+    {
+        // The tray menus' version of the popup: arrows skip the disabled item
+        // and the separator; clicking a disabled one does nothing.
+        static const NuiMenuItem mi[] = { { 5, "Update", NUI_WSI_MENU_DISABLED }, { 0, NULL, 0 },
+                                          { 6, "Pause", NUI_WSI_MENU_CHECKED }, { 7, "Quit", 0 } };
+        step("popup menu: disabled and checked items, keyboard");
+        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Return }, 0, 0 };
+        t = start_user(&k);
+        int r = nui__wsi_popup_menu(main_w, mi, 4, 1);
+        pthread_join(t, NULL);
+        CHECK(k.ok && r == 2, "popup: Down skips the disabled item (%d)", r);
+        step("popup menu: click on a disabled item");
+        Script c = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 30, 4 + 14 };
+        t = start_user(&c);
+        r = nui__wsi_popup_menu(main_w, mi, 4, 1);
+        pthread_join(t, NULL);
+        CHECK(c.ok && r == -1, "popup: a disabled item cannot be chosen (%d)", r);
     }
 
     step("clipboard: another app reads ours");
@@ -458,6 +484,33 @@ static void desktop_tests(NuiWindow* main_w) {
     CHECK(ft.docked, "the tray manager docked the icon");
     CHECK(clicks == 2 && rights == 1 && doubles == 1 && !bad_window,
           "tray events: click %d, right %d, double %d (window ok %d)", clicks, rights, doubles, !bad_window);
+    // With a menu, a right click opens the popup instead of RIGHT_CLICK.
+    step("tray icon: menu");
+    {
+        static const NuiMenuItem mi[] = { { 40, "Open", 0 }, { 0, "", 0 }, { 41, "Quit", 0 } };
+        CHECK(nui_wsi_set_tray_menu(tray, mi, 3) == 1, "nui_wsi_set_tray_menu");
+        while (nui_evt_poll(&ev)) {}
+        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0 };
+        pthread_t tk = start_user(&k);
+        ft.click = 3;
+        int chosen = -1, other = 0;
+        end = nui_wsi_get_ticks() + 30000;
+        while (nui_wsi_get_ticks() < end && chosen < 0) {
+            if (!nui_evt_wait_timeout(&ev, 50) || ev.type != NUI_EVT_TYPE_TRAY) continue;
+            if (ev.tray.action == NUI_EVT_TRAY_MENU && ev.tray.id == 5 && ev.window == main_w) chosen = ev.tray.item;
+            else other++;
+        }
+        pthread_join(tk, NULL);
+        CHECK(k.ok && chosen == 41 && other == 0, "XEmbed menu: item %d (other events %d)", chosen, other);
+        CHECK(nui_wsi_set_tray_menu(tray, NULL, 0) == 1, "remove the menu");
+        ft.click = 3;
+        int right = 0;
+        end = nui_wsi_get_ticks() + 10000;
+        while (nui_wsi_get_ticks() < end && !right) {
+            if (nui_evt_wait_timeout(&ev, 50) && ev.type == NUI_EVT_TYPE_TRAY) right = ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK;
+        }
+        CHECK(right, "RIGHT_CLICK again without a menu");
+    }
     nui_wsi_set_tray_tooltip(tray, "changed");
     nui_wsi_set_tray_icon(tray, ico);
     nui_wsi_destroy_tray_icon(tray);
