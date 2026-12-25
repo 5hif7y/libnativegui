@@ -9,6 +9,8 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
 #else
 #include <signal.h>
 #include <unistd.h>
@@ -18,6 +20,7 @@
 static UINT orig_cp = 0;
 static DWORD orig_out_mode = 0;
 static int have_out_mode = 0;
+static int orig_out_trans = -1;     // stdout's _O_TEXT / _O_BINARY before init
 #endif
 
 /* ---- Output sink ---------------------------------------------------- */
@@ -107,6 +110,13 @@ int nui_tui_init(void) {
         SetConsoleMode(hOut, dwMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
     }
 
+    // In text mode, with a UTF-8 LC_CTYPE, the CRT sends one character per
+    // console call, which takes seconds per frame on a busy machine.
+    if (orig_out_trans == -1) {
+        fflush(stdout);
+        orig_out_trans = _setmode(_fileno(stdout), _O_BINARY);
+    }
+
     orig_cp = GetConsoleOutputCP();
     SetConsoleOutputCP(CP_UTF8);
 #endif
@@ -141,6 +151,11 @@ void nui_tui_quit(void) {
     remove_fatal_handlers();
 #endif
 #ifdef _WIN32
+    if (orig_out_trans != -1) {
+        fflush(stdout);
+        _setmode(_fileno(stdout), orig_out_trans);
+        orig_out_trans = -1;
+    }
     if (orig_cp != 0) {
         SetConsoleOutputCP(orig_cp);
     }

@@ -10,7 +10,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nui_tui.h"
-#ifndef _WIN32
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
 #include <signal.h>
 #include <unistd.h>
 #include <sys/wait.h>
@@ -287,9 +290,34 @@ static void test_fatal_signals(void) {
 }
 #endif
 
+#ifdef _WIN32
+// Between init and quit stdout is binary (one console write per frame, not
+// one per character); quit gives the program its own mode back.
+static int stdout_mode(void) {
+    fflush(stdout);
+    int m = _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stdout), m);
+    return m;
+}
+
+static void test_stdout_mode(void) {
+    int before = stdout_mode();
+    nui_tui_set_output(capture, NULL);
+    nui_tui_init();
+    int during = stdout_mode();
+    nui_tui_quit();
+    CHECK(during == _O_BINARY, "binary stdout while the TUI runs (0x%x)", during);
+    CHECK(stdout_mode() == before, "stdout mode restored (0x%x, was 0x%x)", stdout_mode(), before);
+    nui_tui_set_output(NULL, NULL);
+}
+#endif
+
 int main(void) {
     test_grid();
     test_copy_wide();
+#ifdef _WIN32
+    test_stdout_mode();
+#endif
 #ifndef _WIN32
     test_fatal_signals();
 #endif
