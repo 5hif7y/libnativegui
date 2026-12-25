@@ -297,8 +297,12 @@ if(NATIVEGUI_BUILD_EXAMPLES)
             # --native, not run by ctest, shows one, and nui_wsi_window_test
             # skips its show / focus part; on X11 these map real windows.)
             file(STRINGS ${src} _nui_visible_mark REGEX "^// ctest-label: visible")
+            # Visible tests share the display (and its focus, grabs and
+            # window titles) under ctest -j, so they run one at a time:
+            # with two at once, one could steal the other's focus in the
+            # middle of a click and the popup menu missed it.
             if(_nui_visible_mark)
-                set_tests_properties(${ex} PROPERTIES LABELS visible)
+                set_tests_properties(${ex} PROPERTIES LABELS visible RESOURCE_LOCK nui_display)
             else()
                 set_tests_properties(${ex} PROPERTIES LABELS headless)
             endif()
