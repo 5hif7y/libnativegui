@@ -413,6 +413,12 @@ static void desktop_tests(NuiWindow* main_w) {
         int r = nui__wsi_popup_menu(main_w, mi, 4, 1);
         pthread_join(t, NULL);
         CHECK(k.ok && r == 2, "popup: Down skips the disabled item (%d)", r);
+        step("popup menu: Up from nothing");
+        Script up = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Up, XK_Return }, 0, 0 };
+        t = start_user(&up);
+        r = nui__wsi_popup_menu(main_w, mi, 4, 1);
+        pthread_join(t, NULL);
+        CHECK(up.ok && r == 3, "popup: Up with nothing chosen goes to the last item (%d)", r);
         step("popup menu: click on a disabled item");
         Script c = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 30, 4 + 14 };
         t = start_user(&c);

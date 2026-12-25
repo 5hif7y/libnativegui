@@ -148,10 +148,16 @@ static int run_modal(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void* ct
 #define MENU_PAD    4
 #define MENU_CHECK_W 20 // column of the check marks, only when an item has one
 
-typedef struct { const NuiMenuItem* items; int count; int hot; int check_w; } Popup;
+typedef struct { const NuiMenuItem* items; int count; int hot; } Popup;
 
 static int menu_is_sep(const Popup* m, int i) { return !m->items[i].label || !m->items[i].label[0]; }
 static int menu_is_off(const Popup* m, int i) { return (m->items[i].flags & NUI_WSI_MENU_DISABLED) != 0; }
+
+// Width of the check mark column: 0 when no item is checked.
+static int menu_check_w(const NuiMenuItem* items, int count) {
+    for (int i = 0; i < count; i++) if (items[i].flags & NUI_WSI_MENU_CHECKED) return MENU_CHECK_W;
+    return 0;
+}
 
 static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     Popup* m = (Popup*)ctx;
@@ -163,7 +169,7 @@ static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
         else if (k == NUI_EVT_KEY_UP) step = -1;
         else if (k == NUI_EVT_KEY_ENTER && m->hot >= 0) return m->hot;
         if (step) {
-            int i = m->hot;
+            int i = m->hot < 0 && step < 0 ? 0 : m->hot; // Up with nothing chosen: the last one
             for (int n = 0; n < m->count; n++) {
                 i = (i + step + m->count) % m->count;
                 if (!menu_is_sep(m, i) && !menu_is_off(m, i)) { m->hot = i; break; }
@@ -174,7 +180,7 @@ static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     nui_wsi_get_window_size(win, &ww, &wh);
     nui_gfx_fill_rect(win, 0, 0, ww, wh, t->panel & 0xFFFFFF);
     nui_gfx_draw_round_rect(win, 0, 0, ww, wh, 0, 1, t->border);
-    int y = MENU_PAD;
+    int y = MENU_PAD, check_w = menu_check_w(m->items, m->count);
     for (int i = 0; i < m->count; i++) {
         if (menu_is_sep(m, i)) {
             nui_gfx_fill_rect(win, 8, y + MENU_SEP_H / 2, ww - 16, 1, t->border & 0xFFFFFF);
@@ -196,7 +202,7 @@ static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
                 nui_gfx_draw_line(win, cx + 3, cy + 3 + k, cx + 9, cy - 3 + k, color & 0xFFFFFF);
             }
         }
-        nui_ui_draw_text(ui, (NuiUiRect){ r.x + 10 + m->check_w, r.y, r.w - 20 - m->check_w, r.h }, m->items[i].label, NULL,
+        nui_ui_draw_text(ui, (NuiUiRect){ r.x + 10 + check_w, r.y, r.w - 20 - check_w, r.h }, m->items[i].label, NULL,
                       color, NUI_UI_ALIGN_LEFT);
         if (clicked && !menu_is_off(m, i)) return i;
         y += MENU_ITEM_H;
@@ -237,8 +243,7 @@ int nui__wsi_popup_menu(NuiWindow* owner, const NuiMenuItem* items, int count, i
 static int popup_run(const NuiMenuItem* items, int count) {
     NuiFont* font = dialog_font(15.0f);
     if (!font) { fprintf(stderr, "nui_wsi_show_popup_menu: no font (set NUI_FONT)\n"); return -1; }
-    int width = 120, height = 2 * MENU_PAD, check_w = 0;
-    for (int i = 0; i < count; i++) if (items[i].flags & NUI_WSI_MENU_CHECKED) check_w = MENU_CHECK_W;
+    int width = 120, height = 2 * MENU_PAD, check_w = menu_check_w(items, count);
     for (int i = 0; i < count; i++) {
         if (!items[i].label || !items[i].label[0]) { height += MENU_SEP_H; continue; }
         int tw = 0, th = 0;
@@ -274,7 +279,7 @@ static int popup_run(const NuiMenuItem* items, int count) {
                  GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
     XGrabKeyboard(d, xw, True, GrabModeAsync, GrabModeAsync, CurrentTime);
     NuiUiContext* ui = nui_ui_create(w, font, NULL);
-    Popup m = { items, count, -1, check_w };
+    Popup m = { items, count, -1 };
     int r = run_modal_ex(w, ui, popup_frame, &m, -1, 1);
     XUngrabKeyboard(d, CurrentTime);
     XUngrabPointer(d, CurrentTime);

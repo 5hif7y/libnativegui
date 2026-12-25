@@ -21,10 +21,10 @@
 # demo with a double Activate. Exit status 0 when every check passed.
 #
 # With "menu", each right click must open the menu (drawn by the host, or by
-# us on XEmbed) instead of giving RIGHT_CLICK: the script chooses "Open" and
-# then "Pause" with the keyboard (Pause loses its check mark: an update), and
-# the last item with the mouse. On SNI hosts it then calls ContextMenu, as a
-# host without dbusmenu would, and chooses in our own popup.
+# us on XEmbed) instead of giving RIGHT_CLICK: the script chooses "Pause"
+# (it loses its check mark: an update) and the last item with the mouse, and
+# the last item again with the keyboard. On SNI hosts it then calls
+# ContextMenu, as a host without dbusmenu would, and chooses in our popup.
 set -u
 host=$1 demo=$2 out=$3 mode=${4:-}
 tag=$host${mode:+-$mode}
@@ -119,6 +119,7 @@ check "host $host is up" '[ $up = 1 ]'
 [ $up = 1 ] || exit 1
 sleep 2 # let the host finish drawing and register itself as a host
 
+: >"$out/$tag-demo.log" # not the READY of an earlier run
 "$demo" 90 $mode >"$out/$tag-demo.log" 2>&1 &
 demo_pid=$!
 pids+=($demo_pid)
@@ -126,8 +127,25 @@ for _ in $(seq 100); do grep -q READY "$out/$tag-demo.log" && break; sleep 0.1; 
 check "demo created its tray icon" 'grep -q READY "$out/$tag-demo.log"'
 sleep 3
 
+chosen() { grep -c "action=MENU item=$1\$" "$out/$tag-demo.log"; } # times the demo logged item $1
+# Exactly one more than $2 of item $1, within 5 s, and a little time for an
+# update of the menu to reach the host.
+chose() {
+    for _ in $(seq 50); do [ "$(chosen "$1")" -gt "$2" ] && break; sleep 0.1; done
+    sleep 0.7; [ "$(chosen "$1")" = $(($2 + 1)) ]
+}
 shot() { xwd -root -silent | magick xwd:- "$out/$tag-$1.png"; }
-shot 1-registered
+# Find the icon by its colours (red disc #E02020 on blue #2040C0).
+find_icon() { # prints "x y" of the first pixel near colour $1 on screenshot $2 (hosts may scale it)
+    magick "$2" -crop 1280x64+0+0 +repage -fuzz 12% -fill '#FF00FF' -opaque "$1" txt:- | grep -i '#FF00FF' |
+        head -1 | sed 's/^\([0-9]*\),\([0-9]*\):.*/\1 \2/'
+}
+
+for _ in $(seq 30); do # the panel may still be drawing
+    shot 1-registered
+    [ -n "$(find_icon '#2040C0' "$out/$tag-1-registered.png")" ] && break
+    sleep 0.5
+done
 
 item=
 if [ "$host" != stalonetray ]; then
@@ -139,11 +157,6 @@ if [ "$host" != stalonetray ]; then
     check "the watcher lists the item ($item)" '[ -n "$item" ]'
 fi
 
-# Find the icon by its colours (red disc #E02020 on blue #2040C0).
-find_icon() { # prints "x y" of the first pixel near colour $1 on screenshot $2 (hosts may scale it)
-    magick "$2" -crop 1280x64+0+0 +repage -fuzz 12% -fill '#FF00FF' -opaque "$1" txt:- | grep -i '#FF00FF' |
-        head -1 | sed 's/^\([0-9]*\),\([0-9]*\):.*/\1 \2/'
-}
 pos=$(find_icon '#2040C0' "$out/$tag-1-registered.png")
 check "the icon is on screen (blue pixel at ${pos:-none})" '[ -n "$pos" ]'
 if [ -n "$pos" ]; then
@@ -158,37 +171,33 @@ if [ -n "$pos" ]; then
     xdotool mousemove $((cx + 1)) $cy; sleep 2.5
     shot 3-tooltip
     if [ "$mode" = menu ]; then
-        # Waits until the demo logged item $1 (count $2), then a little more
-        # for the menu to go and an update to reach the host.
-        chose() { for _ in $(seq 50); do [ "$(grep -c "action=MENU item=$1\$" "$out/$tag-demo.log")" -ge "$2" ] && break; sleep 0.1; done
-                  sleep 0.7; [ "$(grep -c "action=MENU item=$1\$" "$out/$tag-demo.log")" = "$2" ]; }
-        # Bounding box "w h x y" of what changed between screenshots $1 and $2.
-        changed() { magick "$out/$tag-$1.png" "$out/$tag-$2.png" -compose difference -composite -colorspace gray -threshold 4% \
-                        -format '%@' info: | tr 'x+' '  '; }
-        xdotool mousemove 600 600; sleep 1.5; shot 3b-before-menu
-        open_menu() { xdotool mousemove $cx $cy; sleep 0.3; xdotool click 3; sleep 1.5; }
-        open_menu
-        shot 4-menu
-        set -- $(changed 3b-before-menu 4-menu)
-        check "right click opened a menu (${1:-0}x${2:-0} at ${3:-},${4:-})" '[ "${1:-0}" -ge 60 ] && [ "${2:-0}" -ge 80 ]'
-        xdotool key Down; sleep 0.3; xdotool key Return
-        check "keyboard: Open -> item 10" 'chose 10 1'
-        open_menu
-        xdotool key Down; sleep 0.2; xdotool key Down; sleep 0.3
-        shot 4b-menu-pause
-        xdotool key Return
-        check "keyboard: Pause -> item 20" 'chose 20 1'
-        xdotool mousemove 600 600; sleep 1.5; shot 4c-before-menu
-        open_menu
-        shot 4d-menu-updated
-        set -- $(changed 4c-before-menu 4d-menu-updated)
-        if [ "${2:-0}" -ge 80 ]; then
-            # The last item: just above the bottom edge.
-            xdotool mousemove $(($3 + 45)) $(($4 + $2 - 18)); sleep 0.5
-            shot 4e-menu-hover
-            xdotool click 1
-        fi
-        check "mouse: the last item -> item 0" 'chose 0 1'
+        # Opens the menu and finds its box from what changed on screen:
+        # bx by (top left), bw bh; screenshot $1.
+        open_menu() {
+            xdotool mousemove 600 600; sleep 1.5; shot 0-before-menu
+            xdotool mousemove $cx $cy; sleep 0.3; xdotool click 3
+            for _ in $(seq 10); do
+                sleep 0.7; shot "$1"
+                read -r bw bh bx by <<<"$(magick "$out/$tag-0-before-menu.png" "$out/$tag-$1.png" -compose difference -composite \
+                    -colorspace gray -threshold 4% -format '%@' info: | tr 'x+' '  ')"
+                [ "${bh:-0}" -ge 80 ] && [ "${bw:-0}" -ge 60 ] && [ "$bw" -le 400 ] && return
+            done
+        }
+        # Clicks $1 px above the menu's bottom edge (rows are 22 to 28 px high).
+        click_row() { xdotool mousemove $((bx + 45)) $((by + bh - $1)); sleep 0.7; shot "$2"; xdotool click 1; }
+        open_menu 4-menu
+        check "right click opened a menu (${bw:-0}x${bh:-0} at ${bx:-},${by:-})" '[ "${bh:-0}" -ge 80 ] && [ "$bw" -le 400 ]'
+        n0=$(chosen 20); click_row 62 4b-menu-pause
+        check "mouse: Pause -> item 20" 'chose 20 $n0'
+        open_menu 4c-menu-updated
+        n0=$(chosen 0); click_row 14 4d-menu-last
+        check "mouse: the last item -> item 0" 'chose 0 $n0'
+        open_menu 4e-menu
+        # Up goes to the last item, from the first (when the menu opened
+        # under the pointer) or from none.
+        n0=$(chosen 0); xdotool key Up; sleep 0.5
+        shot 4f-menu-keyboard; xdotool key Return
+        check "keyboard: the last item -> item 0" 'chose 0 $n0'
         check "no RIGHT_CLICK with a menu" '! grep -q "action=RIGHT_CLICK" "$out/$tag-demo.log"'
     else
     xdotool click 3; sleep 1.5
@@ -217,8 +226,8 @@ if [ -n "$item" ]; then
         sleep 1
         shot 5-contextmenu-popup
         check "ContextMenu opened our popup" 'xdotool search --onlyvisible --name "^nui-popup-menu\$" >/dev/null 2>&1'
-        xdotool key Down; sleep 0.3; xdotool key Return
-        check "ContextMenu popup: Open -> item 10" 'chose 10 2'
+        n0=$(chosen 10); xdotool key Down; sleep 0.5; xdotool key Return
+        check "ContextMenu popup: Open -> item 10" 'chose 10 $n0'
     else
     n0=$(grep -c "action=RIGHT_CLICK" "$out/$tag-demo.log")
     dbus-send --session --print-reply --dest="$item" /StatusNotifierItem org.kde.StatusNotifierItem.ContextMenu int32:0 int32:0 >/dev/null
