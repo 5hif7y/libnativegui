@@ -3359,3 +3359,276 @@ int nui_ui_code_view(NuiUiContext* ui, const char* id_str, NuiUiRect r,
     if (!flat) nui_gfx_draw_round_rect(ui->win, r.x, r.y, r.w, r.h, ui->t.radius, 1, ui->t.border);
     return clicked_line;
 }
+
+// ---------------------------------------------------------------------------
+// Hexadecimal view
+
+static int64_t imin64(int64_t a, int64_t b) { return a < b ? a : b; }
+static int64_t imax64(int64_t a, int64_t b) { return a > b ? a : b; }
+
+typedef struct {
+    int cell;             // width of a digit
+    int columns, group;
+    int x_hex, x_text;    // where the columns start
+    int width;
+} HexLayout;
+
+static int hex_cell_x(const HexLayout* l, int col) { return l->x_hex + (col * 2 + col / l->group) * l->cell; }
+
+// The byte column at x (clamped); *low: its second digit.
+static int hex_col_at(const HexLayout* l, int x, int in_text, int* low) {
+    *low = 0;
+    if (in_text) return imin(l->columns - 1, imax(0, (x - l->x_text) / imax(1, l->cell)));
+    for (int c = l->columns - 1; c > 0; c--)
+        if (x >= hex_cell_x(l, c) - l->cell / 2) { *low = x >= hex_cell_x(l, c) + l->cell; return c; }
+    *low = x >= hex_cell_x(l, 0) + l->cell;
+    return 0;
+}
+
+int nui_ui_hex_view(NuiUiContext* ui, const char* id_str, NuiUiRect r, int64_t size, NuiUiHexReadFn read,
+                    void* user_data, NuiUiHexState* st, const NuiUiHexViewOpts* opts) {
+    static const NuiUiHexViewOpts none;
+    if (!opts) opts = &none;
+    if (opts->hover) *opts->hover = -1;
+    if (!ui || !read || !st || r.w <= 0 || r.h <= 0) return 0;
+    NuiUiId id = nui_ui_get_id(ui, id_str);
+    NuiFont* f = opts->font ? opts->font : ui->font;
+    int a, d, lh = 16, result = 0;
+    nui_gfx_get_font_metrics(f, &a, &d, &lh);
+    lh = imax(1, lh + 2);
+    if (size < 0) size = 0;
+
+    HexLayout l;
+    l.columns = opts->columns > 0 ? imin(opts->columns, 64) : 16;
+    l.group = opts->group > 0 ? opts->group : 1;
+    l.cell = imax(1, text_w(f, "0000000000000000") / 16);
+    l.x_hex = 8 * l.cell + 24;
+    l.x_text = hex_cell_x(&l, l.columns) + 2 * l.cell;
+    l.width = l.x_text + l.columns * l.cell + 8;
+
+    int64_t rows64 = (size + l.columns - 1) / l.columns;
+    int rows = (int)(rows64 > 0x7FFFFFFF / (lh * 2) ? 0x7FFFFFFF / (lh * 2) : rows64);
+    int sbw = ui->t.scrollbar_width, bar = sbw + 4;
+    int view_h = imax(0, r.h - 2), content_h = rows * lh, vbar = content_h > view_h;
+    int view_w = imax(0, r.w - 2 - (vbar ? bar : 0));
+    int hbar = l.width > view_w;
+    if (hbar) { view_h = imax(0, view_h - bar); vbar = content_h > view_h; view_w = imax(0, r.w - 2 - (vbar ? bar : 0)); }
+    int max_sy = imax(0, content_h - view_h), max_sx = imax(0, l.width - view_w);
+    ScrollSlot* sx_slot = scroll_slot(ui, id ^ 0xC0DE0002u, 1);
+    int sx = imin(max_sx, imax(0, sx_slot->offset)), sy = st->scroll;
+
+    if (nui_ui_mouse_over(ui, r)) {
+        if (ui->hwheel) { sx = imin(max_sx, imax(0, sx - ui->hwheel * 48 / 120)); ui->hwheel = 0; ui->again = 1; }
+        if (ui->wheel) {
+            if (ui->mods & NUI_EVT_MOD_SHIFT) sx = imin(max_sx, imax(0, sx - ui->wheel * 48 / 120));
+            else sy -= ui->wheel * lh * 3 / 120;
+            ui->wheel = 0;
+            ui->again = 1;
+        }
+    }
+    sy = imin(max_sy, imax(0, sy));
+    if (size && st->caret >= size) st->caret = size - 1;
+    if (st->caret < 0) st->caret = 0;
+    if (st->anchor < 0 || st->anchor >= size) st->anchor = st->caret;
+
+    uint32_t back = opts->background ? opts->background : ui->t.panel;
+    if (opts->flat) nui_gfx_fill_rect_blend(ui->win, r.x, r.y, r.w, r.h, back);
+    else nui_gfx_fill_round_rect(ui->win, r.x, r.y, r.w, r.h, ui->t.radius, back);
+
+    // Pointer
+    NuiUiRect area = rect_make(r.x + 1, r.y + 1, view_w, view_h);
+    int hovered = 0, held = 0, x0 = r.x + 1 - sx, y0 = r.y + 1 - sy;
+    nui_ui_interact(ui, id, area, &hovered, &held);
+    if (hovered) ui->cursor = NUI_WSI_CURSOR_IBEAM;
+    int press = ui->pressed && ui->active == id;
+    if (press) {
+        ui->focus = id;
+        ui->focus_kept = 1;
+        ui->caret_t0 = nui_wsi_get_ticks();
+        ui->again = 1;
+    }
+    int mx = ui->mx - x0, my = ui->my - (r.y + 1) + sy;
+    if (size && (press || held)) {
+        if (!press && ui->moved) {
+            int over = ui->my < area.y ? ui->my - area.y : ui->my >= area.y + view_h ? ui->my - (area.y + view_h) + 1 : 0;
+            if (over) { sy = imin(max_sy, imax(0, sy + (over < 0 ? -lh : lh) + over / 2)); ui->again = 1; }
+        }
+        if (press) st->in_text = mx >= l.x_text - l.cell;
+        int low = 0, col = hex_col_at(&l, mx, st->in_text, &low);
+        int row = imin(rows - 1, imax(0, my / lh));
+        int64_t at = (int64_t)row * l.columns + col;
+        if (at >= size) at = size - 1;
+        if (press) {
+            int shift = ui->mods & NUI_EVT_MOD_SHIFT;
+            if (!shift) st->anchor = at;
+            st->selecting = shift != 0;
+            st->caret = at;
+            st->low = shift ? 0 : low;
+            result |= NUI_UI_HEX_MOVED;
+        } else if (at != st->caret) {
+            st->caret = at;
+            st->selecting = 1;
+            st->low = 0;
+            result |= NUI_UI_HEX_MOVED;
+            ui->again = 1;
+        }
+    }
+    if (hovered && opts->hover && size && my >= 0 && my / lh < rows) {
+        int low, in_text = mx >= l.x_text - l.cell;
+        if (mx >= l.x_hex && mx < l.x_text + l.columns * l.cell) {
+            int64_t at = (int64_t)(my / lh) * l.columns + hex_col_at(&l, mx, in_text, &low);
+            if (at < size) *opts->hover = at;
+        }
+    }
+
+    // Keyboard
+    int focused = ui->focus == id, reveal = opts->reveal;
+    if (focused && size) {
+        int64_t page = (int64_t)imax(1, view_h / lh - 1) * l.columns;
+        ui->focus_kept |= !ui->pressed || nui_ui_mouse_over(ui, r);
+        for (int k = 0; k < ui->nkeys; k++) {
+            int key = ui->keys[k] & 0xFFFF, mods = ui->keys[k] >> 16;
+            int ctrl = mods & NUI_EVT_MOD_CTRL, shift = mods & NUI_EVT_MOD_SHIFT;
+            int64_t to = st->caret;
+            int low = 0;
+            if (mods & NUI_EVT_MOD_ALT) continue; // of the application
+            if (ctrl && key == 'A') {
+                st->anchor = 0;
+                st->caret = size - 1;
+                st->selecting = 1;
+                st->low = 0;
+                result |= NUI_UI_HEX_MOVED;
+                ui->again = 1;
+                continue;
+            }
+            switch (key) {
+                case NUI_EVT_KEY_LEFT:
+                    if (!st->in_text && !shift && !ctrl && st->low) break;
+                    to -= ctrl ? 4 : 1;
+                    low = !st->in_text && !shift && !ctrl;
+                    break;
+                case NUI_EVT_KEY_RIGHT:
+                    if (!st->in_text && !shift && !ctrl && !st->low) { low = 1; break; }
+                    to += ctrl ? 4 : 1;
+                    break;
+                case NUI_EVT_KEY_UP:       to -= l.columns; low = st->low; break;
+                case NUI_EVT_KEY_DOWN:     to += l.columns; low = st->low; break;
+                case NUI_EVT_KEY_PAGEUP:   to = to > page ? to - page : to % l.columns; break;
+                case NUI_EVT_KEY_PAGEDOWN: to += page; break;
+                case NUI_EVT_KEY_HOME:     to = ctrl ? 0 : to - to % l.columns; break;
+                case NUI_EVT_KEY_END:      to = ctrl ? size - 1 : to - to % l.columns + l.columns - 1; break;
+                case NUI_EVT_KEY_TAB:      if (!ctrl) { st->in_text = !st->in_text; ui->again = 1; } continue;
+                case NUI_EVT_KEY_ESCAPE:   st->selecting = 0; st->anchor = st->caret; ui->again = 1; result |= NUI_UI_HEX_MOVED; continue;
+                default: continue;
+            }
+            if (to < 0) { to = key == NUI_EVT_KEY_UP ? st->caret : 0; low = 0; }
+            if (to >= size) { to = key == NUI_EVT_KEY_DOWN ? st->caret : size - 1; low = key == NUI_EVT_KEY_RIGHT && !st->in_text && !shift; }
+            if (shift && !st->selecting) st->anchor = st->caret;
+            st->selecting = shift != 0;
+            st->caret = to;
+            if (!shift) st->anchor = to;
+            st->low = low;
+            reveal = 1;
+            ui->caret_t0 = nui_wsi_get_ticks();
+            result |= NUI_UI_HEX_MOVED;
+            ui->again = 1;
+        }
+        for (int i = 0; opts->write_fn && i < ui->text_len; i++) {
+            unsigned char ch = (unsigned char)ui->text_in[i];
+            if (st->in_text) {
+                if (ch < 0x20 || ch == 0x7F) continue;
+                opts->write_fn(st->caret, ch, user_data);
+                if (st->caret + 1 < size) st->caret++;
+            } else {
+                int v = ch >= '0' && ch <= '9' ? ch - '0' : ch >= 'a' && ch <= 'f' ? ch - 'a' + 10 : ch >= 'A' && ch <= 'F' ? ch - 'A' + 10 : -1;
+                uint8_t old = 0;
+                if (v < 0 || !read(st->caret, &old, 1, user_data)) continue;
+                opts->write_fn(st->caret, (uint8_t)(st->low ? (old & 0xF0) | v : (old & 0x0F) | v << 4), user_data);
+                if (!st->low) st->low = 1;
+                else if (st->caret + 1 < size) { st->caret++; st->low = 0; }
+            }
+            st->anchor = st->caret;
+            st->selecting = 0;
+            reveal = 1;
+            ui->caret_t0 = nui_wsi_get_ticks();
+            result |= NUI_UI_HEX_CHANGED | NUI_UI_HEX_MOVED;
+            ui->again = 1;
+        }
+    }
+    if (reveal && size) {
+        int y = (int)(st->caret / l.columns) * lh, old = sy;
+        if (y < sy) sy = opts->reveal ? y - view_h / 3 : y;
+        else if (y + lh > sy + view_h) sy = opts->reveal ? y - view_h / 3 : y + lh - view_h;
+        sy = imin(max_sy, imax(0, sy));
+        int cx = st->in_text ? l.x_text + (int)(st->caret % l.columns) * l.cell : hex_cell_x(&l, (int)(st->caret % l.columns));
+        if (cx - l.cell < sx) sx = imax(0, cx - 2 * l.cell);
+        else if (cx + 3 * l.cell > sx + view_w) sx = imin(max_sx, cx + 3 * l.cell - view_w);
+        if (sy != old) ui->again = 1;
+    }
+    x0 = r.x + 1 - sx;
+    y0 = r.y + 1 - sy;
+
+    // Rows
+    int saved[4];
+    current_clip(ui, saved);
+    NuiUiRect clip = rect_intersect(rect_make(saved[0], saved[1], saved[2], saved[3]), area);
+    int64_t from = imin64(st->anchor, st->caret), to = imax64(st->anchor, st->caret);
+    if (clip.w > 0 && clip.h > 0) {
+        const char* digits = opts->lower_case ? "0123456789abcdef" : "0123456789ABCDEF";
+        nui_gfx_set_clip_rect(ui->win, clip.x, clip.y, clip.w, clip.h);
+        for (int k = sy / lh; k < rows; k++) {
+            int y = y0 + k * lh;
+            if (y >= clip.y + clip.h) break;
+            uint8_t b[64];
+            int64_t at = (int64_t)k * l.columns;
+            int n = (int)read(at, b, (size_t)(size - at < l.columns ? size - at : l.columns), user_data);
+            char s[16];
+            for (int i = 0; i < 8; i++) s[i] = digits[(at >> (28 - 4 * i)) & 15];
+            s[8] = 0;
+            nui_gfx_draw_text_utf8(ui->win, f, x0 + 8, y + 1, s, ui->t.text_dim);
+            for (int c = 0; c < n; c++) {
+                uint32_t text = 0, shade = 0;
+                int64_t o = at + c;
+                int hx = x0 + hex_cell_x(&l, c), tx = x0 + l.x_text + c * l.cell;
+                int joined = (c + 1) % l.group != 0; // the gap after it is of the same group
+                if (opts->color_fn) opts->color_fn(o, &text, &shade, user_data);
+                int selected = st->selecting && o >= from && o <= to;
+                if (selected) shade = ui->t.selection | 0xFF000000u;
+                if (shade) {
+                    int wide = joined || c + 1 == n ? 2 : 3;
+                    if (selected && o == to) wide = 2;
+                    nui_gfx_fill_rect_blend(ui->win, hx, y, wide * l.cell, lh, shade);
+                    nui_gfx_fill_rect_blend(ui->win, tx, y, l.cell, lh, shade);
+                }
+                if (!text) text = b[c] ? ui->t.text : ui->t.text_dim;
+                s[0] = digits[b[c] >> 4];
+                s[1] = digits[b[c] & 15];
+                s[2] = 0;
+                nui_gfx_draw_text_utf8(ui->win, f, hx, y + 1, s, text);
+                s[0] = b[c] >= 0x20 && b[c] < 0x7F ? (char)b[c] : '.';
+                s[1] = 0;
+                nui_gfx_draw_text_utf8(ui->win, f, tx, y + 1, s, b[c] >= 0x20 && b[c] < 0x7F ? text : ui->t.text_dim);
+                if (o == st->caret) {
+                    int on = !focused || ((nui_wsi_get_ticks() - ui->caret_t0) / 530) % 2 == 0;
+                    int cx = hx + (st->low ? l.cell : 0);
+                    uint32_t mark = ui->t.accent;
+                    // The caret under the digit it would write; the same byte marked in the other column.
+                    if (on || st->in_text) nui_gfx_fill_rect(ui->win, st->in_text ? hx : cx, y + lh - 2, st->in_text ? 2 * l.cell : l.cell, 2, mark & 0xFFFFFF);
+                    if (on || !st->in_text) nui_gfx_fill_rect(ui->win, tx, y + lh - 2, l.cell, 2, mark & 0xFFFFFF);
+                }
+            }
+        }
+        nui_gfx_fill_rect_blend(ui->win, x0 + l.x_hex - l.cell, area.y, 1, view_h, ui->t.border);
+        nui_gfx_fill_rect_blend(ui->win, x0 + l.x_text - l.cell, area.y, 1, view_h, ui->t.border);
+    }
+    nui_gfx_set_clip_rect(ui->win, saved[0], saved[1], saved[2], saved[3]);
+
+    if (vbar) scrollbar_impl(ui, id ^ 0x5C5C5C5Cu, rect_make(r.x + 1 + view_w + 2, r.y + 3, sbw, imax(0, view_h - 4)), 1, content_h, view_h, &sy);
+    if (hbar) scrollbar_impl(ui, id ^ 0x5D5D5D5Du, rect_make(r.x + 3, r.y + 1 + view_h + 2, imax(0, view_w - 4), sbw), 0, l.width, view_w, &sx);
+    st->scroll = sy;
+    sx_slot->offset = sx;
+    sx_slot->content_h = l.width;
+    sx_slot->view_h = view_w;
+    if (!opts->flat) nui_gfx_draw_round_rect(ui->win, r.x, r.y, r.w, r.h, ui->t.radius, 1, ui->t.border);
+    return result | (focused ? NUI_UI_HEX_FOCUSED : 0);
+}

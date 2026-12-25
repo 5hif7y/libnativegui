@@ -430,6 +430,40 @@ int nui_ui_code_view(NuiUiContext* ui, const char* id, NuiUiRect r,
                      int line_count, NuiUiCodeGetLineFn get_line, void* user_data,
                      const NuiUiCodeViewOpts* opts);
 
+// Hexadecimal view of up to 2 GB of bytes, which the application keeps:
+// offsets, digits in groups and text, one row per `columns` bytes. Digits
+// typed in the first column, and characters in the text one, overwrite.
+typedef struct {
+    int64_t caret, anchor;  // offsets of bytes; both are part of the selection
+    int selecting;          // 0: only a caret
+    int low;                // the caret is on the second digit
+    int in_text;            // it is in the text column
+    int scroll;             // px
+} NuiUiHexState;
+
+typedef size_t (*NuiUiHexReadFn)(int64_t offset, uint8_t* out, size_t count, void* user_data);
+typedef void (*NuiUiHexWriteFn)(int64_t offset, uint8_t value, void* user_data);
+// Colors of a byte, 0xAARRGGBB; 0 = the usual one.
+typedef void (*NuiUiHexColorFn)(int64_t offset, uint32_t* text, uint32_t* back, void* user_data);
+
+typedef struct {
+    NuiFont* font;             // NULL = regular font
+    int columns;               // bytes per row (0 = 16)
+    int group;                 // digits of this many bytes go together (0 = 1)
+    int lower_case;            // digits
+    uint32_t background;       // 0 = theme panel
+    int flat;                  // fills its rect: no border
+    int reveal;                // scroll the caret into view this frame
+    NuiUiHexWriteFn write_fn;  // NULL = read-only
+    NuiUiHexColorFn color_fn;
+    int64_t* hover;            // the byte under the pointer, or -1
+} NuiUiHexViewOpts;
+
+#define NUI_UI_HEX_MOVED   (1 << 0) // caret or selection
+#define NUI_UI_HEX_CHANGED (1 << 1) // bytes were written
+#define NUI_UI_HEX_FOCUSED (1 << 2) // it has the keyboard (every frame)
+int nui_ui_hex_view(NuiUiContext* ui, const char* id, NuiUiRect r, int64_t size, NuiUiHexReadFn read,
+                    void* user_data, NuiUiHexState* state, const NuiUiHexViewOpts* opts);
 
 #ifdef __cplusplus
 }
