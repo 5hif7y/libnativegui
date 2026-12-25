@@ -79,7 +79,9 @@ static void defer_event(Deferred* d, const NuiEvent* e) {
 typedef int (*DialogFrame)(NuiUiContext* ui, void* ctx, const NuiEvent* key);
 
 // Runs the modal loop of dialog window w. Escape / close -> cancel_value.
-static int run_modal_ex(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void* ctx, int cancel_value, int close_outside) {
+// close_outside: a press outside w cancels too (popup menu). grabbed: w holds
+// the pointer grab, so its button events keep coming whoever has the focus.
+static int run_modal_ex(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void* ctx, int cancel_value, int close_outside, int grabbed) {
     Deferred* d = (Deferred*)calloc(1, sizeof(Deferred));
     int result = DLG_RUNNING;
     int dirty = 1;
@@ -121,6 +123,11 @@ static int run_modal_ex(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void*
         }
         // Keys go to the frame too (Enter, arrows) unless a text field has them.
         if (ev.type == NUI_EVT_TYPE_KEY_DOWN && !nui_ui_text_focused(ui)) key = ev;
+        // Losing the focus makes nui_ui drop the pressed item, because the
+        // release may never arrive. With the pointer grabbed it does arrive:
+        // another application taking the focus between the press and the
+        // release must not lose the click.
+        if (grabbed && ev.type == NUI_EVT_TYPE_FOCUS_LOST) continue;
         nui_ui_handle_event(ui, &ev);
         dirty = 1;
     }
@@ -133,7 +140,7 @@ static int run_modal_ex(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void*
 }
 
 static int run_modal(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void* ctx, int cancel_value) {
-    return run_modal_ex(w, ui, frame, ctx, cancel_value, 0);
+    return run_modal_ex(w, ui, frame, ctx, cancel_value, 0, 0);
 }
 
 /* ---- popup menu ------------------------------------------------------------ *
@@ -228,12 +235,12 @@ int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count) {
         if (XGetWindowAttributes(d, xw, &wa) && wa.map_state == IsViewable) break;
         usleep(10 * 1000);
     }
-    XGrabPointer(d, xw, True, ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
-                 GrabModeAsync, GrabModeAsync, None, None, CurrentTime);
+    int grabbed = XGrabPointer(d, xw, True, ButtonPressMask | ButtonReleaseMask | PointerMotionMask,
+                               GrabModeAsync, GrabModeAsync, None, None, CurrentTime) == GrabSuccess;
     XGrabKeyboard(d, xw, True, GrabModeAsync, GrabModeAsync, CurrentTime);
     NuiUiContext* ui = nui_ui_create(w, font, NULL);
     Popup m = { items, count, -1 };
-    int r = run_modal_ex(w, ui, popup_frame, &m, -1, 1);
+    int r = run_modal_ex(w, ui, popup_frame, &m, -1, 1, grabbed);
     XUngrabKeyboard(d, CurrentTime);
     XUngrabPointer(d, CurrentTime);
     nui_ui_destroy(ui);
