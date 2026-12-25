@@ -20,6 +20,7 @@ int main(void) { printf("X11 only\n"); return 0; }
 #else
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/keysym.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -71,14 +72,29 @@ static void step(const char* name) {
 
 /* ---- the "user": finds a window by title and types into it -------------- */
 
-// The last viewable window with that title in tree order: hidden ones are
-// skipped (the message box measures its text in a hidden window with the
-// same title), and if a window manager gives the frame the same name, the
-// client inside it wins.
+// Only windows of this process: under ctest -j the other dialog test runs on
+// the same display and its dialogs have the same titles ("Confirm"); typing
+// into the other process's dialog left ours open for good. libnativegui
+// sets _NET_WM_PID on its windows.
+static int ours(Display* d, Window w) {
+    Atom type; int fmt; unsigned long n = 0, after; unsigned char* data = NULL;
+    int mine = 0;
+    if (XGetWindowProperty(d, w, XInternAtom(d, "_NET_WM_PID", False), 0, 1, False, XA_CARDINAL,
+                           &type, &fmt, &n, &after, &data) == Success && data) {
+        mine = n == 1 && fmt == 32 && (pid_t)*(long*)data == getpid();
+        XFree(data);
+    }
+    return mine;
+}
+
+// The last viewable window of this process with that title in tree order:
+// hidden ones are skipped (the message box measures its text in a hidden
+// window with the same title), and if a window manager gives the frame the
+// same name, the client inside it wins.
 static void find_by_name_in(Display* d, Window w, const char* name, Window* best) {
     char* wn = NULL;
     if (XFetchName(d, w, &wn) && wn) {
-        if (strcmp(wn, name) == 0) {
+        if (strcmp(wn, name) == 0 && ours(d, w)) {
             XWindowAttributes a;
             if (XGetWindowAttributes(d, w, &a) && a.map_state == IsViewable) *best = w;
         }

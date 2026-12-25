@@ -18,6 +18,7 @@
 #else
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/keysym.h>
 #include <pthread.h>
 #include <sys/stat.h>
@@ -80,12 +81,30 @@ static void pure_tests(void) {
 #ifndef _WIN32
 /* ---- X11: the built-in dialog, typed into by "the user" ------------------- */
 
+// Only windows of this process: under ctest -j the other dialog test runs on
+// the same display and its dialogs have the same titles ("Confirm"); typing
+// into the other process's dialog left ours open for good. libnativegui
+// sets _NET_WM_PID on its windows.
+static int ours(Display* d, Window w) {
+    Atom type; int fmt; unsigned long n = 0, after; unsigned char* data = NULL;
+    int mine = 0;
+    if (XGetWindowProperty(d, w, XInternAtom(d, "_NET_WM_PID", False), 0, 1, False, XA_CARDINAL,
+                           &type, &fmt, &n, &after, &data) == Success && data) {
+        mine = n == 1 && fmt == 32 && (pid_t)*(long*)data == getpid();
+        XFree(data);
+    }
+    return mine;
+}
+
+// The first viewable window of this process with that title (the message
+// box measures its text in a hidden window with the same title).
 static Window find_by_name(Display* d, Window w, const char* name) {
     char* wn = NULL;
     if (XFetchName(d, w, &wn) && wn) {
         int eq = strcmp(wn, name) == 0;
         XFree(wn);
-        if (eq) return w;
+        XWindowAttributes a;
+        if (eq && ours(d, w) && XGetWindowAttributes(d, w, &a) && a.map_state == IsViewable) return w;
     }
     Window root, parent, *kids = NULL;
     unsigned n = 0;
@@ -97,7 +116,7 @@ static Window find_by_name(Display* d, Window w, const char* name) {
 }
 
 static Window wait_window(Display* d, const char* name) {
-    for (int i = 0; i < 100; i++) { // 5 s
+    for (int i = 0; i < 400; i++) { // 20 s, as in nui_wsi_dialog_test: a busy machine needs more than 5
         Window w = find_by_name(d, DefaultRootWindow(d), name);
         if (w) {
             XWindowAttributes a;

@@ -2,6 +2,7 @@
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/keysym.h>
 #ifdef NUI_WSI_X11_SHM
 #include <X11/extensions/XShm.h>
@@ -528,6 +529,25 @@ static void set_title_props(Display* dpy, Window w, const char* title) {
                     8, PropModeReplace, (const unsigned char*)title, (int)strlen(title));
 }
 
+// EWMH: the process that owns the window (_NET_WM_PID, with the
+// WM_CLIENT_MACHINE it is valid on). Window managers use it to offer killing
+// a client that stopped answering; tests use it to tell their own dialogs
+// from those of another process on the same display (they share titles).
+static void set_owner_props(Display* dpy, Window w) {
+    char host[256];
+    if (gethostname(host, sizeof(host)) != 0) return;
+    host[sizeof(host) - 1] = 0;
+    XTextProperty tp;
+    char* list[1] = { host };
+    if (XStringListToTextProperty(list, 1, &tp)) {
+        XSetWMClientMachine(dpy, w, &tp);
+        XFree(tp.value);
+    }
+    long pid = (long)getpid();
+    XChangeProperty(dpy, w, XInternAtom(dpy, "_NET_WM_PID", False), XA_CARDINAL, 32, PropModeReplace,
+                    (const unsigned char*)&pid, 1);
+}
+
 NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     if (window_count >= NUI__WSI_MAX_WINDOWS) {
         fprintf(stderr, "libnativegui: too many windows (%d).\n", NUI__WSI_MAX_WINDOWS);
@@ -565,6 +585,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     XSetWindowBackgroundPixmap(dpy, win, None);
     
     set_title_props(dpy, win, title);
+    set_owner_props(dpy, win);
     
     XSelectInput(
         dpy, win,
