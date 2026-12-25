@@ -37,7 +37,9 @@ This module was imported as **libnativeueis** (`ueis/`, `ueis.h`, `ue_*`,
   - **POSIX terminal** (`NUI_INPUT_SUBSYS_TUI`): raw mode, xterm mouse
     reporting, VT/xterm input parsed by `nui_input_parse_ansi` (also usable
     on its own for a pty or socket), `SIGWINCH` for resizes, `SIGINT` as
-    quit.
+    quit. `SIGTERM`, `SIGHUP` and `SIGQUIT` put the terminal mode back and
+    turn mouse reporting off, then go on to the previous handler or the
+    default action (nui_tui does the same for the alternate screen).
   - POSIX GUI mode has no OS source (libnativegui's X11 loop reads the
     window system): only events pushed with `nui_input_push_event`.
 - Bridge to the event loop (`include/nui_input_evt.h`, target

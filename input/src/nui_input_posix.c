@@ -56,6 +56,27 @@ static int g_in_len = 0;
 static void on_winch(int sig) { (void)sig; g_got_winch = 1; }
 static void on_int(int sig) { (void)sig; g_got_int = 1; }
 
+// SIGTERM, SIGHUP and SIGQUIT end the program without nui_input_quit: the
+// handler turns mouse reporting off and puts the terminal mode back (write()
+// and tcsetattr() are async-signal-safe), restores the previous handler and
+// sends the signal again, so the default action (or an earlier handler,
+// such as nui_tui's) still runs.
+static const int g_fatal_sigs[3] = { SIGTERM, SIGHUP, SIGQUIT };
+static struct sigaction g_old_fatal[3];
+static int g_fatal_installed[3];
+
+static void on_fatal(int sig) {
+    if (g_mouse_on) {
+        static const char off[] = "\033[?1000l\033[?1003l\033[?1015l\033[?1006l";
+        ssize_t r = write(STDOUT_FILENO, off, sizeof(off) - 1);
+        (void)r;
+    }
+    if (g_have_termios) tcsetattr(STDIN_FILENO, TCSAFLUSH, &orig_termios);
+    for (int i = 0; i < 3; i++)
+        if (g_fatal_sigs[i] == sig) sigaction(sig, &g_old_fatal[i], NULL);
+    raise(sig);
+}
+
 static void push_simple(uint32_t type) {
     NuiInputEvent e;
     memset(&e, 0, sizeof(e));
@@ -106,6 +127,13 @@ void nui__input_backend_init(NuiInputSubsystem subsys) {
         sigaction(SIGWINCH, &sa, &g_old_winch);
         sa.sa_handler = on_int;
         sigaction(SIGINT, &sa, &g_old_int);
+        sa.sa_handler = on_fatal;
+        for (int i = 0; i < 3; i++) {
+            struct sigaction old;
+            sigaction(g_fatal_sigs[i], NULL, &old);
+            g_fatal_installed[i] = old.sa_handler != SIG_IGN;   // keep nohup's SIG_IGN
+            if (g_fatal_installed[i]) sigaction(g_fatal_sigs[i], &sa, &g_old_fatal[i]);
+        }
         g_handlers = 1;
         push_resize();              // the starting size, as on Win32
     }
@@ -126,6 +154,13 @@ void nui__input_backend_quit(void) {
         if (g_handlers) {
             sigaction(SIGWINCH, &g_old_winch, NULL);
             sigaction(SIGINT, &g_old_int, NULL);
+            for (int i = 0; i < 3; i++) {
+                struct sigaction cur;
+                sigaction(g_fatal_sigs[i], NULL, &cur);
+                if (g_fatal_installed[i] && cur.sa_handler == on_fatal)
+                    sigaction(g_fatal_sigs[i], &g_old_fatal[i], NULL);
+                g_fatal_installed[i] = 0;
+            }
             g_handlers = 0;
         }
     }
