@@ -283,7 +283,11 @@ char* nui_wsi_get_clipboard_text(NuiWindow* win) {
  * AppIndicator extension, WSLg) nor a StatusNotifierWatcher: NULL, as
  * documented. Clicks become NUI_EVT_TYPE_TRAY on the owner:
  * left release = CLICK (DOUBLE_CLICK when it is the second within 400 ms),
- * right release = RIGHT_CLICK. The tooltip goes to the window's WM_NAME. */
+ * right release = RIGHT_CLICK. The tooltip goes to the window's WM_NAME.
+ *
+ * Menu (nui_wsi_set_tray_menu): a right release (XEmbed) or a ContextMenu
+ * call (SNI) only marks the icon; nui__wsi_x11_tray_dispatch, from the event
+ * loop, opens the popup and queues NUI_EVT_TRAY_MENU. */
 
 struct NuiTrayIcon {
     NuiSniItem* sni;    // StatusNotifierItem; the XEmbed fields below are unused then
@@ -294,6 +298,9 @@ struct NuiTrayIcon {
     int size_w, size_h;
     uint32_t* pixels; int img_w, img_h; // copy of the icon (ARGB)
     uint64_t last_click;
+    NuiMenuItem* menu;  // nui_wsi_set_tray_menu (one block, nui__wsi_menu_copy)
+    int menu_n;
+    int menu_asked;     // a right click asked for the menu
     struct NuiTrayIcon* next;
 };
 
@@ -341,7 +348,7 @@ static void tray_draw(struct NuiTrayIcon* t) {
 
 static int tray_hook(XEvent* xev) {
     for (struct NuiTrayIcon* t = trays; t; t = t->next) {
-        if (xev->xany.window != t->w) continue;
+        if (t->sni || xev->xany.window != t->w) continue;
         switch (xev->type) {
             case Expose:
                 if (xev->xexpose.count == 0) tray_draw(t);
@@ -360,7 +367,8 @@ static int tray_hook(XEvent* xev) {
                     action = (t->last_click && now - t->last_click <= 400) ? NUI_EVT_TRAY_DOUBLE_CLICK : NUI_EVT_TRAY_CLICK;
                     t->last_click = action == NUI_EVT_TRAY_DOUBLE_CLICK ? 0 : now;
                 } else if (xev->xbutton.button == 3) {
-                    action = NUI_EVT_TRAY_RIGHT_CLICK;
+                    if (t->menu_n > 0) t->menu_asked = 1;
+                    else action = NUI_EVT_TRAY_RIGHT_CLICK;
                 }
                 if (action) {
                     NuiEvent ev;
@@ -393,11 +401,15 @@ static void tray_set_pixels(struct NuiTrayIcon* t, NuiImage* icon) {
     t->img_h = icon->h;
 }
 
-static NuiTrayIcon* sni_tray(NuiSniItem* sni) {
+static NuiTrayIcon* sni_tray(NuiSniItem* sni, NuiWindow* owner, int id) {
     if (!sni) return NULL;
     struct NuiTrayIcon* t = (struct NuiTrayIcon*)calloc(1, sizeof(*t));
     if (!t) { nui__wsi_x11_sni_destroy(sni); return NULL; }
     t->sni = sni;
+    t->owner = owner;
+    t->id = id;
+    t->next = trays;
+    trays = t;
     return t;
 }
 
@@ -409,9 +421,9 @@ NuiTrayIcon* nui_wsi_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, 
     int sni_ok = !only || strcmp(only, "xembed") != 0;
     int xembed_ok = !only || strcmp(only, "sni") != 0;
     NuiTrayIcon* t = NULL;
-    if (sni_ok) t = sni_tray(nui__wsi_x11_sni_create(owner, id, icon, tooltip_utf8, 1));
+    if (sni_ok) t = sni_tray(nui__wsi_x11_sni_create(owner, id, icon, tooltip_utf8, 1), owner, id);
     if (!t && xembed_ok) t = xembed_create_tray_icon(owner, id, icon, tooltip_utf8);
-    if (!t && sni_ok) t = sni_tray(nui__wsi_x11_sni_create(owner, id, icon, tooltip_utf8, 0));
+    if (!t && sni_ok) t = sni_tray(nui__wsi_x11_sni_create(owner, id, icon, tooltip_utf8, 0), owner, id);
     return t;
 }
 
@@ -478,14 +490,61 @@ void nui_wsi_set_tray_tooltip(NuiTrayIcon* tray, const char* tooltip_utf8) {
 
 void nui_wsi_destroy_tray_icon(NuiTrayIcon* tray) {
     if (!tray) return;
-    if (tray->sni) { nui__wsi_x11_sni_destroy(tray->sni); free(tray); return; }
     for (struct NuiTrayIcon** p = &trays; *p; p = &(*p)->next) {
         if (*p == tray) { *p = tray->next; break; }
     }
-    XDestroyWindow(tray->dpy, tray->w);
-    XFlush(tray->dpy);
+    if (tray->sni) {
+        nui__wsi_x11_sni_destroy(tray->sni);
+    } else {
+        XDestroyWindow(tray->dpy, tray->w);
+        XFlush(tray->dpy);
+    }
     free(tray->pixels);
+    free(tray->menu);
     free(tray);
+}
+
+int nui_wsi_set_tray_menu(NuiTrayIcon* tray, const NuiMenuItem* items, int count) {
+    if (!tray) return 0;
+    if (!items || count <= 0) { items = NULL; count = 0; }
+    NuiMenuItem* copy = items ? nui__wsi_menu_copy(items, count) : NULL;
+    if (items && !copy) return 0;
+    if (tray->sni && !nui__wsi_x11_sni_set_menu(tray->sni, copy, count)) { free(copy); return 0; }
+    free(tray->menu);
+    tray->menu = copy;
+    tray->menu_n = count;
+    return 1;
+}
+
+void nui__wsi_x11_tray_dispatch(void) {
+    // The popup's modal loop comes back here through the event loop.
+    static int busy = 0;
+    if (busy) return;
+    for (struct NuiTrayIcon* t = trays; t; t = t->next) {
+        if (t->sni && nui__wsi_x11_sni_take_context_menu(t->sni)) t->menu_asked = 1;
+        if (!t->menu_asked) continue;
+        t->menu_asked = 0;
+        if (t->menu_n <= 0) continue;
+        busy = 1;
+        int r = nui__wsi_popup_menu(t->owner, t->menu, t->menu_n, 1);
+        busy = 0;
+        if (r >= 0) {
+            NuiEvent ev;
+            memset(&ev, 0, sizeof(ev));
+            ev.type = NUI_EVT_TYPE_TRAY;
+            ev.window = t->owner;
+            ev.tray.id = t->id;
+            ev.tray.action = NUI_EVT_TRAY_MENU;
+            ev.tray.item = t->menu[r].id;
+            nui__wsi_x11_push_event(ev);
+        }
+        // Right clicks made while it was open do not open another one.
+        for (struct NuiTrayIcon* o = trays; o; o = o->next) {
+            o->menu_asked = 0;
+            if (o->sni) nui__wsi_x11_sni_take_context_menu(o->sni);
+        }
+        break;
+    }
 }
 
 /* ---- window extras -------------------------------------------------------------------- */

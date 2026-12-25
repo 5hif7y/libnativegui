@@ -492,10 +492,17 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
                 case WM_RBUTTONUP:     action = NUI_EVT_TRAY_RIGHT_CLICK; break;
                 case WM_LBUTTONDBLCLK: action = NUI_EVT_TRAY_DOUBLE_CLICK; break;
             }
+            // With a menu (nui_wsi_set_tray_menu) the right click opens it here.
+            int item = 0;
+            if (action == NUI_EVT_TRAY_RIGHT_CLICK) {
+                int r = nui__wsi_win32_tray_menu(win, (int)wParam, &item);
+                if (r) action = r == 2 ? NUI_EVT_TRAY_MENU : 0;
+            }
             if (action) {
                 NuiEvent ev;
                 memset(&ev, 0, sizeof(ev));
                 ev.type = NUI_EVT_TYPE_TRAY;
+                ev.tray.item = item;
                 ev.tray.action = action;
                 ev.tray.id = (int)wParam;
                 push_event(ev);

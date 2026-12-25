@@ -139,15 +139,25 @@ static int run_modal(NuiWindow* w, NuiUiContext* ui, DialogFrame frame, void* ct
 /* ---- popup menu ------------------------------------------------------------ *
  * nui_wsi_show_popup_menu: an override-redirect window at the pointer with the
  * pointer and keyboard grabbed; click an item, or Up/Down + Enter; Esc or a
- * click outside = -1. NULL or "" items are separators (as on Win32). */
+ * click outside = -1. NULL or "" items are separators (as on Win32).
+ * nui__wsi_popup_menu is the same with disabled (greyed, skipped by the
+ * arrows, a click does nothing) and checked items, for the tray menus. */
 
 #define MENU_ITEM_H 28
 #define MENU_SEP_H  9
 #define MENU_PAD    4
+#define MENU_CHECK_W 20 // column of the check marks, only when an item has one
 
-typedef struct { const char** items; int count; int hot; } Popup;
+typedef struct { const NuiMenuItem* items; int count; int hot; } Popup;
 
-static int menu_is_sep(const Popup* m, int i) { return !m->items[i] || !m->items[i][0]; }
+static int menu_is_sep(const Popup* m, int i) { return !m->items[i].label || !m->items[i].label[0]; }
+static int menu_is_off(const Popup* m, int i) { return (m->items[i].flags & NUI_WSI_MENU_DISABLED) != 0; }
+
+// Width of the check mark column: 0 when no item is checked.
+static int menu_check_w(const NuiMenuItem* items, int count) {
+    for (int i = 0; i < count; i++) if (items[i].flags & NUI_WSI_MENU_CHECKED) return MENU_CHECK_W;
+    return 0;
+}
 
 static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     Popup* m = (Popup*)ctx;
@@ -159,10 +169,10 @@ static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
         else if (k == NUI_EVT_KEY_UP) step = -1;
         else if (k == NUI_EVT_KEY_ENTER && m->hot >= 0) return m->hot;
         if (step) {
-            int i = m->hot;
+            int i = m->hot < 0 && step < 0 ? 0 : m->hot; // Up with nothing chosen: the last one
             for (int n = 0; n < m->count; n++) {
                 i = (i + step + m->count) % m->count;
-                if (!menu_is_sep(m, i)) { m->hot = i; break; }
+                if (!menu_is_sep(m, i) && !menu_is_off(m, i)) { m->hot = i; break; }
             }
         }
     }
@@ -170,7 +180,7 @@ static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
     nui_wsi_get_window_size(win, &ww, &wh);
     nui_gfx_fill_rect(win, 0, 0, ww, wh, t->panel & 0xFFFFFF);
     nui_gfx_draw_round_rect(win, 0, 0, ww, wh, 0, 1, t->border);
-    int y = MENU_PAD;
+    int y = MENU_PAD, check_w = menu_check_w(m->items, m->count);
     for (int i = 0; i < m->count; i++) {
         if (menu_is_sep(m, i)) {
             nui_gfx_fill_rect(win, 8, y + MENU_SEP_H / 2, ww - 16, 1, t->border & 0xFFFFFF);
@@ -182,26 +192,63 @@ static int popup_frame(NuiUiContext* ui, void* ctx, const NuiEvent* key) {
         nui_ui_push_id_int(ui, i);
         int clicked = nui_ui_interact(ui, nui_ui_get_id(ui, "item"), r, &hov, &held);
         nui_ui_pop_id(ui);
-        if (hov) m->hot = i;
+        if (hov) m->hot = menu_is_off(m, i) ? -1 : i;
         if (i == m->hot) nui_gfx_fill_round_rect(win, r.x, r.y, r.w, r.h, 4, t->accent);
-        nui_ui_draw_text(ui, (NuiUiRect){ r.x + 10, r.y, r.w - 20, r.h }, m->items[i], NULL,
-                      i == m->hot ? t->accent_text : t->text, NUI_UI_ALIGN_LEFT);
-        if (clicked) return i;
+        uint32_t color = i == m->hot ? t->accent_text : menu_is_off(m, i) ? t->text_dim : t->text;
+        if (m->items[i].flags & NUI_WSI_MENU_CHECKED) {
+            int cx = r.x + 9, cy = r.y + r.h / 2;
+            for (int k = 0; k < 2; k++) {
+                nui_gfx_draw_line(win, cx, cy + k, cx + 3, cy + 3 + k, color & 0xFFFFFF);
+                nui_gfx_draw_line(win, cx + 3, cy + 3 + k, cx + 9, cy - 3 + k, color & 0xFFFFFF);
+            }
+        }
+        nui_ui_draw_text(ui, (NuiUiRect){ r.x + 10 + check_w, r.y, r.w - 20 - check_w, r.h }, m->items[i].label, NULL,
+                      color, NUI_UI_ALIGN_LEFT);
+        if (clicked && !menu_is_off(m, i)) return i;
         y += MENU_ITEM_H;
     }
     return DLG_RUNNING;
 }
 
+static nui__wsi_popup_hook popup_hook = NULL;
+
+void nui__wsi_set_popup_hook(nui__wsi_popup_hook hook) { popup_hook = hook; }
+
 int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count) {
-    (void)owner;
     if (!items || count <= 0) return -1;
+    NuiMenuItem* m = (NuiMenuItem*)calloc((size_t)count, sizeof(NuiMenuItem));
+    if (!m) return -1;
+    for (int i = 0; i < count; i++) m[i].label = items[i];
+    int r = nui__wsi_popup_menu(owner, m, count, 0);
+    free(m);
+    return r;
+}
+
+static int popup_run(const NuiMenuItem* items, int count);
+
+int nui__wsi_popup_menu(NuiWindow* owner, const NuiMenuItem* items, int count, int literal) {
+    (void)owner; (void)literal;
+    if (!items || count <= 0) return -1;
+    if (popup_hook) return popup_hook(NULL, items, count);
+    // One at a time: a panel can ask for the tray menu (ContextMenu over
+    // D-Bus) while another popup has the grabs.
+    static int open = 0;
+    if (open) return -1;
+    open = 1;
+    int r = popup_run(items, count);
+    open = 0;
+    return r;
+}
+
+static int popup_run(const NuiMenuItem* items, int count) {
     NuiFont* font = dialog_font(15.0f);
     if (!font) { fprintf(stderr, "nui_wsi_show_popup_menu: no font (set NUI_FONT)\n"); return -1; }
-    int width = 120, height = 2 * MENU_PAD;
+    int width = 120, height = 2 * MENU_PAD, check_w = menu_check_w(items, count);
     for (int i = 0; i < count; i++) {
-        if (!items[i] || !items[i][0]) { height += MENU_SEP_H; continue; }
+        if (!items[i].label || !items[i].label[0]) { height += MENU_SEP_H; continue; }
         int tw = 0, th = 0;
-        nui_gfx_measure_text_utf8(font, items[i], &tw, &th);
+        nui_gfx_measure_text_utf8(font, items[i].label, &tw, &th);
+        tw += check_w;
         if (tw + 2 * MENU_PAD + 24 > width) width = tw + 2 * MENU_PAD + 24;
         height += MENU_ITEM_H;
     }

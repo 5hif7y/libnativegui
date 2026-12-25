@@ -1,6 +1,8 @@
 #ifndef NUI_INTERNAL_H
 #define NUI_INTERNAL_H
 
+#include <stdlib.h>
+#include <string.h>
 #include "nui.h"
 
 // Define NuiWindow internally to be shared by backends
@@ -36,6 +38,34 @@ struct NuiWindow {
     volatile long wakeup_pending;  // a nui_evt_wakeup is on its way (atomic access only)
 };
 
+// Tray menus (nui_wsi_set_tray_menu). Copy of items in one block (labels
+// included, separators as ""): free() releases it. NULL if out of memory.
+static inline NuiMenuItem* nui__wsi_menu_copy(const NuiMenuItem* items, int count) {
+    size_t bytes = (size_t)count * sizeof(NuiMenuItem);
+    for (int i = 0; i < count; i++) bytes += (items[i].label ? strlen(items[i].label) : 0) + 1;
+    NuiMenuItem* copy = (NuiMenuItem*)malloc(bytes);
+    if (!copy) return NULL;
+    char* text = (char*)(copy + count);
+    for (int i = 0; i < count; i++) {
+        const char* label = items[i].label ? items[i].label : "";
+        size_t n = strlen(label) + 1;
+        memcpy(text, label, n);
+        copy[i] = items[i];
+        copy[i].label = text;
+        text += n;
+    }
+    return copy;
+}
+// Shows items at the pointer and blocks; returns the chosen index or -1.
+// literal: '&' in a label is a plain character (Win32 makes it a mnemonic
+// otherwise, as nui_wsi_show_popup_menu always did; no effect on X11).
+int nui__wsi_popup_menu(NuiWindow* owner, const NuiMenuItem* items, int count, int literal);
+// Tests, to check a tray menu without showing one: replaces the part of
+// nui__wsi_popup_menu that shows the menu (NULL = the real one). native is
+// the filled HMENU on Win32, NULL on X11; returns the index to choose or -1.
+typedef int (*nui__wsi_popup_hook)(void* native, const NuiMenuItem* items, int count);
+void nui__wsi_set_popup_hook(nui__wsi_popup_hook hook);
+
 #ifndef _WIN32
 // X11: queues an event (ev.window must be set), e.g. from a modal loop.
 void nui__wsi_x11_push_event(NuiEvent ev);
@@ -51,6 +81,11 @@ void nui__wsi_x11_add_event_hook(nui__wsi_x11_event_hook hook);
 typedef int (*nui__wsi_x11_source_fds)(int* fds, int max);
 typedef void (*nui__wsi_x11_source_dispatch)(void);
 void nui__wsi_x11_add_source(nui__wsi_x11_source_fds fds, nui__wsi_x11_source_dispatch dispatch);
+// X11: opens the tray menus asked for by a right click (XEmbed) or by
+// ContextMenu (D-Bus) since the last call. Runs from the event loop after
+// the X events and the sources: a menu is a modal loop, which must not nest
+// in process_xevent or in a libdbus dispatch.
+void nui__wsi_x11_tray_dispatch(void);
 // X11: StatusNotifierItem tray icon (nui_wsi_x11_sni.c), used by the tray
 // functions in nui_wsi_x11_ext.c. create returns NULL when libdbus-1 cannot
 // be loaded, there is no session bus, no org.kde.StatusNotifierWatcher, the
@@ -60,6 +95,13 @@ NuiSniItem* nui__wsi_x11_sni_create(NuiWindow* owner, int id, NuiImage* icon, co
 void nui__wsi_x11_sni_set_icon(NuiSniItem* item, NuiImage* icon);
 void nui__wsi_x11_sni_set_tooltip(NuiSniItem* item, const char* tooltip_utf8);
 void nui__wsi_x11_sni_destroy(NuiSniItem* item);
+// Exports items as the item's com.canonical.dbusmenu (count 0: no menu).
+// The item keeps the pointer; the caller frees the previous items after the
+// call and these after the next one (or after destroy).
+int nui__wsi_x11_sni_set_menu(NuiSniItem* item, const NuiMenuItem* items, int count);
+// Returns 1 once for each ContextMenu call received since the last one,
+// while the item has a menu.
+int nui__wsi_x11_sni_take_context_menu(NuiSniItem* item);
 #endif
 
 #ifdef _WIN32
@@ -68,6 +110,14 @@ void nui__wsi_x11_sni_destroy(NuiSniItem* item);
 #define NUI__WSI_WM_TRAY       (0x8000 + 2)
 // COPYDATASTRUCT.dwData of a nui_wsi_send_to_instance message ("NUI1").
 #define NUI__INSTANCE_MAGIC    0x3149554Eu
+// Tray icon id of win got a right click: shows its menu. Returns 0 if it
+// has no menu, 1 if the menu was closed, 2 if an item was chosen (*item =
+// its id). (nui_wsi_win32_ext.c, called by the window procedure)
+int nui__wsi_win32_tray_menu(NuiWindow* win, int id, int* item);
+// Tests: replaces Shell_NotifyIconW, so no icon reaches the notification
+// area. data is the NOTIFYICONDATAW; returns nonzero for success. NULL = real.
+typedef int (*nui__wsi_win32_notify_hook)(unsigned long message, void* data);
+void nui__wsi_win32_set_notify_hook(nui__wsi_win32_notify_hook hook);
 #endif
 
 // Effective drawing bounds [x1, x2) x [y1, y2): the window, intersected

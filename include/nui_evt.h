@@ -70,6 +70,7 @@ typedef enum {
 #define NUI_EVT_TRAY_CLICK        1
 #define NUI_EVT_TRAY_RIGHT_CLICK  2
 #define NUI_EVT_TRAY_DOUBLE_CLICK 3
+#define NUI_EVT_TRAY_MENU         4 // an item of nui_wsi_set_tray_menu was chosen (tray.item)
 
 // Event Structure
 typedef struct {
@@ -119,6 +120,7 @@ typedef struct {
         struct {
             int action; // NUI_EVT_TRAY_*
             int id;     // the id given to nui_wsi_create_tray_icon
+            int item;   // NUI_EVT_TRAY_MENU: NuiMenuItem.id of the chosen item; else 0
         } tray;
         struct {
             char* text; // UTF-8, NUL-terminated; the receiver frees it with nui_wsi_free
