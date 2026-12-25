@@ -163,11 +163,44 @@ static void type_text(Display* d, Window w, const char* s) {
     }
 }
 
+// Waits for an event of type on w (own connection), up to ms.
+static int next_typed(Display* d, Window w, int type, XEvent* e, int ms) {
+    for (int i = 0; i < ms / 5; i++) {
+        if (XCheckTypedWindowEvent(d, w, type, e)) return 1;
+        usleep(5 * 1000);
+    }
+    return 0;
+}
+
 typedef struct { const char* title; const char* text; KeySym final_key;
                  const char* confirm_title; KeySym confirm_key; int ok; KeySym then_key;
-                 KeySym keys[8]; int click_x, click_y; } Script;
+                 KeySym keys[8]; int click_x, click_y;
+                 int steal_focus; int stolen; } Script; // steal_focus: another window takes it in mid click
 
-static void send_click(Display* d, Window w, int x, int y) {
+// Gives the focus to a window of this connection once w has it. The server
+// handles one client's requests in order, so w's FocusOut always comes
+// before whatever this connection sends next (the button release).
+static int steal_focus(Display* d, Window w) {
+    Window f = 0;
+    int rev;
+    for (int i = 0; i < 1000 && f != w; i++) {
+        if (i) usleep(5 * 1000);
+        XGetInputFocus(d, &f, &rev);
+    }
+    if (f != w) return 0;
+    Window thief = XCreateSimpleWindow(d, DefaultRootWindow(d), 600, 600, 50, 50, 0, 0, 0);
+    XSelectInput(d, thief, StructureNotifyMask);
+    XMapWindow(d, thief);
+    XEvent e;
+    if (!next_typed(d, thief, MapNotify, &e, 5000)) return 0;
+    XSetInputFocus(d, thief, RevertToParent, CurrentTime);
+    XGetInputFocus(d, &f, &rev);
+    return f == thief;
+}
+
+// Returns 0 only if steal is set and the focus could not be taken.
+static int send_click(Display* d, Window w, int x, int y, int steal) {
+    int ok = 1;
     XEvent e;
     memset(&e, 0, sizeof(e));
     e.xbutton.type = ButtonPress;
@@ -180,10 +213,12 @@ static void send_click(Display* d, Window w, int x, int y) {
     XSendEvent(d, w, True, ButtonPressMask, &e);
     XFlush(d);
     usleep(60 * 1000);
+    if (steal) ok = steal_focus(d, w);
     e.xbutton.type = ButtonRelease;
     XSendEvent(d, w, True, ButtonReleaseMask, &e);
     XFlush(d);
     usleep(30 * 1000);
+    return ok;
 }
 
 static void* user(void* p) {
@@ -195,7 +230,7 @@ static void* user(void* p) {
     if (w) {
         if (sc->text) type_text(d, w, sc->text);
         for (int i = 0; i < 8 && sc->keys[i]; i++) { send_key(d, w, sc->keys[i], 0); usleep(90 * 1000); }
-        if (sc->click_y) send_click(d, w, sc->click_x, sc->click_y);
+        if (sc->click_y) sc->stolen = send_click(d, w, sc->click_x, sc->click_y, sc->steal_focus) && sc->steal_focus;
         if (sc->final_key) send_key(d, w, sc->final_key, 0);
         if (sc->then_key) { usleep(300 * 1000); send_key(d, w, sc->then_key, 0); }
         if (sc->confirm_title) {
@@ -219,15 +254,6 @@ static pthread_t start_user(Script* sc) {
 /* ---- another X client: clipboard owner / reader, fake tray manager ------- */
 
 static Atom atom(Display* d, const char* n) { return XInternAtom(d, n, False); }
-
-// Waits for an event of type on w (own connection), up to ms.
-static int next_typed(Display* d, Window w, int type, XEvent* e, int ms) {
-    for (int i = 0; i < ms / 5; i++) {
-        if (XCheckTypedWindowEvent(d, w, type, e)) return 1;
-        usleep(5 * 1000);
-    }
-    return 0;
-}
 
 typedef struct { const char* text; size_t len; int incr; int served; int ready; Window want; } ClipOwner;
 
@@ -377,7 +403,7 @@ static void desktop_tests(NuiWindow* main_w) {
     static const char* items[] = { "Open", "", "Pause", "Quit" };
     {
         step("popup menu: Down, Down, Enter");
-        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0 };
+        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0, 0, 0 };
         pthread_t tk = start_user(&k);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(tk, NULL);
@@ -386,16 +412,28 @@ static void desktop_tests(NuiWindow* main_w) {
     {
         // Click on "Quit": pad 4 + item 28 + separator 9 + item 28 + half an item.
         step("popup menu: click");
-        Script c = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14 };
+        Script c = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14, 0, 0 };
         pthread_t tc = start_user(&c);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(tc, NULL);
         CHECK(c.ok && r == 3, "popup: click on the 4th item -> 3 (%d)", r);
     }
+    {
+        // Another window takes the focus between the press and the release:
+        // the popup holds the pointer grab, so the click still counts. If it
+        // is lost, final_key (Escape) closes the popup and r is -1.
+        step("popup menu: click while another window takes the focus");
+        Script c = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14, 1, 0 };
+        pthread_t tc = start_user(&c);
+        int r = nui_wsi_show_popup_menu(main_w, items, 4);
+        pthread_join(tc, NULL);
+        CHECK(c.ok && c.stolen, "the other window took the focus in mid click");
+        CHECK(r == 3, "popup: focus lost in mid click, still -> 3 (%d)", r);
+    }
     pthread_t t;
     {
         step("popup menu: Escape");
-        Script esc = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 0, 0 };
+        Script esc = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 0, 0, 0, 0 };
         t = start_user(&esc);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(t, NULL);
