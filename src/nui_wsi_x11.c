@@ -315,14 +315,24 @@ static void process_xevent_for(XEvent* xev) {
                 case XK_Return:
                 case XK_KP_Enter:  keycode = NUI_EVT_KEY_ENTER; break;
                 case XK_Escape:    keycode = NUI_EVT_KEY_ESCAPE; break;
+                // The keypad with Num Lock off sends its own keysyms for the same keys.
+                case XK_KP_Left:
                 case XK_Left:      keycode = NUI_EVT_KEY_LEFT; break;
+                case XK_KP_Up:
                 case XK_Up:        keycode = NUI_EVT_KEY_UP; break;
+                case XK_KP_Right:
                 case XK_Right:     keycode = NUI_EVT_KEY_RIGHT; break;
+                case XK_KP_Down:
                 case XK_Down:      keycode = NUI_EVT_KEY_DOWN; break;
+                case XK_KP_Delete:
                 case XK_Delete:    keycode = NUI_EVT_KEY_DELETE; break;
+                case XK_KP_Home:
                 case XK_Home:      keycode = NUI_EVT_KEY_HOME; break;
+                case XK_KP_End:
                 case XK_End:       keycode = NUI_EVT_KEY_END; break;
+                case XK_KP_Page_Up:
                 case XK_Page_Up:   keycode = NUI_EVT_KEY_PAGEUP; break;
+                case XK_KP_Page_Down:
                 case XK_Page_Down: keycode = NUI_EVT_KEY_PAGEDOWN; break;
                 default:
                     if (keysym >= XK_F1 && keysym <= XK_F12) keycode = NUI_EVT_KEY_F1 + (int)(keysym - XK_F1);

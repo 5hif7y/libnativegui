@@ -383,6 +383,28 @@ int main(int argc, char** argv) {
     }
     put_key(w, XK_Return, 0);
     CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == NUI_EVT_KEY_ENTER && !nui_evt_poll(&ev), "enter is a key, not text");
+    // Keypad: with Num Lock off its keys are the navigation keys; with it on
+    // (Mod2) they type digits.
+    {
+        static const struct { KeySym sym; int key; const char* name; } kp[] = {
+            { XK_KP_Home, NUI_EVT_KEY_HOME, "Home" }, { XK_KP_End, NUI_EVT_KEY_END, "End" },
+            { XK_KP_Left, NUI_EVT_KEY_LEFT, "Left" }, { XK_KP_Right, NUI_EVT_KEY_RIGHT, "Right" },
+            { XK_KP_Up, NUI_EVT_KEY_UP, "Up" }, { XK_KP_Down, NUI_EVT_KEY_DOWN, "Down" },
+            { XK_KP_Page_Up, NUI_EVT_KEY_PAGEUP, "Page_Up" }, { XK_KP_Page_Down, NUI_EVT_KEY_PAGEDOWN, "Page_Down" },
+            { XK_KP_Delete, NUI_EVT_KEY_DELETE, "Delete" }
+        };
+        for (int i = 0; i < (int)(sizeof(kp) / sizeof(kp[0])); i++) {
+            if (!put_key(w, kp[i].sym, 0)) { printf("skip: no KP_%s in this keymap\n", kp[i].name); continue; }
+            int ok = nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == kp[i].key;
+            CHECK(ok, "KP_%s -> navigation key (got type %d, 0x%X)", kp[i].name, ev.type, ev.key.keycode);
+            CHECK(!nui_evt_poll(&ev), "KP_%s types no text", kp[i].name);
+        }
+        if (put_key(w, XK_KP_Home, Mod2Mask)) {
+            wchar_t digit = 0;
+            while (nui_evt_poll(&ev)) if (ev.type == NUI_EVT_TYPE_TEXT_INPUT) digit = ev.text.character;
+            CHECK(digit == L'7', "keypad 7 with Num Lock types '7' (U+%04X)", (unsigned)digit);
+        }
+    }
 
     /* clipboard round trip (CLIPBOARD selection; other apps: nui_wsi_dialog_test) */
     {
