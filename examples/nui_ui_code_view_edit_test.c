@@ -242,7 +242,12 @@ int main(void) {
     CHECK(marks_asked > 0 && marks_asked < 100, "marks are asked for visible lines");
     int w, h, red = 0;
     const uint32_t* px = nui_wsi_get_backbuffer(c, &w, &h);
-    for (int x = x_of(2, 8); x < x_of(2, 13); x++) red += (px[(y_of(2) - st.line_height / 2) * w + x] & 0xFFFFFFu) == 0xFF0000u;
+    // (the row with the least ink: glyphs may reach the first one, it depends on the font)
+    for (int y = y_of(2) - st.line_height / 2, y1 = y + st.line_height; y < y1; y++) {
+        int n = 0;
+        for (int x = x_of(2, 8); x < x_of(2, 13); x++) n += (px[y * w + x] & 0xFFFFFFu) == 0xFF0000u;
+        if (n > red) red = n;
+    }
     CHECK(red >= x_of(2, 13) - x_of(2, 8) - 2, "a mark is painted under its text");
 
     nui_ui_destroy(ui);
