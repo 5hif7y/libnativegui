@@ -2427,7 +2427,25 @@ static size_t ta_vertical(NuiUiContext* ui, const NuiGapBuf* b, int dl) {
     return ta_start(ui, nk) + (size_t)ta_hit(ui->font, line, n, ui->ta_px);
 }
 
-int nui_ui_text_area(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf) {
+static int text_area(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf, const NuiUiTextAreaOpts* opts);
+
+int nui_ui_text_area(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf) { return text_area(ui, id_str, buf, NULL); }
+
+int nui_ui_text_area_ex(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf, const NuiUiTextAreaOpts* opts) {
+    // The text of the area is measured and drawn with ui->font.
+    NuiFont* font = ui->font;
+    int line_h = ui->line_h, a, d;
+    if (opts && opts->font) {
+        ui->font = opts->font;
+        nui_gfx_get_font_metrics(ui->font, &a, &d, &ui->line_h);
+    }
+    int result = text_area(ui, id_str, buf, opts);
+    ui->font = font;
+    ui->line_h = line_h;
+    return result;
+}
+
+static int text_area(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf, const NuiUiTextAreaOpts* opts) {
     NuiUiRect r = nui_ui_next_rect(ui);
     if (!buf) return 0;
     NuiUiId id = nui_ui_get_id(ui, id_str);
@@ -2467,6 +2485,19 @@ int nui_ui_text_area(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf) {
     if (bar) scrollbar_impl(ui, id ^ 0x5C5C5C5Cu, track, 1, s->content_h, s->view_h, &s->offset);
 
     int hovered, held, keep_visible = 0;
+    if (opts && opts->select) {
+        size_t len = nui_gapbuf_length(buf);
+        ui->focus = ui->ta_owner = id;
+        ui->focus_kept = 1;
+        focused = 1;
+        ui->ta_anchor = opts->select_from < len ? opts->select_from : len;
+        ui->ta_caret = opts->select_to < len ? opts->select_to : len;
+        ui->ta_px = -1;
+        ui->text_scroll = 0;
+        ui->caret_t0 = nui_wsi_get_ticks();
+        keep_visible = 1;
+        ui->again = 1;
+    }
     nui_ui_interact(ui, id, r, &hovered, &held);
     if (hovered && !(bar && rect_contains(track, ui->mx, ui->my))) ui->cursor = NUI_WSI_CURSOR_IBEAM;
     if (ui->pressed && ui->active == id) {

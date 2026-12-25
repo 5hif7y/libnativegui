@@ -319,6 +319,14 @@ void nui_ui_end_table(NuiUiContext* ui);
 // Enter, Tab (4 spaces), wheel and scrollbar. No word wrap: long lines
 // scroll horizontally with the caret. Returns NUI_UI_TEXT_CHANGED when edited.
 int nui_ui_text_area(NuiUiContext* ui, const char* id, NuiGapBuf* buf);
+// The same with its own font, and a selection made by the program this frame:
+// it gets the keyboard and the caret is scrolled into view.
+typedef struct {
+    NuiFont* font;          // NULL = regular font
+    int select;             // non-zero = select bytes [select_from, select_to)
+    size_t select_from, select_to;
+} NuiUiTextAreaOpts;
+int nui_ui_text_area_ex(NuiUiContext* ui, const char* id, NuiGapBuf* buf, const NuiUiTextAreaOpts* opts);
 
 // 1 if the middle button went down over r this frame (custom widgets).
 int nui_ui_middle_clicked(NuiUiContext* ui, NuiUiRect r);
