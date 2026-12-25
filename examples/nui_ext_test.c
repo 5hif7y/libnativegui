@@ -315,6 +315,13 @@ int main(int argc, char** argv) {
           "wheel event: type %d delta %d at %d,%d", ev.type, ev.wheel.delta, ev.wheel.x, ev.wheel.y);
 
     /* double click and button details */
+    // F10 and the keys with Alt are system keys, but come as the others
+    SendMessageW(hwnd, WM_SYSKEYDOWN, VK_F10, 0);
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == NUI_EVT_KEY_F10, "F10 comes as a key");
+    SendMessageW(hwnd, WM_SYSKEYDOWN, VK_LEFT, 1 << 29);
+    CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == NUI_EVT_KEY_LEFT, "Alt+Left comes as a key");
+    CHECK(SendMessageW(hwnd, WM_SYSCHAR, 'z', 1 << 29) == 0 && !nui_evt_poll(&ev), "and gives no text");
+
     SendMessageW(hwnd, WM_LBUTTONDBLCLK, MK_LBUTTON, MAKELPARAM(3, 4));
     CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN && ev.mouse_button.clicks == 2 && ev.mouse_button.button == 1,
           "double click -> DOWN clicks=2");

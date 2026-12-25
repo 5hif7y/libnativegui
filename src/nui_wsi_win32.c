@@ -357,10 +357,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam) 
             return 0;
         }
         
+        // F10 and the keys pressed with Alt come as "system" keys. Those of
+        // the system stay with it: Alt alone, Alt+F4, Alt+Space.
+        case WM_SYSCHAR:
+            if (wParam == VK_SPACE) break;
+            return 0; // (it would beep: there is no menu)
+        case WM_SYSKEYDOWN:
+        case WM_SYSKEYUP:
+            if (wParam == VK_MENU || wParam == VK_F4 || wParam == VK_SPACE) break;
+            // fallthrough
         case WM_KEYDOWN:
         case WM_KEYUP: {
             NuiEvent ev;
-            ev.type = (message == WM_KEYDOWN) ? NUI_EVT_TYPE_KEY_DOWN : NUI_EVT_TYPE_KEY_UP;
+            ev.type = (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) ? NUI_EVT_TYPE_KEY_DOWN : NUI_EVT_TYPE_KEY_UP;
             
             int keycode = 0;
             switch (wParam) {
