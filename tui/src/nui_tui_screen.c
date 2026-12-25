@@ -9,12 +9,18 @@
 
 #ifdef _WIN32
 #include <windows.h>
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <signal.h>
+#include <unistd.h>
 #endif
 
 #ifdef _WIN32
 static UINT orig_cp = 0;
 static DWORD orig_out_mode = 0;
 static int have_out_mode = 0;
+static int orig_out_trans = -1;     // stdout's _O_TEXT / _O_BINARY before init
 #endif
 
 /* ---- Output sink ---------------------------------------------------- */
@@ -43,6 +49,56 @@ static void write_str(const char* s) {
 
 static bool g_is_quit = true;   // nothing to undo before nui_tui_init
 
+#define NUI_TUI_RESTORE_SEQ "\033]8;;\033\\\033[0m\033[?25h\033[?7h\033[?1049l"
+
+#ifndef _WIN32
+// SIGTERM, SIGHUP and SIGQUIT end the program without running atexit, which
+// would leave the terminal on the alternate screen with the cursor hidden.
+// The handler writes the same sequence as nui_tui_quit (write() is
+// async-signal-safe), puts back the handler that was there before and sends
+// the signal again, so a handler installed earlier (nui_input restores the
+// terminal mode the same way) or the default action still runs.
+static const int g_fatal_sigs[3] = { SIGTERM, SIGHUP, SIGQUIT };
+static struct sigaction g_old_fatal[3];
+static int g_fatal_installed = 0;
+
+static void on_fatal(int sig) {
+    if (!g_is_quit && !g_out) {
+        static const char seq[] = NUI_TUI_RESTORE_SEQ;
+        ssize_t r = write(STDOUT_FILENO, seq, sizeof(seq) - 1);
+        (void)r;
+    }
+    for (int i = 0; i < 3; i++)
+        if (g_fatal_sigs[i] == sig) sigaction(sig, &g_old_fatal[i], NULL);
+    raise(sig);
+}
+
+static void install_fatal_handlers(void) {
+    if (g_fatal_installed) return;
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sigemptyset(&sa.sa_mask);
+    sa.sa_handler = on_fatal;
+    for (int i = 0; i < 3; i++) {
+        struct sigaction old;
+        sigaction(g_fatal_sigs[i], NULL, &old);
+        if (old.sa_handler == SIG_IGN) { g_old_fatal[i] = old; continue; } // e.g. nohup
+        sigaction(g_fatal_sigs[i], &sa, &g_old_fatal[i]);
+    }
+    g_fatal_installed = 1;
+}
+
+static void remove_fatal_handlers(void) {
+    if (!g_fatal_installed) return;
+    for (int i = 0; i < 3; i++) {
+        struct sigaction cur;
+        sigaction(g_fatal_sigs[i], NULL, &cur);
+        if (cur.sa_handler == on_fatal) sigaction(g_fatal_sigs[i], &g_old_fatal[i], NULL);
+    }
+    g_fatal_installed = 0;
+}
+#endif
+
 int nui_tui_init(void) {
     // Platform-specific terminal initialization (VT sequences, UTF-8)
 #ifdef _WIN32
@@ -52,6 +108,13 @@ int nui_tui_init(void) {
         orig_out_mode = dwMode;
         have_out_mode = 1;
         SetConsoleMode(hOut, dwMode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+    }
+
+    // In text mode, with a UTF-8 LC_CTYPE, the CRT sends one character per
+    // console call, which takes seconds per frame on a busy machine.
+    if (orig_out_trans == -1) {
+        fflush(stdout);
+        orig_out_trans = _setmode(_fileno(stdout), _O_BINARY);
     }
 
     orig_cp = GetConsoleOutputCP();
@@ -64,6 +127,9 @@ int nui_tui_init(void) {
         atexit_done = true;
     }
     g_is_quit = false;
+#ifndef _WIN32
+    install_fatal_handlers();
+#endif
 
     // Frames are built in memory and written at once (nui_tui_render), so stdout
     // needs no large buffer of its own.
@@ -78,12 +144,18 @@ void nui_tui_quit(void) {
     if (g_is_quit) return;
     g_is_quit = true;
 
-    write_str("\033]8;;\033\\" // Close a hyperlink left open
-              "\033[0m"        // Reset all colors/styles
-              "\033[?25h"      // Show cursor
-              "\033[?7h"       // Re-enable auto-wrap
-              "\033[?1049l");  // Leave Alternate Screen Buffer
+    // Close a hyperlink left open, reset colors/styles, show the cursor,
+    // re-enable auto-wrap, leave the alternate screen.
+    write_str(NUI_TUI_RESTORE_SEQ);
+#ifndef _WIN32
+    remove_fatal_handlers();
+#endif
 #ifdef _WIN32
+    if (orig_out_trans != -1) {
+        fflush(stdout);
+        _setmode(_fileno(stdout), orig_out_trans);
+        orig_out_trans = -1;
+    }
     if (orig_cp != 0) {
         SetConsoleOutputCP(orig_cp);
     }
@@ -262,6 +334,13 @@ void nui_tui_draw_cell(NuiTuiScreen* screen, int x, int y, const char* ch, NuiTu
     char c[5] = {0};
     int len;
     int w = nui__tui_first_char(ch, c, &len);
+    if (!ch[0] && x > 0) {
+        // "" is what the right half of a wide character holds: copying the
+        // cells of one screen onto another must not blank the wide character
+        // just drawn on its left.
+        NuiTuiCell* row = &screen->back_buffer[y * screen->width];
+        if (!row[x].ch[0] && nui__tui_cell_width(&row[x - 1]) == 2) return;
+    }
     if (w == 0) { c[0] = ' '; len = 1; w = 1; }   // a lone combining mark
     nui__tui_put_cell(screen, x, y, c, len, w, fg, bg, attr, 0);
 }

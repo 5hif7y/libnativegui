@@ -10,6 +10,14 @@
 #include <stdlib.h>
 #include <string.h>
 #include "nui_tui.h"
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#else
+#include <signal.h>
+#include <unistd.h>
+#include <sys/wait.h>
+#endif
 
 static int fails = 0, checks = 0;
 #define CHECK(cond, ...) do { checks++; if (!(cond)) { fails++; printf("FAIL %s:%d: ", __FILE__, __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
@@ -185,8 +193,134 @@ static void test_ansi(void) {
     nui_tui_screen_destroy(s);
 }
 
+// Copying a screen cell by cell with nui_tui_draw_cell (what apps do to put
+// an offscreen document on the screen) keeps wide characters: the right
+// half's "" must not blank the character drawn just before it.
+static void test_copy_wide(void) {
+    NuiTuiScreen* src = nui_tui_screen_create(6, 1);
+    NuiTuiScreen* dst = nui_tui_screen_create(6, 1);
+    nui_tui_draw_string(src, 0, 0, "a\xe4\xb8\xad" "b\xe6\x97\xa5", WHITE, BLACK, 0);
+    for (int x = 0; x < 6; x++) {
+        const NuiTuiCell* c = &src->back_buffer[x];
+        nui_tui_draw_cell(dst, x, 0, c->ch, c->fg, c->bg, c->attr);
+    }
+    CHECK(strcmp(cell(dst, 1, 0), "\xe4\xb8\xad") == 0 && cell(dst, 2, 0)[0] == '\0' && strcmp(cell(dst, 3, 0), "b") == 0 &&
+          strcmp(cell(dst, 4, 0), "\xe6\x97\xa5") == 0 && cell(dst, 5, 0)[0] == '\0',
+          "cell-by-cell copy keeps wide chars: '%s' '%s' '%s' '%s'", cell(dst, 1, 0), cell(dst, 2, 0), cell(dst, 3, 0), cell(dst, 4, 0));
+    nui_tui_draw_cell(dst, 3, 0, "", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(dst, 3, 0), " ") == 0 && strcmp(cell(dst, 1, 0), "\xe4\xb8\xad") == 0, "\"\" elsewhere is a space");
+    nui_tui_draw_cell(dst, 0, 0, "", WHITE, BLACK, 0);
+    CHECK(strcmp(cell(dst, 0, 0), " ") == 0, "\"\" in column 0 is a space");
+    nui_tui_screen_destroy(src);
+    nui_tui_screen_destroy(dst);
+}
+
+#ifndef _WIN32
+static int g_app_fd = -1;
+static void app_term(int sig) {
+    (void)sig;
+    ssize_t r = write(g_app_fd, "APP", 3);
+    (void)r;
+    _exit(7);
+}
+
+// Runs nui_tui_init in a child whose stdout is a pipe, then sends it sig.
+// Returns what the child wrote; *status gets its wait status.
+static void run_signal_child(int sig, int app_handler, NuiCliBuffer* out, int* status) {
+    // app_handler 2: nui_input_init(TUI) first, as the apps do, so both
+    // modules' handlers are chained.
+    int fd[2];
+    if (pipe(fd) != 0) { *status = -1; return; }
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid == 0) {
+        close(fd[0]);
+        dup2(fd[1], STDOUT_FILENO);
+        g_app_fd = fd[1];
+        if (app_handler) {
+            struct sigaction sa;
+            memset(&sa, 0, sizeof(sa));
+            sigemptyset(&sa.sa_mask);
+            sa.sa_handler = app_term;
+            if (app_handler == 2) sa.sa_handler = SIG_DFL;
+            sigaction(sig, &sa, NULL);
+        }
+        if (app_handler == 2) nui_input_init(NUI_INPUT_SUBSYS_TUI);
+        nui_tui_set_output(NULL, NULL);
+        nui_tui_init();
+        raise(sig);
+        _exit(3);   // not reached: the signal ends the child
+    }
+    close(fd[1]);
+    char buf[256];
+    ssize_t n;
+    while ((n = read(fd[0], buf, sizeof(buf))) > 0) nui_cli_buf_append(out, buf, (size_t)n);
+    close(fd[0]);
+    waitpid(pid, status, 0);
+}
+
+// SIGTERM / SIGHUP / SIGQUIT skip atexit: nui_tui leaves the alternate
+// screen and shows the cursor from its handler, then the signal goes on.
+static void test_fatal_signals(void) {
+    static const char restore[] = "\033[?25h\033[?7h\033[?1049l";
+    int sigs[3] = { SIGTERM, SIGHUP, SIGQUIT };
+    for (int i = 0; i < 3; i++) {
+        NuiCliBuffer out = {0};
+        int status = 0;
+        run_signal_child(sigs[i], 0, &out, &status);
+        nui_cli_buf_append(&out, "", 1);
+        CHECK(WIFSIGNALED(status) && WTERMSIG(status) == sigs[i], "signal %d still ends the program (status %x)", sigs[i], status);
+        CHECK(contains(out.data, "\033[?1049h") && contains(out.data, restore), "signal %d: terminal restored", sigs[i]);
+        nui_cli_buf_free(&out);
+    }
+    NuiCliBuffer out = {0};
+    int status = 0;
+    run_signal_child(SIGTERM, 1, &out, &status);
+    nui_cli_buf_append(&out, "", 1);
+    const char* r = out.data ? strstr(out.data, restore) : NULL;
+    CHECK(WIFEXITED(status) && WEXITSTATUS(status) == 7, "the app's own SIGTERM handler still runs (status %x)", status);
+    CHECK(r && strstr(r, "APP"), "terminal restored before the app's handler");
+    nui_cli_buf_free(&out);
+    memset(&out, 0, sizeof(out));
+    run_signal_child(SIGTERM, 2, &out, &status);
+    nui_cli_buf_append(&out, "", 1);
+    CHECK(WIFSIGNALED(status) && WTERMSIG(status) == SIGTERM && contains(out.data, restore),
+          "with nui_input too: restored and ended by SIGTERM (status %x)", status);
+    nui_cli_buf_free(&out);
+}
+#endif
+
+#ifdef _WIN32
+// Between init and quit stdout is binary (one console write per frame, not
+// one per character); quit gives the program its own mode back.
+static int stdout_mode(void) {
+    fflush(stdout);
+    int m = _setmode(_fileno(stdout), _O_BINARY);
+    _setmode(_fileno(stdout), m);
+    return m;
+}
+
+static void test_stdout_mode(void) {
+    int before = stdout_mode();
+    nui_tui_set_output(capture, NULL);
+    nui_tui_init();
+    int during = stdout_mode();
+    nui_tui_quit();
+    CHECK(during == _O_BINARY, "binary stdout while the TUI runs (0x%x)", during);
+    CHECK(stdout_mode() == before, "stdout mode restored (0x%x, was 0x%x)", stdout_mode(), before);
+    nui_tui_set_output(NULL, NULL);
+}
+#endif
+
 int main(void) {
     test_grid();
+    test_copy_wide();
+#ifdef _WIN32
+    test_stdout_mode();
+#endif
+#ifndef _WIN32
+    test_fatal_signals();
+#endif
     test_ansi();
     test_render();
     nui_cli_buf_free(&captured);

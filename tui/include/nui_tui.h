@@ -83,7 +83,10 @@ void nui_tui_screen_resize(NuiTuiScreen* screen, int width, int height);
 // Drawing API (Writes to back_buffer). nui_tui_draw_cell takes the first
 // UTF-8 character of ch; a double-width one also takes the cell to its right
 // (replaced by a space if there is none). Writing over half of a wide
-// character blanks the other half.
+// character blanks the other half. An empty ch ("", the content of the right
+// half of a wide character) right after a wide character leaves it alone, so
+// copying a screen's cells one by one keeps wide characters; elsewhere it
+// draws a space.
 void nui_tui_draw_cell(NuiTuiScreen* screen, int x, int y, const char* ch, NuiTuiColor fg, NuiTuiColor bg, uint8_t attr);
 // Draws UTF-8 text from (x, y), advancing by each character's width
 // (nui_cli_wcwidth); control characters are drawn as spaces and zero-width

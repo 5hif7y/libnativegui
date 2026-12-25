@@ -20,6 +20,7 @@ int main(void) { printf("X11 only\n"); return 0; }
 #else
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/keysym.h>
 #include <pthread.h>
 #include <stdio.h>
@@ -71,14 +72,29 @@ static void step(const char* name) {
 
 /* ---- the "user": finds a window by title and types into it -------------- */
 
-// The last viewable window with that title in tree order: hidden ones are
-// skipped (the message box measures its text in a hidden window with the
-// same title), and if a window manager gives the frame the same name, the
-// client inside it wins.
+// Only windows of this process: under ctest -j the other dialog test runs on
+// the same display and its dialogs have the same titles ("Confirm"); typing
+// into the other process's dialog left ours open for good. libnativegui
+// sets _NET_WM_PID on its windows.
+static int ours(Display* d, Window w) {
+    Atom type; int fmt; unsigned long n = 0, after; unsigned char* data = NULL;
+    int mine = 0;
+    if (XGetWindowProperty(d, w, XInternAtom(d, "_NET_WM_PID", False), 0, 1, False, XA_CARDINAL,
+                           &type, &fmt, &n, &after, &data) == Success && data) {
+        mine = n == 1 && fmt == 32 && (pid_t)*(long*)data == getpid();
+        XFree(data);
+    }
+    return mine;
+}
+
+// The last viewable window of this process with that title in tree order:
+// hidden ones are skipped (the message box measures its text in a hidden
+// window with the same title), and if a window manager gives the frame the
+// same name, the client inside it wins.
 static void find_by_name_in(Display* d, Window w, const char* name, Window* best) {
     char* wn = NULL;
     if (XFetchName(d, w, &wn) && wn) {
-        if (strcmp(wn, name) == 0) {
+        if (strcmp(wn, name) == 0 && ours(d, w)) {
             XWindowAttributes a;
             if (XGetWindowAttributes(d, w, &a) && a.map_state == IsViewable) *best = w;
         }
@@ -147,11 +163,44 @@ static void type_text(Display* d, Window w, const char* s) {
     }
 }
 
+// Waits for an event of type on w (own connection), up to ms.
+static int next_typed(Display* d, Window w, int type, XEvent* e, int ms) {
+    for (int i = 0; i < ms / 5; i++) {
+        if (XCheckTypedWindowEvent(d, w, type, e)) return 1;
+        usleep(5 * 1000);
+    }
+    return 0;
+}
+
 typedef struct { const char* title; const char* text; KeySym final_key;
                  const char* confirm_title; KeySym confirm_key; int ok; KeySym then_key;
-                 KeySym keys[8]; int click_x, click_y; } Script;
+                 KeySym keys[8]; int click_x, click_y;
+                 int steal_focus; int stolen; } Script; // steal_focus: another window takes it in mid click
 
-static void send_click(Display* d, Window w, int x, int y) {
+// Gives the focus to a window of this connection once w has it. The server
+// handles one client's requests in order, so w's FocusOut always comes
+// before whatever this connection sends next (the button release).
+static int steal_focus(Display* d, Window w) {
+    Window f = 0;
+    int rev;
+    for (int i = 0; i < 1000 && f != w; i++) {
+        if (i) usleep(5 * 1000);
+        XGetInputFocus(d, &f, &rev);
+    }
+    if (f != w) return 0;
+    Window thief = XCreateSimpleWindow(d, DefaultRootWindow(d), 600, 600, 50, 50, 0, 0, 0);
+    XSelectInput(d, thief, StructureNotifyMask);
+    XMapWindow(d, thief);
+    XEvent e;
+    if (!next_typed(d, thief, MapNotify, &e, 5000)) return 0;
+    XSetInputFocus(d, thief, RevertToParent, CurrentTime);
+    XGetInputFocus(d, &f, &rev);
+    return f == thief;
+}
+
+// Returns 0 only if steal is set and the focus could not be taken.
+static int send_click(Display* d, Window w, int x, int y, int steal) {
+    int ok = 1;
     XEvent e;
     memset(&e, 0, sizeof(e));
     e.xbutton.type = ButtonPress;
@@ -164,10 +213,12 @@ static void send_click(Display* d, Window w, int x, int y) {
     XSendEvent(d, w, True, ButtonPressMask, &e);
     XFlush(d);
     usleep(60 * 1000);
+    if (steal) ok = steal_focus(d, w);
     e.xbutton.type = ButtonRelease;
     XSendEvent(d, w, True, ButtonReleaseMask, &e);
     XFlush(d);
     usleep(30 * 1000);
+    return ok;
 }
 
 static void* user(void* p) {
@@ -179,7 +230,7 @@ static void* user(void* p) {
     if (w) {
         if (sc->text) type_text(d, w, sc->text);
         for (int i = 0; i < 8 && sc->keys[i]; i++) { send_key(d, w, sc->keys[i], 0); usleep(90 * 1000); }
-        if (sc->click_y) send_click(d, w, sc->click_x, sc->click_y);
+        if (sc->click_y) sc->stolen = send_click(d, w, sc->click_x, sc->click_y, sc->steal_focus) && sc->steal_focus;
         if (sc->final_key) send_key(d, w, sc->final_key, 0);
         if (sc->then_key) { usleep(300 * 1000); send_key(d, w, sc->then_key, 0); }
         if (sc->confirm_title) {
@@ -203,15 +254,6 @@ static pthread_t start_user(Script* sc) {
 /* ---- another X client: clipboard owner / reader, fake tray manager ------- */
 
 static Atom atom(Display* d, const char* n) { return XInternAtom(d, n, False); }
-
-// Waits for an event of type on w (own connection), up to ms.
-static int next_typed(Display* d, Window w, int type, XEvent* e, int ms) {
-    for (int i = 0; i < ms / 5; i++) {
-        if (XCheckTypedWindowEvent(d, w, type, e)) return 1;
-        usleep(5 * 1000);
-    }
-    return 0;
-}
 
 typedef struct { const char* text; size_t len; int incr; int served; int ready; Window want; } ClipOwner;
 
@@ -299,7 +341,19 @@ static void* clip_reader(void* p) {
     return NULL;
 }
 
-typedef struct { int docked; Window icon; int stop; int ready; } FakeTray;
+typedef struct { volatile int docked; Window icon; volatile int stop, ready; volatile int click; } FakeTray; // click: a button to press once
+
+static void click_icon(Display* d, Window icon, unsigned button) {
+    XEvent c;
+    memset(&c, 0, sizeof(c));
+    c.xbutton.type = ButtonRelease;
+    c.xbutton.window = icon;
+    c.xbutton.button = button;
+    c.xbutton.x = c.xbutton.y = 10;
+    c.xbutton.same_screen = True;
+    XSendEvent(d, icon, True, ButtonReleaseMask, &c);
+    XFlush(d);
+}
 
 // Owns _NET_SYSTEM_TRAY_S<screen>, docks the first icon that asks, then
 // clicks it: left, right, and a double click.
@@ -326,22 +380,17 @@ static void* fake_tray(void* p) {
             usleep(200 * 1000);
             unsigned buttons[4] = { 1, 3, 1, 1 };
             for (int b = 0; b < 4; b++) {
-                XEvent c;
-                memset(&c, 0, sizeof(c));
-                c.xbutton.type = ButtonRelease;
-                c.xbutton.window = ft->icon;
-                c.xbutton.button = buttons[b];
-                c.xbutton.x = c.xbutton.y = 10;
-                c.xbutton.same_screen = True;
-                XSendEvent(d, ft->icon, True, ButtonReleaseMask, &c);
-                XFlush(d);
+                click_icon(d, ft->icon, buttons[b]);
                 usleep(b == 2 ? 50 * 1000 : 600 * 1000); // the last two: a double click
             }
             break;
         }
         usleep(10 * 1000);
     }
-    while (!ft->stop) usleep(20 * 1000);
+    while (!ft->stop) {
+        if (ft->click) { click_icon(d, ft->icon, (unsigned)ft->click); ft->click = 0; }
+        usleep(20 * 1000);
+    }
     XDestroyWindow(d, m);
     XCloseDisplay(d);
     return NULL;
@@ -354,7 +403,7 @@ static void desktop_tests(NuiWindow* main_w) {
     static const char* items[] = { "Open", "", "Pause", "Quit" };
     {
         step("popup menu: Down, Down, Enter");
-        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0 };
+        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0, 0, 0 };
         pthread_t tk = start_user(&k);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(tk, NULL);
@@ -363,20 +412,57 @@ static void desktop_tests(NuiWindow* main_w) {
     {
         // Click on "Quit": pad 4 + item 28 + separator 9 + item 28 + half an item.
         step("popup menu: click");
-        Script c = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14 };
+        Script c = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14, 0, 0 };
         pthread_t tc = start_user(&c);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(tc, NULL);
         CHECK(c.ok && r == 3, "popup: click on the 4th item -> 3 (%d)", r);
     }
+    {
+        // Another window takes the focus between the press and the release:
+        // the popup holds the pointer grab, so the click still counts. If it
+        // is lost, final_key (Escape) closes the popup and r is -1.
+        step("popup menu: click while another window takes the focus");
+        Script c = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 30, 4 + 28 + 9 + 28 + 14, 1, 0 };
+        pthread_t tc = start_user(&c);
+        int r = nui_wsi_show_popup_menu(main_w, items, 4);
+        pthread_join(tc, NULL);
+        CHECK(c.ok && c.stolen, "the other window took the focus in mid click");
+        CHECK(r == 3, "popup: focus lost in mid click, still -> 3 (%d)", r);
+    }
     pthread_t t;
     {
         step("popup menu: Escape");
-        Script esc = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 0, 0 };
+        Script esc = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 0, 0, 0, 0 };
         t = start_user(&esc);
         int r = nui_wsi_show_popup_menu(main_w, items, 4);
         pthread_join(t, NULL);
         CHECK(esc.ok && r == -1, "popup: Escape -> -1 (%d)", r);
+    }
+
+    {
+        // The tray menus' version of the popup: arrows skip the disabled item
+        // and the separator; clicking a disabled one does nothing.
+        static const NuiMenuItem mi[] = { { 5, "Update", NUI_WSI_MENU_DISABLED }, { 0, NULL, 0 },
+                                          { 6, "Pause", NUI_WSI_MENU_CHECKED }, { 7, "Quit", 0 } };
+        step("popup menu: disabled and checked items, keyboard");
+        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Return }, 0, 0 };
+        t = start_user(&k);
+        int r = nui__wsi_popup_menu(main_w, mi, 4, 1);
+        pthread_join(t, NULL);
+        CHECK(k.ok && r == 2, "popup: Down skips the disabled item (%d)", r);
+        step("popup menu: Up from nothing");
+        Script up = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Up, XK_Return }, 0, 0 };
+        t = start_user(&up);
+        r = nui__wsi_popup_menu(main_w, mi, 4, 1);
+        pthread_join(t, NULL);
+        CHECK(up.ok && r == 3, "popup: Up with nothing chosen goes to the last item (%d)", r);
+        step("popup menu: click on a disabled item");
+        Script c = { "nui-popup-menu", NULL, XK_Escape, NULL, 0, 0, 0, { 0 }, 30, 4 + 14 };
+        t = start_user(&c);
+        r = nui__wsi_popup_menu(main_w, mi, 4, 1);
+        pthread_join(t, NULL);
+        CHECK(c.ok && r == -1, "popup: a disabled item cannot be chosen (%d)", r);
     }
 
     step("clipboard: another app reads ours");
@@ -442,6 +528,33 @@ static void desktop_tests(NuiWindow* main_w) {
     CHECK(ft.docked, "the tray manager docked the icon");
     CHECK(clicks == 2 && rights == 1 && doubles == 1 && !bad_window,
           "tray events: click %d, right %d, double %d (window ok %d)", clicks, rights, doubles, !bad_window);
+    // With a menu, a right click opens the popup instead of RIGHT_CLICK.
+    step("tray icon: menu");
+    {
+        static const NuiMenuItem mi[] = { { 40, "Open", 0 }, { 0, "", 0 }, { 41, "Quit", 0 } };
+        CHECK(nui_wsi_set_tray_menu(tray, mi, 3) == 1, "nui_wsi_set_tray_menu");
+        while (nui_evt_poll(&ev)) {}
+        Script k = { "nui-popup-menu", NULL, 0, NULL, 0, 0, 0, { XK_Down, XK_Down, XK_Return }, 0, 0 };
+        pthread_t tk = start_user(&k);
+        ft.click = 3;
+        int chosen = -1, other = 0;
+        end = nui_wsi_get_ticks() + 30000;
+        while (nui_wsi_get_ticks() < end && chosen < 0) {
+            if (!nui_evt_wait_timeout(&ev, 50) || ev.type != NUI_EVT_TYPE_TRAY) continue;
+            if (ev.tray.action == NUI_EVT_TRAY_MENU && ev.tray.id == 5 && ev.window == main_w) chosen = ev.tray.item;
+            else other++;
+        }
+        pthread_join(tk, NULL);
+        CHECK(k.ok && chosen == 41 && other == 0, "XEmbed menu: item %d (other events %d)", chosen, other);
+        CHECK(nui_wsi_set_tray_menu(tray, NULL, 0) == 1, "remove the menu");
+        ft.click = 3;
+        int right = 0;
+        end = nui_wsi_get_ticks() + 10000;
+        while (nui_wsi_get_ticks() < end && !right) {
+            if (nui_evt_wait_timeout(&ev, 50) && ev.type == NUI_EVT_TYPE_TRAY) right = ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK;
+        }
+        CHECK(right, "RIGHT_CLICK again without a menu");
+    }
     nui_wsi_set_tray_tooltip(tray, "changed");
     nui_wsi_set_tray_icon(tray, ico);
     nui_wsi_destroy_tray_icon(tray);

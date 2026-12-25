@@ -81,15 +81,32 @@ else()
         src/nui_wsi_x11.c
         src/nui_wsi_x11_ext.c
         src/nui_wsi_x11_dialogs.c
+        src/nui_wsi_x11_pen.c
+        src/nui_wsi_x11_sni.c
     )
     find_package(X11 REQUIRED)
     set(PLATFORM_LIBS
         ${X11_LIBRARIES}
         m # Math library for Unix-like OS
+        ${CMAKE_DL_LIBS} # dlopen of libdbus-1 (StatusNotifierItem tray, nui_wsi_x11_sni.c)
     )
     if(X11_XShm_FOUND AND X11_Xext_LIB)
         list(APPEND PLATFORM_LIBS ${X11_Xext_LIB})
         add_compile_definitions(NUI_WSI_X11_SHM)
+    endif()
+    # Pen pressure / tilt through XInput 2 (src/nui_wsi_x11_pen.c). Only the
+    # headers are needed at build time: libXi is opened with dlopen at run
+    # time, so the library still runs where it is missing.
+    option(NATIVEGUI_X11_XI2 "X11: pen pressure and tilt via XInput 2 (libXi loaded at run time)" ON)
+    if(NATIVEGUI_X11_XI2)
+        find_path(NUI_XI2_INCLUDE_DIR X11/extensions/XInput2.h HINTS ${X11_INCLUDE_DIR})
+        if(NUI_XI2_INCLUDE_DIR)
+            add_compile_definitions(NUI_WSI_X11_XI2)
+            include_directories(${NUI_XI2_INCLUDE_DIR})
+            list(APPEND PLATFORM_LIBS ${CMAKE_DL_LIBS})
+        else()
+            message(STATUS "libnativegui: X11/extensions/XInput2.h not found (libxi-dev / libXi-devel): no pen pressure on X11")
+        endif()
     endif()
     include_directories(${X11_INCLUDE_DIR})
     if(NATIVEGUI_X11_DIALOGS)
@@ -194,7 +211,7 @@ endif()
 # the other examples.
 # ---------------------------------------------------------------------------
 option(NATIVEGUI_RENDERER "Build the nui_rhi module (target nui_rhi)" ON)
-option(NATIVEGUI_RENDERER_GL1 "nui_rhi: OpenGL 1.x backend (Win32/WGL only)" OFF)
+option(NATIVEGUI_RENDERER_GL1 "nui_rhi: OpenGL 1.x backend (Win32: WGL; X11: GLX, libGL opened at run time)" OFF)
 option(NATIVEGUI_RENDERER_VULKAN "nui_rhi: Vulkan backend (needs the Vulkan headers; the loader is opened at run time)" OFF)
 
 if(NATIVEGUI_RENDERER)
@@ -211,8 +228,18 @@ if(NATIVEGUI_RENDERER)
             target_compile_definitions(nui_rhi PUBLIC NATIVEGUI_RENDERER_GL1)
             target_link_libraries(nui_rhi PUBLIC opengl32)
         else()
-            message(WARNING "NATIVEGUI_RENDERER_GL1: the OpenGL 1 backend is Win32-only (no GLX yet); "
-                            "nui_rhi_create_device(win, NUI_RHI_BACKEND_OPENGL1) returns NULL here.")
+            # X11 (GLX): headers only; src/rhi/nui_rhi_gl1.c opens libGL.so.1
+            # at run time, like the Vulkan loader.
+            find_path(NATIVEGUI_GL_INCLUDE_DIR GL/glx.h HINTS ${X11_INCLUDE_DIR})
+            if(NOT NATIVEGUI_GL_INCLUDE_DIR)
+                message(FATAL_ERROR "NATIVEGUI_RENDERER_GL1: GL/glx.h not found. Install the OpenGL headers "
+                                    "(mesa-dev, mesa or libgl1-mesa-dev), or set NATIVEGUI_GL_INCLUDE_DIR.")
+            endif()
+            target_sources(nui_rhi PRIVATE src/rhi/nui_rhi_gl1.c)
+            target_include_directories(nui_rhi PRIVATE ${NATIVEGUI_GL_INCLUDE_DIR})
+            target_compile_definitions(nui_rhi PUBLIC NATIVEGUI_RENDERER_GL1)
+            target_link_libraries(nui_rhi PUBLIC ${CMAKE_DL_LIBS})
+            message(STATUS "nui_rhi: OpenGL 1 backend, GLX (headers: ${NATIVEGUI_GL_INCLUDE_DIR})")
         endif()
     endif()
     if(NATIVEGUI_RENDERER_VULKAN)
@@ -270,13 +297,22 @@ if(NATIVEGUI_BUILD_EXAMPLES)
             # --native, not run by ctest, shows one, and nui_wsi_window_test
             # skips its show / focus part; on X11 these map real windows.)
             file(STRINGS ${src} _nui_visible_mark REGEX "^// ctest-label: visible")
+            # Visible tests share the display (and its focus, grabs and
+            # window titles) under ctest -j, so they run one at a time:
+            # with two at once, one could steal the other's focus in the
+            # middle of a click and the popup menu missed it.
             if(_nui_visible_mark)
-                set_tests_properties(${ex} PROPERTIES LABELS visible)
+                set_tests_properties(${ex} PROPERTIES LABELS visible RESOURCE_LOCK nui_display)
             else()
                 set_tests_properties(${ex} PROPERTIES LABELS headless)
             endif()
         endif()
     endforeach()
+    # The StatusNotifierItem tray test prints "SKIP:" where it cannot run
+    # (Win32, no libdbus-1, no dbus-daemon): reported as skipped.
+    if(TARGET nui_wsi_tray_sni_test)
+        set_tests_properties(nui_wsi_tray_sni_test PROPERTIES SKIP_REGULAR_EXPRESSION "SKIP:" TIMEOUT 90)
+    endif()
     # Example groups with their own build (examples/<group>/CMakeLists.txt).
     file(GLOB NATIVEGUI_EXAMPLE_GROUPS CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/examples/*/CMakeLists.txt)
     foreach(cm IN LISTS NATIVEGUI_EXAMPLE_GROUPS)

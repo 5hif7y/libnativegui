@@ -38,6 +38,8 @@ typedef struct NuiInputEvtBridge {
 // the BMP is two UTF-16 NUI_EVT_TYPE_TEXT_INPUT where wchar_t is 16 bits). Returns
 // how many were written to out (0: no GW equivalent). Wheel notches become
 // GW deltas of 120; key codes and modifiers carry over unchanged.
+// NuiInputEvent has no pen data, so the bridge's mouse events read as
+// NUI_EVT_POINTER_MOUSE in nui_evt_get_pointer (pressure 0.5 on a DOWN).
 int nui_input_evt_translate(const NuiInputEvent* in, NuiEvent out[2], NuiWindow* window);
 
 // Fills *backend with an event backend that reads nui_input (nui_input_init

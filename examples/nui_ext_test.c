@@ -106,6 +106,30 @@ static int put_key(NuiWindow* w, KeySym keysym, unsigned state) {
 }
 #endif
 
+#ifdef _WIN32
+static int notify_calls, track_calls, track_count, track_choice;
+static UINT track_state[8];
+static wchar_t track_text[64];
+
+static int fake_notify(unsigned long message, void* data) {
+    (void)message; (void)data;
+    notify_calls++;
+    return 1;
+}
+
+// Records the HMENU that TrackPopupMenu would show.
+static int fake_track(void* native, const NuiMenuItem* items, int count) {
+    HMENU menu = (HMENU)native;
+    (void)items; (void)count;
+    track_calls++;
+    track_count = GetMenuItemCount(menu);
+    for (int i = 0; i < track_count && i < 8; i++) track_state[i] = GetMenuState(menu, (UINT)i, MF_BYPOSITION);
+    track_text[0] = 0;
+    GetMenuStringW(menu, 0, track_text, 64, MF_BYPOSITION);
+    return track_choice;
+}
+#endif
+
 int main(int argc, char** argv) {
     int with_tray = argc > 1 && strcmp(argv[1], "--tray") == 0;
     NuiWindow* w = nui_wsi_create_window("nui_ext_test", 200, 120);
@@ -376,6 +400,28 @@ int main(int argc, char** argv) {
     }
     put_key(w, XK_Return, 0);
     CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == NUI_EVT_KEY_ENTER && !nui_evt_poll(&ev), "enter is a key, not text");
+    // Keypad: with Num Lock off its keys are the navigation keys; with it on
+    // (Mod2) they type digits.
+    {
+        static const struct { KeySym sym; int key; const char* name; } kp[] = {
+            { XK_KP_Home, NUI_EVT_KEY_HOME, "Home" }, { XK_KP_End, NUI_EVT_KEY_END, "End" },
+            { XK_KP_Left, NUI_EVT_KEY_LEFT, "Left" }, { XK_KP_Right, NUI_EVT_KEY_RIGHT, "Right" },
+            { XK_KP_Up, NUI_EVT_KEY_UP, "Up" }, { XK_KP_Down, NUI_EVT_KEY_DOWN, "Down" },
+            { XK_KP_Page_Up, NUI_EVT_KEY_PAGEUP, "Page_Up" }, { XK_KP_Page_Down, NUI_EVT_KEY_PAGEDOWN, "Page_Down" },
+            { XK_KP_Delete, NUI_EVT_KEY_DELETE, "Delete" }
+        };
+        for (int i = 0; i < (int)(sizeof(kp) / sizeof(kp[0])); i++) {
+            if (!put_key(w, kp[i].sym, 0)) { printf("skip: no KP_%s in this keymap\n", kp[i].name); continue; }
+            int ok = nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_KEY_DOWN && ev.key.keycode == kp[i].key;
+            CHECK(ok, "KP_%s -> navigation key (got type %d, 0x%X)", kp[i].name, ev.type, ev.key.keycode);
+            CHECK(!nui_evt_poll(&ev), "KP_%s types no text", kp[i].name);
+        }
+        if (put_key(w, XK_KP_Home, Mod2Mask)) {
+            wchar_t digit = 0;
+            while (nui_evt_poll(&ev)) if (ev.type == NUI_EVT_TYPE_TEXT_INPUT) digit = ev.text.character;
+            CHECK(digit == L'7', "keypad 7 with Num Lock types '7' (U+%04X)", (unsigned)digit);
+        }
+    }
 
     /* clipboard round trip (CLIPBOARD selection; other apps: nui_wsi_dialog_test) */
     {
@@ -455,6 +501,60 @@ int main(int argc, char** argv) {
     }
 #endif
     CHECK(!nui_wsi_is_window_visible(w), "never shown");
+
+#ifdef _WIN32
+    /* tray menu (nui_wsi_set_tray_menu), without an icon in the notification
+     * area or a menu on screen: hooks take Shell_NotifyIconW's and
+     * TrackPopupMenu's place */
+    {
+        nui__wsi_win32_set_notify_hook(fake_notify);
+        nui__wsi_set_popup_hook(fake_track);
+        NuiTrayIcon* a = nui_wsi_create_tray_icon(w, 8, NULL, "a");
+        NuiTrayIcon* b = nui_wsi_create_tray_icon(w, 9, NULL, "b");
+        CHECK(a && b && notify_calls == 2, "tray icons through the hook (%d)", notify_calls);
+        while (nui_evt_poll(&ev)) {}
+        // No menu: as always.
+        SendMessageW(hwnd, NUI__WSI_WM_TRAY, 8, WM_RBUTTONUP);
+        CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_TRAY && ev.tray.id == 8 && ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK &&
+              ev.tray.item == 0 && track_calls == 0, "no menu: RIGHT_CLICK");
+        char open_label[] = "Open & \xc3\xb1"; // the library copies it
+        NuiMenuItem items[] = { { 10, open_label, 0 }, { 0, NULL, 0 }, { 20, "Pause", NUI_WSI_MENU_CHECKED },
+                                { 30, "Update", NUI_WSI_MENU_DISABLED }, { -7, "Quit", 0 } };
+        CHECK(nui_wsi_set_tray_menu(a, items, 5) == 1 && nui_wsi_set_tray_menu(NULL, items, 5) == 0, "nui_wsi_set_tray_menu");
+        memset(open_label, 'x', 4);
+        items[4].id = 99;
+        track_choice = 4;
+        SendMessageW(hwnd, NUI__WSI_WM_TRAY, 8, WM_RBUTTONUP);
+        CHECK(track_calls == 1 && track_count == 5, "right click opens the menu (%d calls, %d items)", track_calls, track_count);
+        CHECK(wcscmp(track_text, L"Open && \x00f1") == 0, "label 0: '&' is escaped, copied before the change");
+        CHECK((track_state[1] & MF_SEPARATOR) && (track_state[2] & MF_CHECKED) && !(track_state[2] & MF_GRAYED) &&
+              (track_state[3] & MF_GRAYED) && !(track_state[4] & (MF_GRAYED | MF_CHECKED)),
+              "item states: %x %x %x %x", track_state[1], track_state[2], track_state[3], track_state[4]);
+        CHECK(nui_evt_poll(&ev) && ev.type == NUI_EVT_TYPE_TRAY && ev.window == w && ev.tray.id == 8 &&
+              ev.tray.action == NUI_EVT_TRAY_MENU && ev.tray.item == -7, "the chosen id arrives: action %d item %d", ev.tray.action, ev.tray.item);
+        CHECK(!nui_evt_poll(&ev), "and no RIGHT_CLICK");
+        track_choice = -1;
+        SendMessageW(hwnd, NUI__WSI_WM_TRAY, 8, WM_RBUTTONUP);
+        CHECK(track_calls == 2 && !nui_evt_poll(&ev), "closed without choosing: no event");
+        SendMessageW(hwnd, NUI__WSI_WM_TRAY, 8, WM_LBUTTONUP);
+        CHECK(track_calls == 2 && nui_evt_poll(&ev) && ev.tray.action == NUI_EVT_TRAY_CLICK, "left click unchanged");
+        SendMessageW(hwnd, NUI__WSI_WM_TRAY, 9, WM_RBUTTONUP);
+        CHECK(track_calls == 2 && nui_evt_poll(&ev) && ev.tray.id == 9 && ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK, "the other icon has no menu");
+        CHECK(nui_wsi_set_tray_menu(a, NULL, 0) == 1, "remove the menu");
+        SendMessageW(hwnd, NUI__WSI_WM_TRAY, 8, WM_RBUTTONUP);
+        CHECK(track_calls == 2 && nui_evt_poll(&ev) && ev.tray.action == NUI_EVT_TRAY_RIGHT_CLICK, "RIGHT_CLICK again");
+        // nui_wsi_show_popup_menu keeps '&' as a mnemonic, as it always did.
+        const char* old_items[] = { "&Open" };
+        track_choice = 0;
+        CHECK(nui_wsi_show_popup_menu(w, old_items, 1) == 0 && wcscmp(track_text, L"&Open") == 0, "show_popup_menu: mnemonics unchanged");
+        nui_wsi_set_tray_menu(b, items, 5); // freed with the icon
+        nui_wsi_destroy_tray_icon(a);
+        nui_wsi_destroy_tray_icon(b);
+        CHECK(notify_calls == 4, "both icons deleted (%d)", notify_calls);
+        nui__wsi_win32_set_notify_hook(NULL);
+        nui__wsi_set_popup_hook(NULL);
+    }
+#endif
 
     if (with_tray) {
         NuiImage* ti = nui_gfx_create_image(2, 2, raw);

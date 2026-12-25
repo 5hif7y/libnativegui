@@ -276,7 +276,19 @@ void nui_wsi_request_redraw(NuiWindow* win) {
 struct NuiTrayIcon {
     NOTIFYICONDATAW nid;
     HICON icon;
+    NuiMenuItem* menu;  // nui_wsi_set_tray_menu (one block, nui__wsi_menu_copy)
+    int menu_n;
+    struct NuiTrayIcon* next;
 };
+
+static struct NuiTrayIcon* trays = NULL;
+static nui__wsi_win32_notify_hook notify_hook = NULL;
+
+void nui__wsi_win32_set_notify_hook(nui__wsi_win32_notify_hook hook) { notify_hook = hook; }
+
+static BOOL tray_notify(DWORD message, NOTIFYICONDATAW* nid) {
+    return notify_hook ? notify_hook(message, nid) != 0 : Shell_NotifyIconW(message, nid);
+}
 
 static void tray_tip(NOTIFYICONDATAW* nid, const char* tooltip_utf8) {
     nid->szTip[0] = 0;
@@ -299,11 +311,13 @@ NuiTrayIcon* nui_wsi_create_tray_icon(NuiWindow* owner, int id, NuiImage* icon, 
     t->nid.hIcon = t->icon ? t->icon : LoadIconW(NULL, IDI_APPLICATION);
     t->nid.uFlags |= NIF_ICON;
     tray_tip(&t->nid, tooltip_utf8);
-    if (!Shell_NotifyIconW(NIM_ADD, &t->nid)) {
+    if (!tray_notify(NIM_ADD, &t->nid)) {
         if (t->icon) DestroyIcon(t->icon);
         free(t);
         return NULL;
     }
+    t->next = trays;
+    trays = t;
     return t;
 }
 
@@ -313,7 +327,7 @@ void nui_wsi_set_tray_icon(NuiTrayIcon* t, NuiImage* icon) {
     if (!h) return;
     t->nid.hIcon = h;
     t->nid.uFlags = NIF_ICON;
-    Shell_NotifyIconW(NIM_MODIFY, &t->nid);
+    tray_notify(NIM_MODIFY, &t->nid);
     if (t->icon) DestroyIcon(t->icon);
     t->icon = h;
 }
@@ -322,30 +336,100 @@ void nui_wsi_set_tray_tooltip(NuiTrayIcon* t, const char* tooltip_utf8) {
     if (!t) return;
     tray_tip(&t->nid, tooltip_utf8);
     t->nid.uFlags = NIF_TIP;
-    Shell_NotifyIconW(NIM_MODIFY, &t->nid);
+    tray_notify(NIM_MODIFY, &t->nid);
 }
 
 void nui_wsi_destroy_tray_icon(NuiTrayIcon* t) {
     if (!t) return;
-    Shell_NotifyIconW(NIM_DELETE, &t->nid);
+    for (struct NuiTrayIcon** p = &trays; *p; p = &(*p)->next) {
+        if (*p == t) { *p = t->next; break; }
+    }
+    tray_notify(NIM_DELETE, &t->nid);
     if (t->icon) DestroyIcon(t->icon);
+    free(t->menu);
     free(t);
+}
+
+int nui_wsi_set_tray_menu(NuiTrayIcon* t, const NuiMenuItem* items, int count) {
+    if (!t) return 0;
+    if (!items || count <= 0) { items = NULL; count = 0; }
+    NuiMenuItem* copy = items ? nui__wsi_menu_copy(items, count) : NULL;
+    if (items && !copy) return 0;
+    free(t->menu);
+    t->menu = copy;
+    t->menu_n = count;
+    return 1;
+}
+
+int nui__wsi_win32_tray_menu(NuiWindow* win, int id, int* item) {
+    if (!win) return 0;
+    struct NuiTrayIcon* t = trays;
+    while (t && !(t->nid.hWnd == (HWND)win->hwnd && t->nid.uID == (UINT)id)) t = t->next;
+    if (!t || t->menu_n <= 0) return 0;
+    // The menu runs its own message loop: a message handled there could
+    // replace this one or destroy the icon, so it works on a copy.
+    int n = t->menu_n;
+    NuiMenuItem* menu = nui__wsi_menu_copy(t->menu, n);
+    if (!menu) return 1;
+    int r = nui__wsi_popup_menu(win, menu, n, 1);
+    if (r >= 0 && r < n) *item = menu[r].id;
+    free(menu);
+    return r >= 0 && r < n ? 2 : 1;
 }
 
 /* ---- popup menu -------------------------------------------------------------- */
 
+static nui__wsi_popup_hook popup_hook = NULL;
+
+void nui__wsi_set_popup_hook(nui__wsi_popup_hook hook) { popup_hook = hook; }
+
+// label as menu text: '&' doubled if literal (a single one is a mnemonic).
+static wchar_t* menu_text(const char* label, int literal) {
+    wchar_t* w = utf8_to_wide_alloc(label);
+    if (!w || !literal || !wcschr(w, L'&')) return w;
+    wchar_t* out = (wchar_t*)malloc((wcslen(w) * 2 + 1) * sizeof(wchar_t));
+    if (out) {
+        wchar_t* o = out;
+        for (const wchar_t* p = w; *p; p++) {
+            if (*p == L'&') *o++ = L'&';
+            *o++ = *p;
+        }
+        *o = 0;
+    }
+    free(w);
+    return out;
+}
+
 int nui_wsi_show_popup_menu(NuiWindow* owner, const char** items, int count) {
+    if (!items || count <= 0) return -1;
+    NuiMenuItem* m = (NuiMenuItem*)calloc((size_t)count, sizeof(NuiMenuItem));
+    if (!m) return -1;
+    for (int i = 0; i < count; i++) m[i].label = items[i];
+    int r = nui__wsi_popup_menu(owner, m, count, 0);
+    free(m);
+    return r;
+}
+
+int nui__wsi_popup_menu(NuiWindow* owner, const NuiMenuItem* items, int count, int literal) {
     if (!owner || !owner->hwnd || !items || count <= 0) return -1;
     HMENU menu = CreatePopupMenu();
     if (!menu) return -1;
     for (int i = 0; i < count; i++) {
-        if (!items[i] || !items[i][0]) {
+        if (!items[i].label || !items[i].label[0]) {
             AppendMenuW(menu, MF_SEPARATOR, 0, NULL);
             continue;
         }
-        wchar_t* w = utf8_to_wide_alloc(items[i]);
-        AppendMenuW(menu, MF_STRING, (UINT_PTR)(i + 1), w ? w : L"?");
+        wchar_t* w = menu_text(items[i].label, literal);
+        UINT flags = MF_STRING;
+        if (items[i].flags & NUI_WSI_MENU_DISABLED) flags |= MF_GRAYED;
+        if (items[i].flags & NUI_WSI_MENU_CHECKED) flags |= MF_CHECKED;
+        AppendMenuW(menu, flags, (UINT_PTR)(i + 1), w ? w : L"?");
         free(w);
+    }
+    if (popup_hook) {
+        int r = popup_hook(menu, items, count);
+        DestroyMenu(menu);
+        return r;
     }
     POINT pt;
     GetCursorPos(&pt);

@@ -2,6 +2,7 @@
 
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
+#include <X11/Xatom.h>
 #include <X11/keysym.h>
 #ifdef NUI_WSI_X11_SHM
 #include <X11/extensions/XShm.h>
@@ -47,6 +48,10 @@ extern int x_fib_configure (int k, const char *v);
 // Event queue for X11
 #define EVENT_QUEUE_SIZE 256
 static NuiEvent event_queue[EVENT_QUEUE_SIZE];
+// Pen data of each queued mouse event (nui_evt_get_pointer); valid only
+// where pointer_valid is set.
+static NuiEvtPointer pointer_queue[EVENT_QUEUE_SIZE];
+static unsigned char pointer_valid[EVENT_QUEUE_SIZE];
 static int queue_head = 0;
 static int queue_tail = 0;
 static Atom WM_DELETE_WINDOW;
@@ -68,7 +73,7 @@ static NuiWindow* find_window(Window w) {
     return NULL;
 }
 
-static void push_event(NuiEvent ev) {
+static void push_event_ptr(NuiEvent ev, const NuiEvtPointer* ptr) {
     if (!ev.window) ev.window = cur_event_window ? cur_event_window : g_active_window;
     // Coalesce consecutive high-frequency motion / expose / resize events for the same window.
     if (queue_head != queue_tail &&
@@ -78,28 +83,58 @@ static void push_event(NuiEvent ev) {
         int prev = (queue_head - 1 + EVENT_QUEUE_SIZE) % EVENT_QUEUE_SIZE;
         if (event_queue[prev].type == ev.type && event_queue[prev].window == ev.window) {
             event_queue[prev] = ev;
+            pointer_valid[prev] = ptr != NULL;
+            if (ptr) pointer_queue[prev] = *ptr;
             return;
         }
     }
     int next_head = (queue_head + 1) % EVENT_QUEUE_SIZE;
     if (next_head != queue_tail) {
         event_queue[queue_head] = ev;
+        pointer_valid[queue_head] = ptr != NULL;
+        if (ptr) pointer_queue[queue_head] = *ptr;
         queue_head = next_head;
     }
 }
 
-// For other X11 sources (dialogs re-queue events of other windows).
-void nui__wsi_x11_push_event(NuiEvent ev) { push_event(ev); }
+static void push_event(NuiEvent ev) { push_event_ptr(ev, NULL); }
+
+// For other X11 sources (dialogs re-queue events of other windows). A
+// re-queued mouse event becomes a plain mouse (its pen data is not kept).
+void nui__wsi_x11_push_event(NuiEvent ev) {
+    if (ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN || ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_UP ||
+        ev.type == NUI_EVT_TYPE_MOUSE_MOTION) {
+        NuiEvtPointer p;
+        nui__evt_pointer_mouse(&p, ev.type == NUI_EVT_TYPE_MOUSE_BUTTON_DOWN);
+        push_event_ptr(ev, &p);
+    } else {
+        push_event(ev);
+    }
+}
 NuiWindow* nui__wsi_x11_find_window(unsigned long xid) { return find_window((Window)xid); }
 
 static int pop_event(NuiEvent* ev) {
     while (queue_head != queue_tail) {
-        *ev = event_queue[queue_tail];
+        int slot = queue_tail;
+        *ev = event_queue[slot];
         queue_tail = (queue_tail + 1) % EVENT_QUEUE_SIZE;
-        if (ev->type != NUI_EVT_TYPE_NONE || ev->window) return 1; // NONE + NULL = dropped
+        if (ev->type != NUI_EVT_TYPE_NONE || ev->window) { // NONE + NULL = dropped
+            nui__evt_set_pointer(pointer_valid[slot] ? &pointer_queue[slot] : NULL);
+            return 1;
+        }
     }
     return 0;
 }
+
+// Pen data of a core pointer event: the XInput 2 sample with the same
+// timestamp if there is one, else a mouse. held: buttons down after the
+// event. The UP that releases the last button has pressure 0.
+static void x11_pointer(Time time, int held, NuiEvtPointer* p) {
+    if (!nui__wsi_x11_pen_lookup((unsigned long)time, p)) nui__evt_pointer_mouse(p, held);
+    else if (!held) p->pressure = 0.0f;
+}
+
+#define NUI__X11_BUTTONS_MASK (Button1Mask | Button2Mask | Button3Mask | Button4Mask | Button5Mask)
 
 static Display* global_dpy = NULL;
 static Window global_win = 0;
@@ -184,7 +219,9 @@ static void process_xevent_for(XEvent* xev) {
             ev.type = NUI_EVT_TYPE_MOUSE_MOTION;
             ev.mouse_motion.x = xev->xmotion.x;
             ev.mouse_motion.y = xev->xmotion.y;
-            push_event(ev);
+            NuiEvtPointer p;
+            x11_pointer(xev->xmotion.time, (xev->xmotion.state & (Button1Mask | Button2Mask | Button3Mask)) != 0, &p);
+            push_event_ptr(ev, &p);
             break;
         }
         
@@ -232,7 +269,17 @@ static void process_xevent_for(XEvent* xev) {
                 last_x = xev->xbutton.x;
                 last_y = xev->xbutton.y;
             }
-            push_event(ev);
+            // state: the buttons before this event.
+            unsigned held = xev->xbutton.state & NUI__X11_BUTTONS_MASK;
+            if (b >= 1 && b <= 5) {
+                unsigned self = Button1Mask << (b - 1);
+                held = xev->type == ButtonPress ? (held | self) : (held & ~self);
+            } else if (xev->type == ButtonPress) {
+                held |= Button1Mask; // a button past 5 is held too
+            }
+            NuiEvtPointer p;
+            x11_pointer(xev->xbutton.time, held != 0, &p);
+            push_event_ptr(ev, &p);
             break;
         }
 
@@ -269,14 +316,24 @@ static void process_xevent_for(XEvent* xev) {
                 case XK_Return:
                 case XK_KP_Enter:  keycode = NUI_EVT_KEY_ENTER; break;
                 case XK_Escape:    keycode = NUI_EVT_KEY_ESCAPE; break;
+                // The keypad with Num Lock off sends its own keysyms for the same keys.
+                case XK_KP_Left:
                 case XK_Left:      keycode = NUI_EVT_KEY_LEFT; break;
+                case XK_KP_Up:
                 case XK_Up:        keycode = NUI_EVT_KEY_UP; break;
+                case XK_KP_Right:
                 case XK_Right:     keycode = NUI_EVT_KEY_RIGHT; break;
+                case XK_KP_Down:
                 case XK_Down:      keycode = NUI_EVT_KEY_DOWN; break;
+                case XK_KP_Delete:
                 case XK_Delete:    keycode = NUI_EVT_KEY_DELETE; break;
+                case XK_KP_Home:
                 case XK_Home:      keycode = NUI_EVT_KEY_HOME; break;
+                case XK_KP_End:
                 case XK_End:       keycode = NUI_EVT_KEY_END; break;
+                case XK_KP_Page_Up:
                 case XK_Page_Up:   keycode = NUI_EVT_KEY_PAGEUP; break;
+                case XK_KP_Page_Down:
                 case XK_Page_Down: keycode = NUI_EVT_KEY_PAGEDOWN; break;
                 default:
                     if (keysym >= XK_F1 && keysym <= XK_F12) keycode = NUI_EVT_KEY_F1 + (int)(keysym - XK_F1);
@@ -483,6 +540,25 @@ static void set_title_props(Display* dpy, Window w, const char* title) {
                     8, PropModeReplace, (const unsigned char*)title, (int)strlen(title));
 }
 
+// EWMH: the process that owns the window (_NET_WM_PID, with the
+// WM_CLIENT_MACHINE it is valid on). Window managers use it to offer killing
+// a client that stopped answering; tests use it to tell their own dialogs
+// from those of another process on the same display (they share titles).
+static void set_owner_props(Display* dpy, Window w) {
+    char host[256];
+    if (gethostname(host, sizeof(host)) != 0) return;
+    host[sizeof(host) - 1] = 0;
+    XTextProperty tp;
+    char* list[1] = { host };
+    if (XStringListToTextProperty(list, 1, &tp)) {
+        XSetWMClientMachine(dpy, w, &tp);
+        XFree(tp.value);
+    }
+    long pid = (long)getpid();
+    XChangeProperty(dpy, w, XInternAtom(dpy, "_NET_WM_PID", False), XA_CARDINAL, 32, PropModeReplace,
+                    (const unsigned char*)&pid, 1);
+}
+
 NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     if (window_count >= NUI__WSI_MAX_WINDOWS) {
         fprintf(stderr, "libnativegui: too many windows (%d).\n", NUI__WSI_MAX_WINDOWS);
@@ -504,6 +580,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
             XSetLocaleModifiers("@im=none"); // Xlib's built-in compose only
             nui__wsi_xim = XOpenIM(global_dpy, NULL, NULL, NULL);
         }
+        nui__wsi_x11_pen_open(global_dpy); // XInput 2 pen data, if available
     }
     Display* dpy = global_dpy;
     
@@ -519,6 +596,7 @@ NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     XSetWindowBackgroundPixmap(dpy, win, None);
     
     set_title_props(dpy, win, title);
+    set_owner_props(dpy, win);
     
     XSelectInput(
         dpy, win,
@@ -594,6 +672,7 @@ void nui_wsi_destroy_window(NuiWindow* win) {
     }
     if (window_count == 0) {
         if (nui__wsi_xim) { XCloseIM(nui__wsi_xim); nui__wsi_xim = NULL; }
+        nui__wsi_x11_pen_close();
         XCloseDisplay(dpy);
         global_dpy = NULL;
         global_win = 0;
@@ -749,6 +828,36 @@ static int fire_timers(void) {
     return (int)next;
 }
 
+/* Extra fd sources (the StatusNotifierItem tray's D-Bus connections,
+ * nui_wsi_x11_sni.c): dispatch runs on every pass of the wait / poll loop,
+ * before the queue is read, and the fds join the select(). */
+#define NUI__WSI_MAX_SOURCES 4
+static struct { nui__wsi_x11_source_fds fds; nui__wsi_x11_source_dispatch dispatch; } sources[NUI__WSI_MAX_SOURCES];
+
+void nui__wsi_x11_add_source(nui__wsi_x11_source_fds fds, nui__wsi_x11_source_dispatch dispatch) {
+    for (int i = 0; i < NUI__WSI_MAX_SOURCES; i++) {
+        if (sources[i].dispatch == dispatch) return;
+        if (!sources[i].dispatch) { sources[i].fds = fds; sources[i].dispatch = dispatch; return; }
+    }
+}
+
+static void dispatch_sources(void) {
+    for (int i = 0; i < NUI__WSI_MAX_SOURCES && sources[i].dispatch; i++) sources[i].dispatch();
+    nui__wsi_x11_tray_dispatch(); // may open a tray menu (modal)
+}
+
+static void add_source_fds(fd_set* set, int* maxfd) {
+    for (int i = 0; i < NUI__WSI_MAX_SOURCES && sources[i].dispatch; i++) {
+        int fds[8];
+        int n = sources[i].fds ? sources[i].fds(fds, 8) : 0;
+        for (int k = 0; k < n && k < 8; k++) {
+            if (fds[k] < 0 || fds[k] >= FD_SETSIZE) continue;
+            FD_SET(fds[k], set);
+            if (fds[k] > *maxfd) *maxfd = fds[k];
+        }
+    }
+}
+
 static void pump_x(void) {
     XEvent xev;
     while (XPending(global_dpy) > 0) {
@@ -787,6 +896,7 @@ int nui__evt_native_wait_event_timeout(NuiEvent* event, int timeout_ms, intptr_t
     uint64_t deadline = timeout_ms >= 0 ? nui_wsi_get_ticks() + (uint64_t)timeout_ms : 0;
     for (;;) {
         pump_x();
+        dispatch_sources();
         drain_user_pipe();
         int next_timer = fire_timers();
         if (pop_event(event)) return 1;
@@ -810,6 +920,7 @@ int nui__evt_native_wait_event_timeout(NuiEvent* event, int timeout_ms, intptr_t
             FD_SET(wake_fd, &fds);
             if (wake_fd > maxfd) maxfd = wake_fd;
         }
+        add_source_fds(&fds, &maxfd);
         struct timeval tv, *tvp = NULL;
         if (wait >= 0) {
             tv.tv_sec = wait / 1000;
@@ -843,6 +954,7 @@ int nui__evt_native_poll_event(NuiEvent* event) {
     if (!global_dpy) return 0;
 
     pump_x();
+    dispatch_sources();
     drain_user_pipe();
     fire_timers();
     return pop_event(event);

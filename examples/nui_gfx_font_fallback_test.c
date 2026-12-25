@@ -57,8 +57,15 @@ int main(void) {
 #endif
     NuiFont* primary = nui_gfx_load_font(latin, 20.0f);
     NuiFont* fb = nui_gfx_load_fallback_font(20.0f);
-    if (!primary || !fb) { printf("SKIP: fonts not available\n"); return 0; }
-    if (nui_gfx_font_has_glyph(primary, ZHONG)) { printf("SKIP: the primary font already has CJK\n"); return 0; }
+    const char* skip = !primary || !fb ? "fonts not available"
+                     : nui_gfx_font_has_glyph(primary, ZHONG) ? "the primary font already has CJK" : NULL;
+    if (skip) { // free what was loaded: LeakSanitizer fails the test otherwise
+        printf("SKIP: %s\n", skip);
+        if (primary) nui_gfx_free_font(primary);
+        if (fb) nui_gfx_free_font(fb);
+        nui_wsi_destroy_window(W);
+        return 0;
+    }
 
     CHECK(nui_gfx_font_has_glyph(primary, 'A'), "primary has 'A'");
     CHECK(nui_gfx_font_has_glyph(fb, ZHONG), "fallback has U+4E2D");
