@@ -135,6 +135,12 @@ void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color
 void nui_gfx_fill_polygon_gradient(NuiWindow* win, const float* xy, int n,
                                    float x0, float y0, float x1, float y1,
                                    const float* offsets, const uint32_t* colors, int nstops);
+// Soft drop shadow of an arbitrary polygon: the polygon's coverage mask is
+// Gaussian-blurred by `blur` px (0 = hard), offset by (dx,dy), and composited
+// at `color` (its alpha scales the shadow strength). Draw before the shape.
+// Companion to nui_gfx_fill_round_rect_with_shadow for non-rectangular shapes.
+void nui_gfx_fill_polygon_shadow(NuiWindow* win, const float* xy, int n,
+                                 float dx, float dy, int blur, uint32_t color);
 // Open polyline through n points (xy as above), anti-aliased, thickness in
 // px. dash: lengths in px alternating drawn, gap, drawn, gap... (an odd
 // count is repeated, as in SVG); NULL or dash_count 0 = solid. The pattern

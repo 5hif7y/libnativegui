@@ -517,6 +517,8 @@ void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color
         for (int x = bx1; x < bx2; x++) {
             float c = cov[x - bx1];
             if (c <= 0.002f) continue;
+            // blend_pixel multiplies by the colour's own alpha, so a translucent
+            // fill colour already blends correctly; pass coverage as the weight.
             unsigned a = c >= 1.0f ? 255u : (unsigned)(c * 255.0f + 0.5f);
             nui__gfx_blend_pixel(&row[x], color, a);
         }
@@ -616,4 +618,123 @@ void nui_gfx_fill_polygon_gradient(NuiWindow* win, const float* xy, int n,
     }
     free(cov);
     free(xs);
+}
+
+// Separable box blur (one pass, radius r) of an 8-bit mask, using a scratch
+// buffer `tmp` of the same size. Three passes approximate a Gaussian.
+static void nui__gfx_box_blur(unsigned char* m, int w, int h, int r, unsigned char* tmp) {
+    if (r < 1) return;
+    int win = 2 * r + 1;
+    for (int y = 0; y < h; y++) {
+        unsigned char* row = m + (size_t)y * w;
+        unsigned char* out = tmp + (size_t)y * w;
+        int sum = 0;
+        for (int x = -r; x <= r; x++) sum += row[x < 0 ? 0 : (x >= w ? w - 1 : x)];
+        for (int x = 0; x < w; x++) {
+            out[x] = (unsigned char)(sum / win);
+            int add = x + r + 1, sub = x - r;
+            sum += row[add >= w ? w - 1 : add] - row[sub < 0 ? 0 : sub];
+        }
+    }
+    for (int x = 0; x < w; x++) {
+        int sum = 0;
+        for (int y = -r; y <= r; y++) sum += tmp[(size_t)(y < 0 ? 0 : (y >= h ? h - 1 : y)) * w + x];
+        for (int y = 0; y < h; y++) {
+            m[(size_t)y * w + x] = (unsigned char)(sum / win);
+            int add = y + r + 1, sub = y - r;
+            sum += tmp[(size_t)(add >= h ? h - 1 : add) * w + x] - tmp[(size_t)(sub < 0 ? 0 : sub) * w + x];
+        }
+    }
+}
+
+// Draw a soft drop shadow of an arbitrary polygon: the polygon's coverage is
+// rasterized to a mask, Gaussian-blurred by `blur` px (0 = hard), offset by
+// (dx,dy), and composited at `color` (its alpha scales the shadow strength).
+// Draw this before the shape itself. Companion to fill_round_rect_with_shadow
+// for non-rectangular shapes.
+void nui_gfx_fill_polygon_shadow(NuiWindow* win, const float* xy, int n,
+                                 float dx, float dy, int blur, uint32_t color) {
+    if (!win || !win->backbuffer || !xy || n < 3) return;
+    unsigned ca = (color >> 24) & 0xFF;
+    if (ca == 0) return;
+    if (blur < 0) blur = 0;
+
+    float minx = xy[0], maxx = xy[0], miny = xy[1], maxy = xy[1];
+    for (int i = 1; i < n; i++) {
+        float x = xy[2 * i], y = xy[2 * i + 1];
+        if (x < minx) minx = x; if (x > maxx) maxx = x;
+        if (y < miny) miny = y; if (y > maxy) maxy = y;
+    }
+    int pad = blur + 2;
+    int mx0 = (int)floorf(minx) - pad, my0 = (int)floorf(miny) - pad;
+    int mw = (int)ceilf(maxx) - mx0 + pad + 1;
+    int mh = (int)ceilf(maxy) - my0 + pad + 1;
+    if (mw <= 0 || mh <= 0 || (long long)mw * mh > 16000000) return;
+    unsigned char* mask = (unsigned char*)calloc((size_t)mw * mh, 1);
+    float* xs = (float*)malloc((size_t)n * sizeof(float));
+    float* accum = (float*)malloc((size_t)mw * sizeof(float));
+    if (!mask || !xs || !accum) { free(mask); free(xs); free(accum); return; }
+
+    for (int y = 0; y < mh; y++) {
+        for (int i = 0; i < mw; i++) accum[i] = 0;
+        for (int s = 0; s < 4; s++) {
+            float sy = (float)(my0 + y) + ((float)s + 0.5f) / 4.0f;
+            int k = 0;
+            for (int i = 0; i < n; i++) {
+                int j = (i + 1) % n;
+                float ay = xy[2 * i + 1], by = xy[2 * j + 1];
+                if ((ay <= sy && by > sy) || (by <= sy && ay > sy)) {
+                    float axx = xy[2 * i], bxx = xy[2 * j];
+                    xs[k++] = axx + (sy - ay) * (bxx - axx) / (by - ay);
+                }
+            }
+            for (int i = 1; i < k; i++) { float v = xs[i]; int j = i - 1; while (j >= 0 && xs[j] > v) { xs[j + 1] = xs[j]; j--; } xs[j + 1] = v; }
+            for (int p = 0; p + 1 < k; p += 2) {
+                float xa = xs[p] - mx0, xb = xs[p + 1] - mx0;
+                if (xa < 0) xa = 0; if (xb > mw) xb = mw;
+                if (xa >= xb) continue;
+                int ia = (int)floorf(xa), ib = (int)floorf(xb);
+                if (ia == ib) { accum[ia] += 0.25f * (xb - xa); continue; }
+                accum[ia] += 0.25f * ((float)(ia + 1) - xa);
+                for (int q = ia + 1; q < ib; q++) accum[q] += 0.25f;
+                if (ib < mw) accum[ib] += 0.25f * (xb - (float)ib);
+            }
+        }
+        unsigned char* mrow = mask + (size_t)y * mw;
+        for (int x = 0; x < mw; x++) {
+            float c = accum[x]; if (c > 1.0f) c = 1.0f;
+            mrow[x] = (unsigned char)(c * 255.0f + 0.5f);
+        }
+    }
+
+    if (blur > 0) {
+        unsigned char* tmp = (unsigned char*)malloc((size_t)mw * mh);
+        if (tmp) {
+            int r = blur / 2; if (r < 1) r = 1;
+            for (int pass = 0; pass < 3; pass++) nui__gfx_box_blur(mask, mw, mh, r, tmp);
+            free(tmp);
+        }
+    }
+
+    int bx1, by1, bx2, by2;
+    if (nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) {
+        int ox = (int)(dx + 0.5f), oy = (int)(dy + 0.5f);
+        for (int y = 0; y < mh; y++) {
+            int dsty = my0 + y + oy;
+            if (dsty < by1 || dsty >= by2) continue;
+            unsigned char* mrow = mask + (size_t)y * mw;
+            uint32_t* drow = win->backbuffer + (size_t)dsty * win->width;
+            for (int x = 0; x < mw; x++) {
+                unsigned mv = mrow[x];
+                if (mv == 0) continue;
+                int dstx = mx0 + x + ox;
+                if (dstx < bx1 || dstx >= bx2) continue;
+                // blend_pixel applies the colour's alpha; pass the mask coverage.
+                nui__gfx_blend_pixel(&drow[dstx], color, mv);
+            }
+        }
+    }
+    free(mask);
+    free(xs);
+    free(accum);
 }
