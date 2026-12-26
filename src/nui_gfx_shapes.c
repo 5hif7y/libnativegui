@@ -464,8 +464,22 @@ void nui_gfx_draw_cubic_bezier_aa(NuiWindow* win, float x0, float y0, float x1, 
 // Even-odd fill of a polygon given as n points (xy = x0, y0, x1, y1, ...;
 // closed implicitly), anti-aliased: 4 sub-scanlines per row and fractional
 // span ends give each pixel its covered fraction. Honours the clip rect.
+// A NaN or infinite vertex slips past the `<`/`>` span clamps below (every
+// comparison with NaN is false), and floorf/ceilf of it indexes the coverage
+// buffers out of bounds; a huge-but-finite coordinate overflows the int cast.
+// Reject such polygons up front so the fillers never write out of range
+// (libnativegui LNG-D-04, shared by fill_polygon / _gradient / _shadow).
+static int nui__gfx_poly_coords_ok(const float* xy, int n) {
+    for (int i = 0; i < 2 * n; i++) {
+        float v = xy[i];
+        if (!(v > -1e15f && v < 1e15f)) return 0; // also false for NaN / inf
+    }
+    return 1;
+}
+
 void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color) {
     if (!win || !win->backbuffer || !xy || n < 3 || ((color >> 24) & 0xFF) == 0) return;
+    if (!nui__gfx_poly_coords_ok(xy, n)) return;
     int bx1, by1, bx2, by2;
     if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
     float miny = xy[1], maxy = xy[1];
@@ -551,6 +565,7 @@ void nui_gfx_fill_polygon_gradient(NuiWindow* win, const float* xy, int n,
                                    float gx0, float gy0, float gx1, float gy1,
                                    const float* offsets, const uint32_t* colors, int nstops) {
     if (!win || !win->backbuffer || !xy || n < 3 || nstops < 1) return;
+    if (!nui__gfx_poly_coords_ok(xy, n)) return;
     float ax = gx1 - gx0, ay = gy1 - gy0;
     float axis2 = ax * ax + ay * ay;
     if (axis2 < 1e-9f) { // degenerate axis: solid fill of the first stop
@@ -655,6 +670,7 @@ static void nui__gfx_box_blur(unsigned char* m, int w, int h, int r, unsigned ch
 void nui_gfx_fill_polygon_shadow(NuiWindow* win, const float* xy, int n,
                                  float dx, float dy, int blur, uint32_t color) {
     if (!win || !win->backbuffer || !xy || n < 3) return;
+    if (!nui__gfx_poly_coords_ok(xy, n)) return;
     unsigned ca = (color >> 24) & 0xFF;
     if (ca == 0) return;
     if (blur < 0) blur = 0;

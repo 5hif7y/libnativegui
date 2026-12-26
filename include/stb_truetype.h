@@ -1671,7 +1671,7 @@ static int stbtt__close_shape(stbtt_vertex *vertices, int num_vertices, int was_
    return num_vertices;
 }
 
-static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **pvertices)
+static int stbtt__GetGlyphShapeTT_depth(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **pvertices, int depth)
 {
    stbtt_int16 numberOfContours;
    stbtt_uint8 *endPtsOfContours;
@@ -1681,6 +1681,10 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
    int g = stbtt__GetGlyfOffset(info, glyph_index);
 
    *pvertices = NULL;
+
+   // A composite glyph that references itself (directly or in a cycle) would
+   // recurse forever and overflow the stack; bound the nesting (P2G-04).
+   if (depth > 8) return 0;
 
    if (g < 0) return 0;
 
@@ -1855,8 +1859,8 @@ static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, s
          m = (float) STBTT_sqrt(mtx[0]*mtx[0] + mtx[1]*mtx[1]);
          n = (float) STBTT_sqrt(mtx[2]*mtx[2] + mtx[3]*mtx[3]);
 
-         // Get indexed glyph.
-         comp_num_verts = stbtt_GetGlyphShape(info, gidx, &comp_verts);
+         // Get indexed glyph (depth-bounded: P2G-04).
+         comp_num_verts = stbtt__GetGlyphShapeTT_depth(info, gidx, &comp_verts, depth + 1);
          if (comp_num_verts > 0) {
             // Transform vertices.
             for (i = 0; i < comp_num_verts; ++i) {
@@ -2292,6 +2296,11 @@ static int stbtt__GetGlyphInfoT2(const stbtt_fontinfo *info, int glyph_index, in
    if (x1)  *x1 = r ? c.max_x : 0;
    if (y1)  *y1 = r ? c.max_y : 0;
    return r ? c.num_vertices : 0;
+}
+
+static int stbtt__GetGlyphShapeTT(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **pvertices)
+{
+   return stbtt__GetGlyphShapeTT_depth(info, glyph_index, pvertices, 0);
 }
 
 STBTT_DEF int stbtt_GetGlyphShape(const stbtt_fontinfo *info, int glyph_index, stbtt_vertex **pvertices)

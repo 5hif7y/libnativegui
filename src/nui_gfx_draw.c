@@ -113,17 +113,44 @@ void nui_gfx_draw_line(NuiWindow* win, int x1, int y1, int x2, int y2, uint32_t 
 static unsigned char* load_file(const char* path, size_t* out_size) {
     FILE* f = fopen(path, "rb");
     if (!f) return NULL;
-    fseek(f, 0, SEEK_END);
-    size_t size = ftell(f);
-    fseek(f, 0, SEEK_SET);
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long tell = ftell(f);
+    if (tell <= 0 || fseek(f, 0, SEEK_SET) != 0) { fclose(f); return NULL; }
+    size_t size = (size_t)tell;
     unsigned char* buf = (unsigned char*)malloc(size);
-    if (buf) {
-        size_t read_bytes = fread(buf, 1, size, f);
-        (void)read_bytes;
-        *out_size = size;
-    }
+    if (!buf) { fclose(f); return NULL; }
+    // A short read used to be ignored, leaving the tail uninitialised and the
+    // reported size too large; downstream parsers then read past the data
+    // (libnativegui LNG-D-03). Require the whole file.
+    size_t read_bytes = fread(buf, 1, size, f);
     fclose(f);
+    if (read_bytes != size) { free(buf); return NULL; }
+    *out_size = size;
     return buf;
+}
+
+// True if the sfnt offset table and every table record of the first font fit
+// inside len. stb_truetype reads table offsets without a length, so a truncated
+// or 1-byte "font" otherwise reads out of bounds (libnativegui LNG-D-03).
+static int nui__gfx_sfnt_ok(const unsigned char* d, size_t len) {
+    if (!d || len < 12) return 0;
+    size_t base = 0;
+    unsigned tag = ((unsigned)d[0] << 24) | ((unsigned)d[1] << 16) | ((unsigned)d[2] << 8) | d[3];
+    if (tag == 0x74746366u) { // 'ttcf' TrueType collection: check the first font
+        if (len < 16) return 0;
+        base = ((size_t)d[12] << 24) | ((size_t)d[13] << 16) | ((size_t)d[14] << 8) | d[15];
+        if (base > len || len - base < 12) return 0;
+    }
+    unsigned numTables = ((unsigned)d[base + 4] << 8) | d[base + 5];
+    size_t dir = base + 12;
+    if (numTables == 0 || (len - dir) / 16 < numTables) return 0;
+    for (unsigned i = 0; i < numTables; i++) {
+        const unsigned char* r = d + dir + (size_t)i * 16;
+        size_t off = ((size_t)r[8] << 24) | ((size_t)r[9] << 16) | ((size_t)r[10] << 8) | r[11];
+        size_t tlen = ((size_t)r[12] << 24) | ((size_t)r[13] << 16) | ((size_t)r[14] << 8) | r[15];
+        if (off > len || len - off < tlen) return 0;
+    }
+    return 1;
 }
 
 static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float font_size, int backend);
@@ -326,8 +353,9 @@ NuiFont* nui_gfx_load_font(const char* font_path, float font_size) {
 
 // Pixel size (ascent - descent, the size nui_gfx_load_font takes) of the
 // font in data when its em square is em_px pixels; em_px if unreadable.
-static float em_to_pixel_height(const unsigned char* data, float em_px) {
+static float em_to_pixel_height(const unsigned char* data, size_t len, float em_px) {
     stbtt_fontinfo info;
+    if (!nui__gfx_sfnt_ok(data, len)) return em_px;
     int offset = stbtt_GetFontOffsetForIndex(data, 0);
     if (offset < 0 || !stbtt_InitFont(&info, data, offset)) return em_px;
     int ascent = 0, descent = 0, gap = 0;
@@ -341,7 +369,7 @@ NuiFont* nui_gfx_load_font_em(const char* font_path, float em_px) {
     size_t len = 0;
     unsigned char* data = font_path ? load_file(font_path, &len) : NULL;
     if (!data) return NULL;
-    return font_from_buffer(data, len, em_to_pixel_height(data, em_px), 0);
+    return font_from_buffer(data, len, em_to_pixel_height(data, len, em_px), 0);
 }
 
 // Takes ownership of font_data (malloc'ed); frees it on failure. backend:
@@ -373,6 +401,13 @@ static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float fon
 #endif
 
     // A collection (.ttc) holds several fonts: use the first one.
+    // Validate table bounds first: stb_truetype reads offsets without a length.
+    if (!nui__gfx_sfnt_ok(font->font_buffer, len)) {
+        fprintf(stderr, "libnativegui: Font data is truncated or not an sfnt.\n");
+        free(font->font_buffer);
+        free(font);
+        return NULL;
+    }
     int offset = stbtt_GetFontOffsetForIndex(font->font_buffer, 0);
     if (offset < 0 || !stbtt_InitFont(&font->info, font->font_buffer, offset)) {
         fprintf(stderr, "libnativegui: Failed to initialize font info with stb_truetype.\n");
@@ -380,8 +415,15 @@ static NuiFont* font_from_buffer(unsigned char* font_data, size_t len, float fon
         free(font);
         return NULL;
     }
-    
+
     font->scale = stbtt_ScaleForPixelHeight(&font->info, font_size);
+    // A font that declares a near-zero (ascent - descent) makes the scale
+    // explode, so every glyph rasterises to tens of thousands of pixels and the
+    // load hangs. Cap it against the em-based scale (libnativegui P2G-05).
+    {
+        float em_scale = stbtt_ScaleForMappingEmToPixels(&font->info, font_size);
+        if (!(font->scale > 0.0f) || !(font->scale < em_scale * 64.0f)) font->scale = em_scale;
+    }
     stbtt_GetFontVMetrics(&font->info, &font->ascent, &font->descent, &font->line_gap);
     
     // Pre-cache ASCII range (32 to 127)
@@ -767,7 +809,7 @@ static NuiFont* load_fallback(float font_size, int em) {
         size_t len = 0;
         unsigned char* data = load_file(paths[i], &len);
         if (!data) continue;
-        NuiFont* f = font_from_buffer(data, len, em ? em_to_pixel_height(data, font_size) : font_size, NUI__GFX_TEXT_STB);
+        NuiFont* f = font_from_buffer(data, len, em ? em_to_pixel_height(data, len, font_size) : font_size, NUI__GFX_TEXT_STB);
         if (f) return f;
     }
     return NULL;

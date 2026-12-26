@@ -6625,6 +6625,10 @@ static int stbi__gif_header(stbi__context *s, stbi__gif *g, int *comp, int is_in
 
    if (g->w > STBI_MAX_DIMENSIONS) return stbi__err("too large","Very large image (corrupt?)");
    if (g->h > STBI_MAX_DIMENSIONS) return stbi__err("too large","Very large image (corrupt?)");
+   // A zero-size logical screen makes pcount/stride 0; the animated loader then
+   // does realloc(out, 0), which frees out and returns NULL, taken as OOM and
+   // freed again (double free). Reject it here (libnativegui P2G-01).
+   if (g->w <= 0 || g->h <= 0) return stbi__err("bad GIF", "zero-size GIF");
 
    if (comp != 0) *comp = 4;  // can't actually tell whether it's 3 or 4 until we parse the comments
 
@@ -7020,7 +7024,11 @@ static void *stbi__load_gif_main(stbi__context *s, int **delays, int *x, int *y,
             }
             memcpy( out + ((layers - 1) * stride), u, stride );
             if (layers >= 2) {
-               two_back = out - 2 * stride;
+               // Frame two back from the NEXT frame (index `layers`) lives at
+               // offset (layers-2)*stride inside `out`. The old `out - 2*stride`
+               // pointed before the buffer, so disposal method 3 ("restore to
+               // previous") read out of bounds (libnativegui LNG-D-01).
+               two_back = out + (layers - 2) * stride;
             }
 
             if (delays) {
