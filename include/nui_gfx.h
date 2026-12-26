@@ -125,6 +125,16 @@ void nui_gfx_fill_circle(NuiWindow* win, int cx, int cy, int radius, uint32_t co
 void nui_gfx_draw_line_aa(NuiWindow* win, float x1, float y1, float x2, float y2, float thickness, uint32_t color);
 // Even-odd, anti-aliased polygon fill; xy = n points as x0, y0, x1, y1, ...
 void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color);
+// As nui_gfx_fill_polygon, but filled with a linear gradient running from
+// (x0,y0) [stop offset 0] to (x1,y1) [stop offset 1]; bands are perpendicular
+// to that axis. stops are nstops color stops given as parallel arrays
+// `offsets` (0..1, ascending) and `colors` (0xAARRGGBB), interpolated per
+// channel in sRGB; a pixel before the first / after the last stop takes that
+// stop's color. nstops < 1 or a zero-length axis fall back to a solid fill of
+// the first stop (or nothing when there are no stops).
+void nui_gfx_fill_polygon_gradient(NuiWindow* win, const float* xy, int n,
+                                   float x0, float y0, float x1, float y1,
+                                   const float* offsets, const uint32_t* colors, int nstops);
 // Open polyline through n points (xy as above), anti-aliased, thickness in
 // px. dash: lengths in px alternating drawn, gap, drawn, gap... (an odd
 // count is repeated, as in SVG); NULL or dash_count 0 = solid. The pattern

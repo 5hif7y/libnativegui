@@ -524,3 +524,96 @@ void nui_gfx_fill_polygon(NuiWindow* win, const float* xy, int n, uint32_t color
     free(cov);
     free(xs);
 }
+
+// Look up a gradient colour at parameter t (clamped to [0,1]) in parallel
+// stop arrays, interpolating per channel in sRGB.
+static uint32_t nui__gfx_gradient_at(float t, const float* offsets, const uint32_t* colors, int nstops) {
+    if (t <= offsets[0]) return colors[0];
+    if (t >= offsets[nstops - 1]) return colors[nstops - 1];
+    int i = 0;
+    while (i + 1 < nstops && t > offsets[i + 1]) i++;
+    float o0 = offsets[i], o1 = offsets[i + 1];
+    float f = (o1 > o0) ? (t - o0) / (o1 - o0) : 0.0f;
+    uint32_t c0 = colors[i], c1 = colors[i + 1];
+    unsigned out = 0;
+    for (int s = 0; s < 32; s += 8) {
+        int ch0 = (int)((c0 >> s) & 0xFF), ch1 = (int)((c1 >> s) & 0xFF);
+        int ch = (int)((float)ch0 + (float)(ch1 - ch0) * f + 0.5f);
+        if (ch < 0) ch = 0; else if (ch > 255) ch = 255;
+        out |= ((unsigned)ch & 0xFF) << s;
+    }
+    return out;
+}
+
+void nui_gfx_fill_polygon_gradient(NuiWindow* win, const float* xy, int n,
+                                   float gx0, float gy0, float gx1, float gy1,
+                                   const float* offsets, const uint32_t* colors, int nstops) {
+    if (!win || !win->backbuffer || !xy || n < 3 || nstops < 1) return;
+    float ax = gx1 - gx0, ay = gy1 - gy0;
+    float axis2 = ax * ax + ay * ay;
+    if (axis2 < 1e-9f) { // degenerate axis: solid fill of the first stop
+        nui_gfx_fill_polygon(win, xy, n, colors[0]);
+        return;
+    }
+    int bx1, by1, bx2, by2;
+    if (!nui__gfx_draw_bounds(win, &bx1, &by1, &bx2, &by2)) return;
+    float miny = xy[1], maxy = xy[1];
+    for (int i = 1; i < n; i++) {
+        if (xy[2 * i + 1] < miny) miny = xy[2 * i + 1];
+        if (xy[2 * i + 1] > maxy) maxy = xy[2 * i + 1];
+    }
+    int y0 = (int)floorf(miny), y1 = (int)ceilf(maxy);
+    if (y0 < by1) y0 = by1;
+    if (y1 > by2) y1 = by2;
+    if (y0 >= y1) return;
+    int W = bx2 - bx1;
+    float* cov = (float*)malloc((size_t)(W + 1) * sizeof(float));
+    float* xs = (float*)malloc((size_t)n * sizeof(float));
+    if (!cov || !xs) { free(cov); free(xs); return; }
+    for (int y = y0; y < y1; y++) {
+        for (int i = 0; i <= W; i++) cov[i] = 0;
+        int any = 0;
+        for (int s = 0; s < 4; s++) {
+            float sy = (float)y + ((float)s + 0.5f) / 4.0f;
+            int k = 0;
+            for (int i = 0; i < n; i++) {
+                int j = (i + 1) % n;
+                float ptax = xy[2 * i], ptay = xy[2 * i + 1], ptbx = xy[2 * j], ptby = xy[2 * j + 1];
+                if ((ptay <= sy && ptby > sy) || (ptby <= sy && ptay > sy))
+                    xs[k++] = ptax + (sy - ptay) * (ptbx - ptax) / (ptby - ptay);
+            }
+            for (int i = 1; i < k; i++) {
+                float v = xs[i];
+                int j = i - 1;
+                while (j >= 0 && xs[j] > v) { xs[j + 1] = xs[j]; j--; }
+                xs[j + 1] = v;
+            }
+            for (int p = 0; p + 1 < k; p += 2) {
+                float xa = xs[p], xb = xs[p + 1];
+                if (xa < (float)bx1) xa = (float)bx1;
+                if (xb > (float)bx2) xb = (float)bx2;
+                if (xa >= xb) continue;
+                any = 1;
+                int ia = (int)floorf(xa), ib = (int)floorf(xb);
+                if (ia == ib) { cov[ia - bx1] += 0.25f * (xb - xa); continue; }
+                cov[ia - bx1] += 0.25f * ((float)(ia + 1) - xa);
+                for (int q = ia + 1; q < ib; q++) cov[q - bx1] += 0.25f;
+                if (ib < bx2) cov[ib - bx1] += 0.25f * (xb - (float)ib);
+            }
+        }
+        if (!any) continue;
+        uint32_t* row = win->backbuffer + (size_t)y * win->width;
+        for (int x = bx1; x < bx2; x++) {
+            float c = cov[x - bx1];
+            if (c <= 0.002f) continue;
+            float t = ((((float)x + 0.5f) - gx0) * ax + (((float)y + 0.5f) - gy0) * ay) / axis2;
+            uint32_t gc = nui__gfx_gradient_at(t, offsets, colors, nstops);
+            unsigned ga = (gc >> 24) & 0xFF;
+            unsigned a = c >= 1.0f ? ga : (unsigned)(c * (float)ga + 0.5f);
+            if (a == 0) continue;
+            nui__gfx_blend_pixel(&row[x], gc, a);
+        }
+    }
+    free(cov);
+    free(xs);
+}
