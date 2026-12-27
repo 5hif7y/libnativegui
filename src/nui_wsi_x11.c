@@ -725,6 +725,31 @@ int nui_wsi_is_fullscreen(NuiWindow* win) {
     return win ? win->is_fullscreen : 0;
 }
 
+// Printing is not implemented on X11 yet (it needs a CUPS/print-dialog
+// backend). The functions are stubs so the API is present on both
+// platforms; a caller sees a job that never becomes ready.
+int nui_wsi_print_begin_dialog(NuiWindow* win, NuiPrintJob* job) {
+    (void)win;
+    if (job) memset(job, 0, sizeof(*job));
+    return 0;
+}
+
+int nui_wsi_print_begin_device(const char* device, NuiPrintJob* job) {
+    (void)device;
+    if (job) memset(job, 0, sizeof(*job));
+    return 0;
+}
+
+int nui_wsi_print_run(NuiPrintJob* job, const char* job_name,
+                      const char* output_file, NuiPrintPageCb page_cb, void* user) {
+    (void)job; (void)job_name; (void)output_file; (void)page_cb; (void)user;
+    return 0;
+}
+
+void nui_wsi_print_cancel(NuiPrintJob* job) {
+    (void)job;
+}
+
 void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height) {
     if (!win) return;
     if (width) *width = win->width;
