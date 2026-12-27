@@ -753,6 +753,171 @@ int nui_wsi_is_fullscreen(NuiWindow* win) {
     return win ? win->is_fullscreen : 0;
 }
 
+// --- Printing (GDI) -------------------------------------------------------
+// The caller renders each page to an ARGB buffer with nui_gfx; here it is
+// blitted onto a printer DC with StretchDIBits, one page per StartPage/
+// EndPage. ARGB 0xAARRGGBB is, in memory on a little-endian machine, the
+// B,G,R,X byte order of a 32-bit BI_RGB DIB, so the buffer blits directly.
+
+static void nui_print_fill_caps(NuiPrintJob* job, HDC hdc) {
+    job->dpi_x = GetDeviceCaps(hdc, LOGPIXELSX);
+    job->dpi_y = GetDeviceCaps(hdc, LOGPIXELSY);
+    job->printable_px_w = GetDeviceCaps(hdc, HORZRES);
+    job->printable_px_h = GetDeviceCaps(hdc, VERTRES);
+    job->page_px_w = GetDeviceCaps(hdc, PHYSICALWIDTH);
+    job->page_px_h = GetDeviceCaps(hdc, PHYSICALHEIGHT);
+    job->margin_px_x = GetDeviceCaps(hdc, PHYSICALOFFSETX);
+    job->margin_px_y = GetDeviceCaps(hdc, PHYSICALOFFSETY);
+    // Some devices do not report a physical page; use the printable area so
+    // the caller always has sensible numbers.
+    if (job->page_px_w <= 0) job->page_px_w = job->printable_px_w;
+    if (job->page_px_h <= 0) job->page_px_h = job->printable_px_h;
+}
+
+int nui_wsi_print_begin_dialog(NuiWindow* win, NuiPrintJob* job) {
+    if (!job) return 0;
+    memset(job, 0, sizeof(*job));
+    PRINTDLGW pd;
+    memset(&pd, 0, sizeof(pd));
+    pd.lStructSize = sizeof(pd);
+    pd.hwndOwner = win ? (HWND)win->hwnd : NULL;
+    // PD_RETURNDC: get a device context for the chosen printer. No page
+    // range or selection radio buttons (we always print the whole document
+    // the callback yields).
+    pd.Flags = PD_RETURNDC | PD_NOPAGENUMS | PD_NOSELECTION |
+               PD_USEDEVMODECOPIESANDCOLLATE;
+    pd.nCopies = 1;
+    BOOL chose = PrintDlgW(&pd);
+    if (pd.hDevMode) GlobalFree(pd.hDevMode);
+    if (pd.hDevNames) GlobalFree(pd.hDevNames);
+    if (!chose || !pd.hDC) return 0;   // cancelled or error
+    job->_hdc = pd.hDC;
+    nui_print_fill_caps(job, pd.hDC);
+    job->ok = 1;
+    return 1;
+}
+
+int nui_wsi_print_begin_device(const char* device, NuiPrintJob* job) {
+    if (!job) return 0;
+    memset(job, 0, sizeof(*job));
+    HDC hdc = NULL;
+    if (device && device[0]) {
+        wchar_t wname[256] = {0};
+        MultiByteToWideChar(CP_UTF8, 0, device, -1, wname, 256);
+        hdc = CreateDCW(NULL, wname, NULL, NULL);
+    } else {
+        // Default printer: PD_RETURNDEFAULT fills hDevNames/hDevMode and
+        // shows no dialog. Build the DC from the device name it reports.
+        PRINTDLGW pd;
+        memset(&pd, 0, sizeof(pd));
+        pd.lStructSize = sizeof(pd);
+        pd.Flags = PD_RETURNDEFAULT;
+        if (PrintDlgW(&pd) && pd.hDevNames) {
+            DEVNAMES* dn = (DEVNAMES*)GlobalLock(pd.hDevNames);
+            if (dn) {
+                const wchar_t* dev = (const wchar_t*)dn + dn->wDeviceOffset;
+                DEVMODEW* dm = pd.hDevMode ? (DEVMODEW*)GlobalLock(pd.hDevMode) : NULL;
+                hdc = CreateDCW(NULL, dev, NULL, dm);
+                if (dm) GlobalUnlock(pd.hDevMode);
+                GlobalUnlock(pd.hDevNames);
+            }
+        }
+        if (pd.hDevMode) GlobalFree(pd.hDevMode);
+        if (pd.hDevNames) GlobalFree(pd.hDevNames);
+    }
+    if (!hdc) return 0;
+    job->_hdc = hdc;
+    nui_print_fill_caps(job, hdc);
+    job->ok = 1;
+    return 1;
+}
+
+int nui_wsi_print_run(NuiPrintJob* job, const char* job_name,
+                      const char* output_file, NuiPrintPageCb page_cb, void* user) {
+    if (!job || !job->ok || !job->_hdc || !page_cb) {
+        nui_wsi_print_cancel(job);
+        return 0;
+    }
+    HDC hdc = (HDC)job->_hdc;
+
+    wchar_t wname[256];
+    wname[0] = 0;
+    if (job_name && job_name[0]) MultiByteToWideChar(CP_UTF8, 0, job_name, -1, wname, 256);
+    wchar_t woutput[512];
+    woutput[0] = 0;
+
+    DOCINFOW di;
+    memset(&di, 0, sizeof(di));
+    di.cbSize = sizeof(di);
+    di.lpszDocName = (job_name && job_name[0]) ? wname : L"Document";
+    if (output_file && output_file[0]) {
+        MultiByteToWideChar(CP_UTF8, 0, output_file, -1, woutput, 512);
+        di.lpszOutput = woutput;   // redirect to a file (no "Save As" prompt)
+    }
+
+    SetStretchBltMode(hdc, HALFTONE);   // smooth down/upscaling of the page
+    SetBrushOrgEx(hdc, 0, 0, NULL);     // required after HALFTONE
+
+    int printed_any = 0;
+    int ok = (StartDocW(hdc, &di) > 0);
+    for (int i = 0; ok; i++) {
+        NuiPrintPage pg;
+        memset(&pg, 0, sizeof(pg));
+        if (!page_cb(i, &pg, user)) break;              // document finished
+        if (!pg.pixels || pg.width <= 0 || pg.height <= 0) { ok = 0; break; }
+        if (StartPage(hdc) <= 0) { ok = 0; break; }
+
+        BITMAPINFO bmi;
+        memset(&bmi, 0, sizeof(bmi));
+        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+        bmi.bmiHeader.biWidth = pg.width;
+        bmi.bmiHeader.biHeight = -pg.height;            // top-down rows
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB;
+
+        int area_w = job->printable_px_w > 0 ? job->printable_px_w : pg.width;
+        int area_h = job->printable_px_h > 0 ? job->printable_px_h : pg.height;
+        // Fit the page image into the printable area, keeping its aspect
+        // ratio, and center it.
+        double s = (double)area_w / pg.width;
+        double sv = (double)area_h / pg.height;
+        if (sv < s) s = sv;
+        int dw = (int)(pg.width * s + 0.5);
+        int dh = (int)(pg.height * s + 0.5);
+        if (dw < 1) dw = 1;
+        if (dh < 1) dh = 1;
+        int dx = (area_w - dw) / 2;
+        int dy = (area_h - dh) / 2;
+
+        int rows = StretchDIBits(hdc, dx, dy, dw, dh, 0, 0, pg.width, pg.height,
+                                 pg.pixels, &bmi, DIB_RGB_COLORS, SRCCOPY);
+        if (rows == GDI_ERROR) { EndPage(hdc); ok = 0; break; }
+        if (EndPage(hdc) <= 0) { ok = 0; break; }
+        printed_any = 1;
+    }
+    if (ok && printed_any) {
+        if (EndDoc(hdc) <= 0) ok = 0;
+    } else {
+        AbortDoc(hdc);
+        ok = 0;
+    }
+
+    DeleteDC(hdc);
+    job->_hdc = NULL;
+    job->ok = 0;
+    return ok;
+}
+
+void nui_wsi_print_cancel(NuiPrintJob* job) {
+    if (!job) return;
+    if (job->_hdc) {
+        DeleteDC((HDC)job->_hdc);
+        job->_hdc = NULL;
+    }
+    job->ok = 0;
+}
+
 void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height) {
     if (!win) return;
     if (width) *width = win->width;

@@ -46,6 +46,72 @@ char* nui_wsi_show_open_file_dialog(NuiWindow* parent, const char* title, const 
 char* nui_wsi_show_save_file_dialog(NuiWindow* parent, const char* title, const char* filter);
 char* nui_wsi_show_open_dir_dialog(NuiWindow* parent, const char* title);
 
+// Printing
+//
+// Print pages rendered to pixel buffers through the native print path: the
+// caller draws each page to an ARGB buffer (0xAARRGGBB, the window
+// backbuffer format) with nui_gfx, and this sends it to the printer. On
+// Win32 that is the system print dialog (or a chosen device) plus a GDI
+// print DC (StartDoc/StartPage/StretchDIBits/EndPage/EndDoc); each page
+// image is scaled into the printable area keeping its aspect ratio
+// (centered). (X11: not implemented yet; the functions return 0.)
+//
+// Typical use:
+//   NuiPrintJob job;
+//   if (nui_wsi_print_begin_dialog(win, &job))        // user picked a printer
+//       nui_wsi_print_run(&job, "My Document", NULL, my_page_cb, my_ctx);
+
+// One page the callback hands back: an ARGB (0xAARRGGBB) image, `width` *
+// `height` pixels, the top row first. The pixels are only read during the
+// callback's print_run call and may be freed afterwards.
+typedef struct NuiPrintPage {
+    const uint32_t* pixels;
+    int width;
+    int height;
+} NuiPrintPage;
+
+// A print job after nui_wsi_print_begin_*: the selected device's geometry,
+// for the caller to size its page images. Fields are read-only; the two
+// trailing pointers are private. All sizes are in device pixels.
+typedef struct NuiPrintJob {
+    int ok;                 // 1 when a device was selected
+    int dpi_x, dpi_y;       // device resolution, dots per inch
+    int page_px_w, page_px_h;           // full physical page
+    int printable_px_w, printable_px_h; // printable area (what gets drawn)
+    int margin_px_x, margin_px_y;       // printable-area origin on the page
+    void* _hdc;             // private (HDC)
+    void* _reserved;        // private
+} NuiPrintJob;
+
+// Fill *page for page `index` (0-based) and return 1 to print it, or return
+// 0 to end the document (no page at `index`). Called for 0, 1, 2, ... in
+// order. `user` is the pointer passed to nui_wsi_print_run.
+typedef int (*NuiPrintPageCb)(int index, NuiPrintPage* page, void* user);
+
+// Show the system print dialog, owned by `win`. Returns 1 and fills `job`
+// for nui_wsi_print_run when the user chooses to print, 0 if cancelled or on
+// error (then `job` must not be run or cancelled).
+int nui_wsi_print_begin_dialog(NuiWindow* win, NuiPrintJob* job);
+
+// Select a printer without any dialog: the default printer when `device` is
+// NULL or "", otherwise the printer named `device` (UTF-8, as the OS lists
+// it, e.g. "Microsoft Print to PDF"). Returns 1 and fills `job`, 0 on error.
+// For headless use and tests.
+int nui_wsi_print_begin_device(const char* device, NuiPrintJob* job);
+
+// Print the pages `page_cb` returns, then release `job`. `job_name` titles
+// the spool job (NULL/"" => a default). `output_file` (UTF-8, may be NULL)
+// names a file for a printer that prints to a file (e.g. "Microsoft Print to
+// PDF"), so the job runs with no further UI; NULL uses the device's normal
+// destination. Returns 1 if the whole document printed. The job is released
+// (its DC freed) either way; do not reuse it.
+int nui_wsi_print_run(NuiPrintJob* job, const char* job_name,
+                      const char* output_file, NuiPrintPageCb page_cb, void* user);
+
+// Release a job from nui_wsi_print_begin_* without printing. Safe on a
+// zeroed job and after nui_wsi_print_run (which releases it itself).
+void nui_wsi_print_cancel(NuiPrintJob* job);
+
 // Character Conversion Helpers
 int nui_wsi_utf8_to_wide(const char* utf8, wchar_t* wide, int max_wide_chars);
 int nui_wsi_wide_to_utf8(const wchar_t* wide, char* utf8, int max_utf8_bytes);
