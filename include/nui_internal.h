@@ -20,6 +20,12 @@ struct NuiWindow {
     void* icon_big;   // HICON set by nui_wsi_set_window_icon (owned)
     void* icon_small;
     void* cursor;     // HCURSOR shown over the client area (shared, not owned)
+    // nui_wsi_set_fullscreen: the window style/placement before going
+    // borderless fullscreen, to restore it on the way out. Valid while
+    // is_fullscreen != 0. fs_placement holds a WINDOWPLACEMENT (44 bytes).
+    long fs_style;
+    long fs_exstyle;
+    unsigned char fs_placement[64];
 #else
     void* dpy;      // Display*
     unsigned long win; // Window
@@ -35,6 +41,7 @@ struct NuiWindow {
     int clip_x, clip_y, clip_w, clip_h;
     int wheel_mode;                // NUI_EVT_WHEEL_AS_KEYS / NUI_EVT_WHEEL_EVENTS
     int min_w, min_h;              // nui_wsi_set_min_window_size (client size)
+    int is_fullscreen;             // nui_wsi_set_fullscreen state (0/1)
     volatile long wakeup_pending;  // a nui_evt_wakeup is on its way (atomic access only)
 };
 

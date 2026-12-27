@@ -707,6 +707,52 @@ void nui_wsi_show_window(NuiWindow* win, int show) {
     UpdateWindow((HWND)win->hwnd);
 }
 
+// Borderless fullscreen (Raymond Chen's "how do I cover the whole screen"):
+// drop the caption and thick frame, then resize to the monitor rectangle.
+// The previous style and placement are saved so turning it off restores the
+// exact windowed geometry. WM_SIZE will resize the backbuffer as usual.
+void nui_wsi_set_fullscreen(NuiWindow* win, int fullscreen) {
+    if (!win) return;
+    HWND hwnd = (HWND)win->hwnd;
+    if (fullscreen) {
+        if (win->is_fullscreen) return;
+        WINDOWPLACEMENT* wp = (WINDOWPLACEMENT*)win->fs_placement;
+        wp->length = sizeof(WINDOWPLACEMENT);
+        MONITORINFO mi;
+        mi.cbSize = sizeof(mi);
+        if (!GetWindowPlacement(hwnd, wp) ||
+            !GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mi)) {
+            return;
+        }
+        win->fs_style = (long)GetWindowLongW(hwnd, GWL_STYLE);
+        win->fs_exstyle = (long)GetWindowLongW(hwnd, GWL_EXSTYLE);
+        SetWindowLongW(hwnd, GWL_STYLE,
+                       (LONG)(win->fs_style & ~(LONG)(WS_CAPTION | WS_THICKFRAME)));
+        SetWindowLongW(hwnd, GWL_EXSTYLE,
+                       (LONG)(win->fs_exstyle & ~(LONG)(WS_EX_DLGMODALFRAME |
+                              WS_EX_WINDOWEDGE | WS_EX_CLIENTEDGE | WS_EX_STATICEDGE)));
+        win->is_fullscreen = 1;
+        SetWindowPos(hwnd, HWND_TOP,
+                     mi.rcMonitor.left, mi.rcMonitor.top,
+                     mi.rcMonitor.right - mi.rcMonitor.left,
+                     mi.rcMonitor.bottom - mi.rcMonitor.top,
+                     SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    } else {
+        if (!win->is_fullscreen) return;
+        SetWindowLongW(hwnd, GWL_STYLE, (LONG)win->fs_style);
+        SetWindowLongW(hwnd, GWL_EXSTYLE, (LONG)win->fs_exstyle);
+        win->is_fullscreen = 0;
+        SetWindowPlacement(hwnd, (WINDOWPLACEMENT*)win->fs_placement);
+        SetWindowPos(hwnd, NULL, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER |
+                     SWP_NOOWNERZORDER | SWP_FRAMECHANGED);
+    }
+}
+
+int nui_wsi_is_fullscreen(NuiWindow* win) {
+    return win ? win->is_fullscreen : 0;
+}
+
 void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height) {
     if (!win) return;
     if (width) *width = win->width;

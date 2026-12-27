@@ -694,6 +694,37 @@ void nui_wsi_show_window(NuiWindow* win, int show) {
     XFlush(dpy);
 }
 
+// Fullscreen via EWMH: ask the window manager to add/remove
+// _NET_WM_STATE_FULLSCREEN. An EWMH-aware WM covers the monitor and hides
+// its decorations and panels; it also restores the previous geometry when
+// the state is removed, so no placement is saved here. Window managers that
+// ignore the hint leave the window unchanged (is_fullscreen still tracks the
+// requested state).
+void nui_wsi_set_fullscreen(NuiWindow* win, int fullscreen) {
+    if (!win || !win->dpy) return;
+    Display* dpy = (Display*)win->dpy;
+    Window w = (Window)win->win;
+    Atom wm_state = XInternAtom(dpy, "_NET_WM_STATE", False);
+    Atom fs = XInternAtom(dpy, "_NET_WM_STATE_FULLSCREEN", False);
+    XEvent xev = {0};
+    xev.type = ClientMessage;
+    xev.xclient.window = w;
+    xev.xclient.message_type = wm_state;
+    xev.xclient.format = 32;
+    xev.xclient.data.l[0] = fullscreen ? 1 : 0; // _NET_WM_STATE_ADD / _REMOVE
+    xev.xclient.data.l[1] = (long)fs;
+    xev.xclient.data.l[2] = 0;
+    xev.xclient.data.l[3] = 1; // source indication: normal application
+    XSendEvent(dpy, DefaultRootWindow(dpy), False,
+               SubstructureNotifyMask | SubstructureRedirectMask, &xev);
+    XFlush(dpy);
+    win->is_fullscreen = fullscreen ? 1 : 0;
+}
+
+int nui_wsi_is_fullscreen(NuiWindow* win) {
+    return win ? win->is_fullscreen : 0;
+}
+
 void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height) {
     if (!win) return;
     if (width) *width = win->width;
