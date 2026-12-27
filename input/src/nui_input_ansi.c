@@ -228,7 +228,26 @@ static int parse_escape(const unsigned char* s, int n, int flush) {
         push_byte_key(c1, NUI_INPUT_MOD_ALT, 0);
         return 2;
     }
-    push_key(NUI_INPUT_KEY_ESCAPE, 0); // ESC then non-ASCII text
+    // ESC followed by a UTF-8 multibyte lead is Alt + that character (e.g.
+    // ESC C3 B1 = Alt+n-with-tilde). Decode the whole sequence and emit it as
+    // the character, instead of a bare Escape (which cancels dialogs / closes
+    // apps) followed by the bytes as stray text (P2T-11).
+    int need = (c1 & 0xE0) == 0xC0 ? 2 : (c1 & 0xF0) == 0xE0 ? 3 : (c1 & 0xF8) == 0xF0 ? 4 : 0;
+    if (need >= 2) {
+        if (1 + need > n) {                 // the rest has not arrived yet
+            if (!flush) return 0;
+            push_key(NUI_INPUT_KEY_ESCAPE, 0);   // truncated on flush: fall back
+            return 1;
+        }
+        int ok = 1;
+        for (int k = 1; k < need; k++)
+            if ((s[1 + k] & 0xC0) != 0x80) ok = 0;
+        if (ok) {
+            push_text(s + 1, need);
+            return 1 + need;
+        }
+    }
+    push_key(NUI_INPUT_KEY_ESCAPE, 0); // ESC then a stray/invalid non-ASCII byte
     return 1;
 }
 
