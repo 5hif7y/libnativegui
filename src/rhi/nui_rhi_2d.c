@@ -518,6 +518,40 @@ void nui_rhi2d_draw_texture(NuiRhiDevice* r, NuiRhiTexture* tex, float x, float 
     textured_quad(d, tex, x1, y1, x2, y2, c);
 }
 
+void nui_rhi2d_draw_texture_rotated(NuiRhiDevice* r, NuiRhiTexture* tex, float x, float y, float w, float h, float angle_rad, NuiRhiColor tint) {
+    if (angle_rad == 0.0f) {
+        nui_rhi2d_draw_texture(r, tex, x, y, w, h, tint);
+        return;
+    }
+    R2D* d = frame_2d(r);
+    if (!d || !tex || !isfinite(angle_rad)) return;
+    float c[4];
+    color4(tint, c);
+    float cx = x + w * 0.5f;
+    float cy = y + h * 0.5f;
+    float hw = w * 0.5f;
+    float hh = h * 0.5f;
+    float cs = cosf(angle_rad);
+    float sn = sinf(angle_rad);
+    float lx[4] = { -hw,  hw,  hw, -hw };
+    float ly[4] = { -hh, -hh,  hh,  hh };
+    float sx[4], sy[4];
+    for (int i = 0; i < 4; i++) {
+        float wx = cx + lx[i] * cs - ly[i] * sn;
+        float wy = cy + lx[i] * sn + ly[i] * cs;
+        xf(d, wx, wy, &sx[i], &sy[i]);
+    }
+    use_texture(d, tex);
+    float* v = reserve(d, 6);
+    if (!v) return;
+    put_vertex(v + 0 * V2D_FLOATS, sx[0], sy[0], 0, 0, c);
+    put_vertex(v + 1 * V2D_FLOATS, sx[1], sy[1], 1, 0, c);
+    put_vertex(v + 2 * V2D_FLOATS, sx[2], sy[2], 1, 1, c);
+    put_vertex(v + 3 * V2D_FLOATS, sx[0], sy[0], 0, 0, c);
+    put_vertex(v + 4 * V2D_FLOATS, sx[2], sy[2], 1, 1, c);
+    put_vertex(v + 5 * V2D_FLOATS, sx[3], sy[3], 0, 1, c);
+}
+
 void nui_rhi2d_draw_text(NuiRhiDevice* r, NuiFont* font, const char* utf8, float x, float y, NuiRhiColor color) {
     R2D* d = frame_2d(r);
     if (!d || !font || !utf8 || !*utf8) return;
