@@ -15,6 +15,7 @@ OBJS = \
     nui_gfx_shapes.obj \
     nui_ui.obj \
     nui_gapbuf.obj \
+    nui_wsi_url_policy.obj \
     nui_gw_compat.obj \
     antialiasing.obj \
     analyse.obj \

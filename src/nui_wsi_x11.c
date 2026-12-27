@@ -1129,6 +1129,15 @@ char* nui_wsi_search_path(const char* filename) {
     char full_path[512];
     
     while (dir != NULL) {
+        // Never resolve against the current directory: a relative PATH entry
+        // ("", ".", "./bin", "bin") lets a program planted in the folder the
+        // app was launched from win the lookup (audit GC-01 / NO-01). Only
+        // absolute entries are trusted. (Empty entries are already merged away
+        // by strtok, but an explicit "." or relative dir is not.)
+        if (dir[0] != '/') {
+            dir = strtok(NULL, ":");
+            continue;
+        }
         // A path that does not fit is skipped, not checked truncated.
         int n = snprintf(full_path, sizeof(full_path), "%s/%s", dir, filename);
         if (n > 0 && (size_t)n < sizeof(full_path) && access(full_path, X_OK) == 0) {

@@ -207,8 +207,43 @@ int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeou
 int nui_wsi_accept_files(NuiWindow* win, int accept);
 
 // Opens a URL or local file/folder path with the OS default handler
-// (xdg-open on POSIX, ShellExecuteW on Win32). Returns 1 on launch success.
+// (xdg-open on POSIX, ShellExecuteW on Win32). Returns 1 on launch success,
+// 0 otherwise (including when the current policy forbids the target; see
+// nui_wsi_set_open_url_policy).
+//
+// SECURITY: the OS default handler will run executables and open local files,
+// UNC paths and arbitrary schemes, so passing it an untrusted string (e.g. a
+// link from a document or a remote source) can execute code. By default this
+// function therefore only opens a safe allowlist of web schemes (see
+// NUI_WSI_OPEN_URL_WEB_ONLY) and silently refuses everything else. An app that
+// deliberately wants the old "open anything" behaviour must opt in with
+// nui_wsi_set_open_url_policy(NUI_WSI_OPEN_URL_ALLOW_ALL).
 int nui_wsi_open_url(const char* url_or_path);
+
+// Policy controlling which targets nui_wsi_open_url will hand to the OS.
+typedef enum {
+    // Default. Open only an allowlist of safe web schemes, compared
+    // case-insensitively: http, https, mailto, tel. Anything else -- a local
+    // path, a file:// URL, a UNC path (\\host\share\x.exe), a .lnk/.bat, an
+    // argument starting with '-', or an unknown/custom scheme -- is refused
+    // and nui_wsi_open_url returns 0 without launching anything.
+    NUI_WSI_OPEN_URL_WEB_ONLY = 0,
+    // Opt-in. Open whatever the caller passes (the historical behaviour).
+    // Only use this for targets the application itself trusts.
+    NUI_WSI_OPEN_URL_ALLOW_ALL = 1
+} NuiOpenUrlPolicy;
+
+// Set / get the process-wide policy used by nui_wsi_open_url. The default is
+// NUI_WSI_OPEN_URL_WEB_ONLY. Not thread-safe with concurrent open_url calls;
+// set it once at startup.
+void nui_wsi_set_open_url_policy(NuiOpenUrlPolicy policy);
+NuiOpenUrlPolicy nui_wsi_get_open_url_policy(void);
+
+// Returns 1 if nui_wsi_open_url would currently attempt to open url_or_path
+// under the active policy, 0 if it would refuse it (or for NULL/""). Performs
+// no launch and no I/O, so an app can use it to decide whether to offer a
+// link. The decision depends only on the string and the current policy.
+int nui_wsi_open_url_allowed(const char* url_or_path);
 
 // Returns a heap-allocated UTF-8 path (free with nui_wsi_free) for per-user
 // application config (POSIX: $XDG_CONFIG_HOME/<app> or $HOME/.config/<app>;

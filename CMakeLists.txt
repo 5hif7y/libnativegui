@@ -33,6 +33,7 @@ set(COMMON_SOURCES
     src/nui_gfx_shapes.c
     src/nui_ui.c
     src/nui_gapbuf.c
+    src/nui_wsi_url_policy.c
 )
 
 # Wagner's library source files
