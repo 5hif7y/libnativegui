@@ -12,6 +12,9 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#else
+#include <windows.h>
+#include <wchar.h>
 #endif
 
 // Definition of nui__gfx_glyph
@@ -109,9 +112,41 @@ void nui_gfx_draw_line(NuiWindow* win, int x1, int y1, int x2, int y2, uint32_t 
     }
 }
 
+#ifdef _WIN32
+// Convert a UTF-8 string to a freshly allocated UTF-16 string (free it), or NULL.
+static wchar_t* nui__gfx_utf8_to_wide(const char* s) {
+    if (!s) return NULL;
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    if (n <= 0) return NULL;
+    wchar_t* w = (wchar_t*)malloc(sizeof(wchar_t) * (size_t)n);
+    if (w) MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    return w;
+}
+#endif
+
+// fopen that treats the path as UTF-8 on every platform. MSVC's fopen uses the
+// process ANSI code page, so a path with non-ASCII bytes (e.g. C:\Users\Jose\,
+// with an accented name) fails or is mangled even though libnativegui's API is
+// UTF-8 (LNG-D-15); _wfopen with a UTF-16 path opens it correctly, without
+// relying on the application's code-page manifest. On POSIX fopen is already
+// UTF-8 (the bytes are passed through).
+static FILE* nui__gfx_fopen(const char* path, const char* mode) {
+#ifdef _WIN32
+    wchar_t* wpath = nui__gfx_utf8_to_wide(path);
+    wchar_t* wmode = nui__gfx_utf8_to_wide(mode);
+    FILE* f = NULL;
+    if (wpath && wmode) f = _wfopen(wpath, wmode);
+    free(wpath);
+    free(wmode);
+    return f;
+#else
+    return fopen(path, mode);
+#endif
+}
+
 // Font loading helper
 static unsigned char* load_file(const char* path, size_t* out_size) {
-    FILE* f = fopen(path, "rb");
+    FILE* f = nui__gfx_fopen(path, "rb");
     if (!f) return NULL;
     if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
     long tell = ftell(f);
@@ -173,7 +208,7 @@ NuiFont* nui__gfx_load_font_from_memory_with(const unsigned char* data, int len,
 static int file_readable(const char* path) {
     if (!path || !*path) return 0;
 #ifdef _WIN32
-    FILE* f = fopen(path, "rb");
+    FILE* f = nui__gfx_fopen(path, "rb");
     if (!f) return 0;
     fclose(f);
     return 1;
@@ -188,6 +223,29 @@ static char* dup_str(const char* s) {
     char* out = (char*)malloc(n);
     if (out) memcpy(out, s, n);
     return out;
+}
+
+// getenv returning a freshly allocated UTF-8 string (free it), or NULL when the
+// variable is unset or empty. On Windows getenv yields the ANSI code page, which
+// mangles a non-ASCII value (e.g. NUI_FONT with an accented path) that the API
+// documents as UTF-8 (LNG-D-15); _wgetenv + UTF-8 conversion keeps it intact.
+static char* nui__gfx_getenv_dup(const char* name) {
+#ifdef _WIN32
+    wchar_t* wname = nui__gfx_utf8_to_wide(name);
+    if (!wname) return NULL;
+    const wchar_t* wval = _wgetenv(wname);
+    free(wname);
+    if (!wval || !wval[0]) return NULL;
+    int n = WideCharToMultiByte(CP_UTF8, 0, wval, -1, NULL, 0, NULL, NULL);
+    if (n <= 0) return NULL;
+    char* s = (char*)malloc((size_t)n);
+    if (s) WideCharToMultiByte(CP_UTF8, 0, wval, -1, s, n, NULL, NULL);
+    return s;
+#else
+    const char* v = getenv(name);
+    if (!v || !v[0]) return NULL;
+    return dup_str(v);
+#endif
 }
 
 #ifndef _WIN32
@@ -254,11 +312,16 @@ static void scan_font_dir(const char* dir, int style, int depth, char* best, siz
 #endif
 
 char* nui_gfx_find_system_font(int style) {
-    const char* env = NULL;
-    if (style == NUI_GFX_FONT_MONO) env = getenv("NUI_FONT_MONO");
-    if (!env || !*env) env = getenv("NUI_FONT");
-    if (!env || !*env) env = getenv("GW_FONT");
-    if (env && file_readable(env)) return dup_str(env);
+    // UTF-8 env values (LNG-D-15): nui__gfx_getenv_dup returns a heap copy or
+    // NULL for unset/empty, so an accented $NUI_FONT path survives on Windows.
+    char* env = NULL;
+    if (style == NUI_GFX_FONT_MONO) env = nui__gfx_getenv_dup("NUI_FONT_MONO");
+    if (!env) env = nui__gfx_getenv_dup("NUI_FONT");
+    if (!env) env = nui__gfx_getenv_dup("GW_FONT");
+    if (env) {
+        if (file_readable(env)) return env;   // caller frees (same as dup_str)
+        free(env);
+    }
 
 #ifdef _WIN32
     static const char* const UI_LIST[] = {
@@ -930,9 +993,13 @@ static void decode_raster(NuiImage* img, const unsigned char* file_data, size_t 
 NuiImage* nui_gfx_load_image(const char* filepath) {
     if (!filepath) return NULL;
     
-    // Check file extension to see if it's SVG
+    // Check file extension to see if it's SVG (case-insensitive: .svg, .SVG,
+    // .Svg all count — LNG-D-15).
     const char* ext = strrchr(filepath, '.');
-    int is_svg = (ext && (strcmp(ext, ".svg") == 0 || strcmp(ext, ".SVG") == 0));
+    int is_svg = (ext && strlen(ext) == 4 &&
+                  (ext[1] == 's' || ext[1] == 'S') &&
+                  (ext[2] == 'v' || ext[2] == 'V') &&
+                  (ext[3] == 'g' || ext[3] == 'G'));
     
     size_t size = 0;
     unsigned char* file_data = load_file(filepath, &size);
@@ -1312,7 +1379,7 @@ int nui_gfx_save_png(NuiWindow* win, const char* filepath) {
     zp += 4;
     free(raw);
 
-    FILE* f = fopen(filepath, "wb");
+    FILE* f = nui__gfx_fopen(filepath, "wb");   // UTF-8 path on Windows (LNG-D-15)
     if (!f) { free(zbuf); return 0; }
     static const unsigned char sig[8] = { 137, 80, 78, 71, 13, 10, 26, 10 };
     int ok = (fwrite(sig, 1, 8, f) == 8);
