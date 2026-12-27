@@ -254,13 +254,26 @@ int nui_input_parse_ansi(const char* data, int len, int flush) {
         if (need == 0) { i++; continue; }           // stray continuation byte
         if (i + need > len) {
             if (!flush) break;                      // wait for the rest
-            i = len;                                // cut short: dropped
-            break;
+            i++;                                    // flushing: this lead can't
+            continue;                               // complete; drop only it so
+                                                    // later bytes (F1 'o' 'k' ->
+                                                    // o, k) are not lost (P2T-10)
         }
         int ok = 1;
         for (int k = 1; k < need; k++)
             if ((s[i + k] & 0xC0) != 0x80) ok = 0;
         if (!ok) { i++; continue; }
+        // The byte shape is valid; reject ill-formed values — overlong forms
+        // (C0 8D), surrogates (ED A0 80) and code points above U+10FFFF — and
+        // drop just the lead byte, so an invalid sequence does not swallow the
+        // following valid bytes as one bogus character (P2T-10).
+        uint32_t cp = (uint32_t)(s[i] & (0x7F >> need));
+        for (int k = 1; k < need; k++) cp = (cp << 6) | (s[i + k] & 0x3F);
+        if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) ||
+            (need == 2 && cp < 0x80) || (need == 3 && cp < 0x800) || (need == 4 && cp < 0x10000)) {
+            i++;
+            continue;
+        }
         push_text(s + i, need);
         i += need;
     }

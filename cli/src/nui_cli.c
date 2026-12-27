@@ -147,6 +147,12 @@ uint32_t nui_cli_utf8_decode(const char* str, int* len) {
         cp = (cp << 6) | (s[i] & 0x3F);
     }
     if (len) *len = n;
+    // Reject ill-formed code points even when the byte shape is valid, per the
+    // U+FFFD promise in nui_tui_internal.h (P2T-10): overlong encodings (e.g.
+    // C1 81 for 'A'), UTF-16 surrogates (ED A0 80) and values above U+10FFFF
+    // (F7 BF BF BF) must not pass through as real characters.
+    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return 0xFFFD;
+    if ((n == 2 && cp < 0x80) || (n == 3 && cp < 0x800) || (n == 4 && cp < 0x10000)) return 0xFFFD;
     return cp;
 }
 
