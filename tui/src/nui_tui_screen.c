@@ -319,7 +319,13 @@ int nui__tui_first_char(const char* s, char out[5], int* len) {
         *len = 1;
         return w < 0 ? 1 : 0;
     }
-    if (cp == 0xFFFD && n == 1 && (unsigned char)s[0] >= 0x80) {
+    if (cp == 0xFFFD) {
+        // The decoder flags any ill-formed sequence as U+FFFD (a stray byte, or
+        // an overlong / surrogate / out-of-range multi-byte form, n = 1..4).
+        // Store the replacement character's bytes rather than the raw invalid
+        // bytes, which honours the U+FFFD promise for every length, not only a
+        // single bad byte as before (P2T-10). A genuine U+FFFD is EF BF BD, so
+        // writing those same bytes leaves it unchanged.
         memcpy(out, "\xEF\xBF\xBD", 3);
         *len = 3;
         return 1;

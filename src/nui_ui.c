@@ -15,6 +15,17 @@
 #define POPUP_ITEM_LEN 96
 #define VOID_ID        ((NuiUiId)0xFFFFFFFFu)
 
+// A pressed key is packed into one int of ui->keys[]: the keycode in the low
+// 28 bits and the modifier mask (NUI_EVT_MOD_*) in the top bits. The keycode
+// must keep its full width, not just the low 16 bits: the X11 backend marks
+// ASCII punctuation keysyms with bit 24 (0x01000000) so that, say, " (keysym
+// 0x22) is not confused with PageDown (0x22). Masking to 16 bits dropped that
+// marker and turned typing " / # / $ ... into navigation keys that wiped the
+// selection in text_area / code_view / hex_view (P2G-03). Modifiers live above
+// the keycode so the marker bit never collides with them.
+#define NUI__KEY_MASK   0x0FFFFFFF
+#define NUI__MOD_SHIFT  28
+
 typedef struct {
     NuiUiRect rect;       // outer rect
     NuiUiRect body;       // content area
@@ -463,7 +474,7 @@ void nui_ui_handle_event(NuiUiContext* ui, const NuiEvent* ev) {
                 ui->popup_key = k; // not for the view behind
                 break;
             }
-            if (ui->nkeys < 32) ui->keys[ui->nkeys++] = k | (ev->key.mod << 16);
+            if (ui->nkeys < 32) ui->keys[ui->nkeys++] = (k & NUI__KEY_MASK) | (ev->key.mod << NUI__MOD_SHIFT);
             ui->mods = ev->key.mod;
             break;
         }
@@ -493,7 +504,7 @@ void nui_ui_handle_event(NuiUiContext* ui, const NuiEvent* ev) {
 
 static int key_pressed(NuiUiContext* ui, int key, int need_mods) {
     for (int i = 0; i < ui->nkeys; i++) {
-        int k = ui->keys[i] & 0xFFFF, m = ui->keys[i] >> 16;
+        int k = ui->keys[i] & NUI__KEY_MASK, m = ui->keys[i] >> NUI__MOD_SHIFT;
         if (k == key && (m & need_mods) == need_mods) return 1;
     }
     return 0;
@@ -1221,8 +1232,8 @@ int nui_ui_text_input(NuiUiContext* ui, const char* id_str, char* buf, int cap, 
             changed = 1;
         }
         for (int k = 0; k < ui->nkeys; k++) {
-            int key = ui->keys[k] & 0xFFFF;
-            int mods = ui->keys[k] >> 16;
+            int key = ui->keys[k] & NUI__KEY_MASK;
+            int mods = ui->keys[k] >> NUI__MOD_SHIFT;
             if (mods & NUI_EVT_MOD_CTRL) continue;
             len = (int)strlen(buf);
             switch (key) {
@@ -1613,7 +1624,7 @@ int nui_ui_spinbox(NuiUiContext* ui, const char* id_str, int* value, int min_val
         ui->focus_kept |= !ui->pressed || nui_ui_mouse_over(ui, r_mid);
         nui_gfx_draw_round_rect(ui->win, r_mid.x, r_mid.y, r_mid.w, r_mid.h, ui->t.radius, 2, ui->t.accent);
         for (int k = 0; k < ui->nkeys; k++) {
-            int key = ui->keys[k] & 0xFFFF;
+            int key = ui->keys[k] & NUI__KEY_MASK;
             if (key == NUI_EVT_KEY_UP) { v += step; changed = 1; ui->again = 1; }
             else if (key == NUI_EVT_KEY_DOWN) { v -= step; changed = 1; ui->again = 1; }
             else if (key == NUI_EVT_KEY_BACKSPACE) { v /= 10; changed = 1; ui->again = 1; }
@@ -2529,7 +2540,7 @@ static int text_area(NuiUiContext* ui, const char* id_str, NuiGapBuf* buf, const
         int changed = 0;
         if (ui->text_len > 0) { ta_insert(ui, buf, ui->text_in, (size_t)ui->text_len); changed = 1; }
         for (int k = 0; k < ui->nkeys; k++) {
-            int key = ui->keys[k] & 0xFFFF, mods = ui->keys[k] >> 16;
+            int key = ui->keys[k] & NUI__KEY_MASK, mods = ui->keys[k] >> NUI__MOD_SHIFT;
             int ctrl = mods & NUI_EVT_MOD_CTRL, shift = mods & NUI_EVT_MOD_SHIFT;
             size_t len = nui_gapbuf_length(buf), np = ui->ta_caret;
             int moved = 0, vertical = 0;
@@ -3158,7 +3169,7 @@ int nui_ui_code_view(NuiUiContext* ui, const char* id_str, NuiUiRect r,
         doc.line_count = line_count; doc.get_line = get_line; doc.user = user_data; doc.f = f;
         doc.page = imax(1, view_h / lh - 1);
         for (int k = 0; k < ui->nkeys; k++) {
-            int key = ui->keys[k] & 0xFFFF, mods = ui->keys[k] >> 16;
+            int key = ui->keys[k] & NUI__KEY_MASK, mods = ui->keys[k] >> NUI__MOD_SHIFT;
             int ctrl = mods & NUI_EVT_MOD_CTRL, shift = mods & NUI_EVT_MOD_SHIFT, alt = mods & NUI_EVT_MOD_ALT;
             int block = opts->sel_block && alt && shift;
             if (alt && !block) continue; // Alt+arrows belong to the application
@@ -3518,7 +3529,7 @@ int nui_ui_hex_view(NuiUiContext* ui, const char* id_str, NuiUiRect r, int64_t s
         int64_t page = (int64_t)imax(1, view_h / lh - 1) * l.columns;
         ui->focus_kept |= !ui->pressed || nui_ui_mouse_over(ui, r);
         for (int k = 0; k < ui->nkeys; k++) {
-            int key = ui->keys[k] & 0xFFFF, mods = ui->keys[k] >> 16;
+            int key = ui->keys[k] & NUI__KEY_MASK, mods = ui->keys[k] >> NUI__MOD_SHIFT;
             int ctrl = mods & NUI_EVT_MOD_CTRL, shift = mods & NUI_EVT_MOD_SHIFT;
             int64_t to = st->caret;
             int low = 0;

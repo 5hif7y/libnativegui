@@ -42,11 +42,20 @@ typedef struct {
 // is empty or missing).
 static void apply_sgr(Pen* pen, const Pen* base, const char* p, const char* end) {
     int v[32], n = 0;
+    // sub[i] is 1 when parameter i followed a ':' (a colon sub-parameter of the
+    // one before it), 0 when it followed a ';' or opened the list. Keeping the
+    // separator lets "4:3" (curly underline, one SGR) be told apart from "4;3"
+    // (underline then italic) so colon sub-parameters don't corrupt unrelated
+    // attributes (P2T-08).
+    int sub[32];
+    int prev_colon = 0;
     while (p <= end && n < 32) {
         int x = 0, any = 0;
         while (p < end && *p >= '0' && *p <= '9') { x = x * 10 + (*p - '0'); p++; any = 1; }
+        sub[n] = prev_colon;
         v[n++] = any ? x : -1;   // -1: empty parameter
         if (p >= end) break;
+        prev_colon = (*p == ':');
         p++;                     // ';' or ':'
     }
     if (n == 0) { v[0] = 0; n = 1; }
@@ -58,7 +67,20 @@ static void apply_sgr(Pen* pen, const Pen* base, const char* p, const char* end)
         if (c == 1) pen->attr |= NUI_TUI_ATTR_BOLD;
         else if (c == 2) pen->attr |= NUI_TUI_ATTR_DIM;
         else if (c == 3) pen->attr |= NUI_TUI_ATTR_ITALIC;
-        else if (c == 4) pen->attr |= NUI_TUI_ATTR_UNDERLINE;
+        else if (c == 4) {
+            // "4:x" (colon sub-parameter) is an underline STYLE: 4:0 off,
+            // 4:1 single, 4:3 curly, etc. Apply only the underline attribute
+            // and consume the sub-parameters, instead of letting the style
+            // digit be read as a separate SGR (P2T-08). Plain "4" (or "4;3")
+            // still sets underline, leaving the next parameter alone.
+            if (i + 1 < n && sub[i + 1]) {
+                if (v[i + 1] == 0) pen->attr &= (uint8_t)~NUI_TUI_ATTR_UNDERLINE;
+                else pen->attr |= NUI_TUI_ATTR_UNDERLINE;
+                while (i + 1 < n && sub[i + 1]) i++;   // skip the whole colon group
+            } else {
+                pen->attr |= NUI_TUI_ATTR_UNDERLINE;
+            }
+        }
         else if (c == 5 || c == 6) pen->attr |= NUI_TUI_ATTR_BLINK;
         else if (c == 7) pen->attr |= NUI_TUI_ATTR_REVERSE;
         else if (c == 22) pen->attr &= (uint8_t)~(NUI_TUI_ATTR_BOLD | NUI_TUI_ATTR_DIM);
@@ -72,7 +94,12 @@ static void apply_sgr(Pen* pen, const Pen* base, const char* p, const char* end)
         else if (c >= 100 && c <= 107) pen->bg = ansi16[c - 100 + 8];
         else if (c == 39) { pen->fg = base->fg; pen->attr = (uint8_t)((pen->attr & ~NUI_TUI_ATTR_DEFAULT_FG) | (base->attr & NUI_TUI_ATTR_DEFAULT_FG)); }
         else if (c == 49) { pen->bg = base->bg; pen->attr = (uint8_t)((pen->attr & ~NUI_TUI_ATTR_DEFAULT_BG) | (base->attr & NUI_TUI_ATTR_DEFAULT_BG)); }
-        else if (c == 38 || c == 48) {
+        else if (c == 38 || c == 48 || c == 58) {
+            // 38/48 set the fg/bg colour; 58 is the underline colour. The
+            // underline colour itself stays ignored (per the note below), but
+            // its "2;r;g;b" / "5;n" payload must be CONSUMED the same way, or
+            // the r/g/b/index digits leak out as standalone SGRs and corrupt
+            // bold/colour (e.g. 58;2;255;0;0 or 58;5;4 — P2T-08).
             NuiTuiColor col;
             int ok = 0;
             if (i + 2 < n && v[i + 1] == 5) {
@@ -95,12 +122,12 @@ static void apply_sgr(Pen* pen, const Pen* base, const char* p, const char* end)
             } else {
                 i = n;   // malformed: ignore the rest
             }
-            if (ok) {
+            if (ok && c != 58) {
                 if (c == 38) pen->fg = col;
                 else pen->bg = col;
             }
         }
-        // anything else (fonts, overline, underline colour...) is ignored
+        // anything else (fonts, overline, 59 default underline colour...) is ignored
     }
 }
 
