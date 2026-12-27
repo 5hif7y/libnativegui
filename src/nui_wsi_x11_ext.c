@@ -1016,7 +1016,10 @@ int nui_wsi_send_to_instance(const char* app_id, const char* message, int timeou
 }
 
 int nui_wsi_open_url(const char* url_or_path) {
-    if (!url_or_path || !*url_or_path || url_or_path[0] == '-') return 0;
+    // Refuse anything the active policy does not allow (default: safe web
+    // schemes only). xdg-open would otherwise open local files and arbitrary
+    // handlers. See nui_wsi_set_open_url_policy.
+    if (!nui_wsi_open_url_allowed(url_or_path)) return 0;
     // Double-fork so xdg-open is reparented and never leaves a zombie process.
     pid_t p1 = fork();
     if (p1 < 0) return 0;

@@ -598,7 +598,10 @@ char* nui_wsi_show_open_dir_dialog(NuiWindow* parent, const char* title) {
 }
 
 int nui_wsi_open_url(const char* url_or_path) {
-    if (!url_or_path || !*url_or_path) return 0;
+    // Refuse anything the active policy does not allow (default: safe web
+    // schemes only). ShellExecuteW would otherwise run executables, .lnk/.bat
+    // files, UNC paths and file:// URLs. See nui_wsi_set_open_url_policy.
+    if (!nui_wsi_open_url_allowed(url_or_path)) return 0;
     wchar_t* w = utf8_to_wide_alloc(url_or_path);
     if (!w) return 0;
     HINSTANCE r = ShellExecuteW(NULL, L"open", w, NULL, NULL, SW_SHOWNORMAL);

@@ -608,9 +608,14 @@ static wchar_t* utf8_to_wide_buf(const char* text, wchar_t* stackbuf, int stack_
     return w;
 }
 
+static void nui__wsi_harden_search_path(void);
+
 NuiWindow* nui_wsi_create_window(const char* title, int width, int height) {
     HINSTANCE hinstance = GetModuleHandleW(NULL);
-    
+
+    // Harden the process search order as early as any app touches the library.
+    nui__wsi_harden_search_path();
+
     static int class_registered = 0;
     if (!class_registered) {
         WNDCLASSW wc;
@@ -1007,8 +1012,29 @@ struct NuiProcess {
     HANDLE h_stdout_read;
 };
 
+// Remove the current working directory from the executable and DLL search
+// order, so launching the app from an attacker-controlled folder cannot make
+// nui_wsi_search_path / nui_wsi_spawn_process (or an implicit LoadLibrary)
+// pick up a planted cmd.exe / bash.exe / *.dll from that folder. All three
+// calls are idempotent and process-wide; we do it lazily on first use so no
+// explicit init entry point is required. (Audit findings LNG-P-27, GC-01,
+// NO-01.)
+static void nui__wsi_harden_search_path(void) {
+    static LONG done = 0;
+    if (InterlockedCompareExchange(&done, 1, 0) != 0) return;
+    // SearchPathW with a NULL path and CreateProcessW's own executable search
+    // honour this: the current directory is dropped from the lookup.
+    SetEnvironmentVariableW(L"NoDefaultCurrentDirectoryInExePath", L"1");
+    // Drop the current directory from the DLL search order.
+    SetDllDirectoryW(L"");
+    // Move the current directory to last in the (legacy) SearchPath order and
+    // make it permanent for this process.
+    SetSearchPathMode(BASE_SEARCH_PATH_ENABLE_SAFE_SEARCHMODE | BASE_SEARCH_PATH_PERMANENT);
+}
+
 char* nui_wsi_search_path(const char* filename) {
     if (!filename || !*filename) return NULL;
+    nui__wsi_harden_search_path();
     wchar_t wfilename[260];
     // A name that does not fit fails here (and left wfilename uninitialized).
     if (MultiByteToWideChar(CP_UTF8, 0, filename, -1, wfilename, 260) <= 0) return NULL;
@@ -1078,11 +1104,18 @@ NuiProcess* nui_wsi_spawn_process(const char* shell_command) {
     
     memset(&pi, 0, sizeof(pi));
     
-    wchar_t cmd_line[MAX_PATH];
-    wcscpy_s(cmd_line, MAX_PATH, wcmd);
-    
+    // Pass the resolved absolute path as lpApplicationName so Windows runs
+    // exactly it -- no path search and no splitting on spaces. An unquoted
+    // lpCommandLine like C:\Program Files\x\x.exe would otherwise try
+    // C:\Program.exe first, which an attacker can plant (audit LNG-P-27); so
+    // the command line (argv) carries the same path, quoted.
+    wchar_t cmd_line[MAX_PATH + 2];
+    cmd_line[0] = L'"';
+    wcscpy_s(cmd_line + 1, MAX_PATH, wcmd);
+    wcscat_s(cmd_line, MAX_PATH + 2, L"\"");
+
     BOOL success = CreateProcessW(
-        NULL,
+        wcmd,
         cmd_line,
         NULL,
         NULL,
