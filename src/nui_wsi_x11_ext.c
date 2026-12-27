@@ -1045,21 +1045,29 @@ int nui_wsi_open_url(const char* url_or_path) {
 }
 
 char* nui_wsi_get_config_dir(const char* app_name) {
+    // POSIX paths are already UTF-8 (the filesystem bytes). Build the result on
+    // the heap sized to the actual strings so a long $XDG_CONFIG_HOME, $HOME or
+    // app_name is not silently truncated the way the old fixed 1024/1280-byte
+    // buffers were (LNG-P-10).
     const char* xdg = getenv("XDG_CONFIG_HOME");
-    char base[1024];
+    char* base = NULL;   // "<dir>" with no trailing slash, heap-allocated
     if (xdg && *xdg) {
-        snprintf(base, sizeof(base), "%s", xdg);
+        size_t n = strlen(xdg) + 1;
+        base = (char*)malloc(n);
+        if (base) memcpy(base, xdg, n);
     } else {
         const char* home = getenv("HOME");
         if (!home || !*home) return NULL;
-        snprintf(base, sizeof(base), "%s/.config", home);
+        size_t n = strlen(home) + sizeof("/.config");  // includes the NUL
+        base = (char*)malloc(n);
+        if (base) snprintf(base, n, "%s/.config", home);
     }
-    char out[1280];
-    if (app_name && *app_name) snprintf(out, sizeof(out), "%s/%s", base, app_name);
-    else snprintf(out, sizeof(out), "%s", base);
-    size_t len = strlen(out) + 1;
-    char* res = (char*)malloc(len);
-    if (res) memcpy(res, out, len);
+    if (!base) return NULL;
+    if (!(app_name && *app_name)) return base;   // base dir
+    size_t need = strlen(base) + 1 + strlen(app_name) + 1; // "<base>/<app>\0"
+    char* res = (char*)malloc(need);
+    if (res) snprintf(res, need, "%s/%s", base, app_name);
+    free(base);
     return res;
 }
 

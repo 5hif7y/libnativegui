@@ -610,14 +610,20 @@ int nui_wsi_open_url(const char* url_or_path) {
 }
 
 char* nui_wsi_get_config_dir(const char* app_name) {
-    const char* appdata = getenv("APPDATA");
-    if (!appdata || !*appdata) return NULL;
-    char out[1280];
-    if (app_name && *app_name) snprintf(out, sizeof(out), "%s\\%s", appdata, app_name);
-    else snprintf(out, sizeof(out), "%s", appdata);
-    size_t len = strlen(out) + 1;
-    char* res = (char*)malloc(len);
-    if (res) memcpy(res, out, len);
+    // getenv("APPDATA") returns the ANSI code page, so a user folder with
+    // non-ASCII characters (C:\Users\Jose\AppData\Roaming) came back with a
+    // lone 0xE9 byte or a '?', breaking the UTF-8 contract (LNG-P-10). Read it
+    // as wide and convert to UTF-8, then build the path on the heap so a long
+    // app_name is not silently truncated (the old fixed 1280-byte buffer did).
+    const wchar_t* wappdata = _wgetenv(L"APPDATA");
+    if (!wappdata || !wappdata[0]) return NULL;
+    char* appdata = wide_to_utf8_alloc(wappdata);
+    if (!appdata) return NULL;
+    if (!(app_name && *app_name)) return appdata;   // base dir, already heap UTF-8
+    size_t need = strlen(appdata) + 1 + strlen(app_name) + 1; // "<appdata>\<app>\0"
+    char* res = (char*)malloc(need);
+    if (res) snprintf(res, need, "%s\\%s", appdata, app_name);
+    free(appdata);
     return res;
 }
 
