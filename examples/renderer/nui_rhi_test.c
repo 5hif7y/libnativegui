@@ -218,6 +218,18 @@ static void test_2d(int exact_edges) {
     frame_end();
     CHECK(px(12, 12) == 0xFF0000 && px(27, 12) == 0x00FF00 && px(12, 27) == 0x0000FF && px(27, 27) == 0xFFFFFF,
           "[%s] draw_texture quadrants: %06X %06X %06X %06X", tag, px(12, 12), px(27, 12), px(12, 27), px(27, 27));
+    // 90 deg clockwise around center: TL(red)->TR, TR(green)->BR, BR(white)->BL, BL(blue)->TL
+    frame_clear(BLACK);
+    nui_rhi2d_draw_texture_rotated(R, itex, 10, 10, 20, 20, 1.57079632679f, WHITE);
+    frame_end();
+    CHECK(px(27, 12) == 0xFF0000 && px(27, 27) == 0x00FF00 && px(12, 27) == 0xFFFFFF && px(12, 12) == 0x0000FF,
+          "[%s] draw_texture_rotated 90deg: %06X %06X %06X %06X", tag, px(12, 12), px(27, 12), px(12, 27), px(27, 27));
+    // 0 rad matches axis-aligned draw_texture
+    frame_clear(BLACK);
+    nui_rhi2d_draw_texture_rotated(R, itex, 10, 10, 20, 20, 0.0f, WHITE);
+    frame_end();
+    CHECK(px(12, 12) == 0xFF0000 && px(27, 12) == 0x00FF00 && px(12, 27) == 0x0000FF && px(27, 27) == 0xFFFFFF,
+          "[%s] draw_texture_rotated 0deg: %06X %06X %06X %06X", tag, px(12, 12), px(27, 12), px(12, 27), px(27, 27));
     nui_rhi_destroy_texture(R, itex);
     nui_gfx_free_image(img);
 }
