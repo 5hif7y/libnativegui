@@ -22,6 +22,15 @@ typedef struct NuiWindow NuiWindow;
 NuiWindow* nui_wsi_create_window(const char* title, int width, int height);
 void nui_wsi_destroy_window(NuiWindow* win);
 void nui_wsi_show_window(NuiWindow* win, int show);
+// Borderless OS fullscreen: the window covers the whole monitor it is on,
+// with no caption or resize frame, hiding the taskbar (on Win32 a true
+// full-screen window). The style, size and position before going fullscreen
+// are saved and restored when fullscreen is turned off, so a caller can use
+// it as a toggle. Calling it with the state it is already in does nothing.
+// (Win32: full. X11: EWMH _NET_WM_STATE_FULLSCREEN, honored by EWMH-aware
+// window managers.) nui_wsi_is_fullscreen returns the current state (0/1).
+void nui_wsi_set_fullscreen(NuiWindow* win, int fullscreen);
+int nui_wsi_is_fullscreen(NuiWindow* win);
 void nui_wsi_get_window_size(NuiWindow* win, int* width, int* height);
 void nui_wsi_set_window_title(NuiWindow* win, const char* title);
 
